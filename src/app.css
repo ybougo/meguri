@@ -1,0 +1,82 @@
+/* 外部フォント・外部リソースは使わない（すべてローカル） */
+:root {
+  --bg: #f5f6f8;
+  --panel: #ffffff;
+  --panel-2: #f0f2f5;
+  /* 左の一覧。白だとまぶしいので少しグレーに寄せる */
+  --sidebar: #eceef2;
+  /* ターミナルの背景。真っ黒だと強すぎるので少し明るくする（Terminal.svelte の THEME と合わせる） */
+  --term-bg: #1f2128;
+  --sidebar-hover: #e1e4ea;
+  --border: #d9dde3;
+  --text: #1d2330;
+  --muted: #545d6f;
+  --accent: #3b5bdb;
+  --accent-text: #ffffff;
+  --radius: 8px;
+  --font: "Segoe UI", "Yu Gothic UI", "Meiryo UI", "Hiragino Sans", system-ui, sans-serif;
+  --mono: "Cascadia Mono", "BIZ UDGothic", Consolas, "Noto Sans Mono CJK JP", monospace;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15171c;
+    --panel: #1d2027;
+    --panel-2: #252932;
+    --sidebar: #1a1d23;
+    --sidebar-hover: #2a2e38;
+    --border: #343946;
+    --text: #e4e7ee;
+    --muted: #8d95a7;
+    --accent: #6d8cff;
+    --accent-text: #0d1020;
+    color-scheme: dark;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.5 var(--font);
+}
+
+#app {
+  height: 100%;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  border: 1px solid var(--border);
+  background: var(--panel);
+  border-radius: 6px;
+  padding: 3px 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+input {
+  border: 1px solid var(--border);
+  background: var(--panel);
+  border-radius: 6px;
+  padding: 3px 8px;
+}
+input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}

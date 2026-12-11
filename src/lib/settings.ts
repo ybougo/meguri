@@ -1,0 +1,29 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export interface RepoEntry {
+  distro: string | null;
+  path: string;
+  selected: string | null;
+}
+
+export interface Settings {
+  repos: RepoEntry[];
+  active: number | null;
+  /** 自動 fetch の間隔（分）。0 なら自動では fetch しない */
+  fetch_interval_min: number;
+  /** 左の一覧の表示 */
+  sidebar_mode: SidebarMode;
+  /** 左の一覧を隠している */
+  sidebar_hidden: boolean;
+}
+
+export type SidebarMode = "branch" | "worktree";
+
+/** 保存した設定。初めて起動したときは null */
+export function loadSettings(): Promise<Settings | null> {
+  return invoke<Settings | null>("load_settings");
+}
+
+export function saveSettings(settings: Settings): Promise<void> {
+  return invoke<void>("save_settings", { settings });
+}
