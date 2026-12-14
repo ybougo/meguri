@@ -130,6 +130,9 @@ export interface WorktreeItem {
 
 let nextId = 1;
 
+/** リポジトリごとの、最後に入れ替えた状態の JSON（画面の描き直しには使わない） */
+const statusJson = new WeakMap<Repo, string>();
+
 export function baseName(path: string): string {
   if (path === "~" || path === "/") return path;
   return path.replace(/\/+$/, "").split("/").pop() || path;
@@ -562,7 +565,7 @@ export class Repos {
         (r) => r.status?.kind === "repo" && r.status.common_dir === common && this.sameDistro(r.distro, loc.distro),
       );
       if (same) {
-        same.status = status;
+        this.setRepoStatus(same, status);
         this.selectWorktree(same.id, status.toplevel);
         return;
       }
@@ -572,9 +575,9 @@ export class Repos {
     const path = main?.path ?? (status?.kind === "repo" ? status.toplevel : loc.path);
     const selected = status?.kind === "repo" ? status.toplevel : loc.path;
     const repo = this.newRepo(loc.distro, path, selected);
-    repo.status = status;
     repo.error = error;
     this.list.push(repo);
+    this.setRepoStatus(this.list[this.list.length - 1], status);
     this.selectWorktree(repo.id, selected);
     this.onchange();
   }
@@ -877,14 +880,26 @@ export class Repos {
     if (t && !t.unread && !this.visible(t)) t.unread = true;
   }
 
+  /**
+   * 状態を入れ替える。前と同じなら入れ替えない（定期的に取り直すたびに一覧を描き直さない）。
+   * 前の状態は JSON で覚えておき、比べるたびに状態をたどらずに済ませる
+   */
+  private setRepoStatus(repo: Repo, status: RepoStatus | null) {
+    const json = JSON.stringify(status);
+    if (repo.status !== null && statusJson.get(repo) === json) return;
+    statusJson.set(repo, json);
+    repo.status = status;
+  }
+
   /** worktree の一覧と状態を取り直す */
   async refresh(repoId: number) {
     const repo = this.find(repoId);
     if (!repo || repo.refreshing) return;
     repo.refreshing = true;
     try {
-      repo.status = await repoStatus(repo.distro, repo.path);
-      repo.error = repo.status.kind === "no_dir" ? `フォルダが見つかりません: ${repo.path}` : "";
+      const status = await repoStatus(repo.distro, repo.path);
+      this.setRepoStatus(repo, status);
+      repo.error = status.kind === "no_dir" ? `フォルダが見つかりません: ${repo.path}` : "";
     } catch (e) {
       repo.error = String(e);
     } finally {

@@ -83,7 +83,7 @@
       fontFamily: '"Cascadia Mono", "BIZ UDGothic", Consolas, monospace',
       fontSize: 14,
       scrollback: 10_000,
-      cursorBlink: true,
+      cursorBlink: false,
       theme: THEME,
       // 隣のマスにはみ出す記号（予備フォントの ● など）を 1 マスに縮める
       rescaleOverlappingGlyphs: true,

@@ -27,8 +27,10 @@
     onopen: () => void;
     /** 変更を破棄する（確認は済んでいる）。成功したらこのタブは閉じられる */
     ondiscard: () => Promise<boolean>;
+    /** 画面に出ているか。出ている間だけ、ほかで書き換えられていないかを見に行く */
+    active: boolean;
   }
-  let { distro, gitDistro, worktree, path, orig, status, onopen, ondiscard }: Props = $props();
+  let { distro, gitDistro, worktree, path, orig, status, onopen, ondiscard, active }: Props = $props();
 
   const question = $derived(discardQuestion({ path, orig, kind: status, staged: false }));
   let discarding = $state(false);
@@ -128,19 +130,29 @@
     (next ? goToNextChunk : goToPreviousChunk)({ state: v.state, dispatch: v.dispatch });
   }
 
+  /** ほかで（ターミナルのエージェントが）書き換えたら読み直す */
+  async function check() {
+    if (document.visibilityState !== "visible") return;
+    const m = await fileMtime(distro, joinPath(worktree, path)).catch(() => null);
+    if (m !== mtime) void load();
+  }
+
   onMount(() => {
     void load();
-    // ほかで（ターミナルのエージェントが）書き換えたら読み直す
-    const timer = setInterval(async () => {
-      if (document.visibilityState !== "visible") return;
-      const m = await fileMtime(distro, joinPath(worktree, path)).catch(() => null);
-      if (m !== mtime) void load();
-    }, 2000);
     return () => {
-      clearInterval(timer);
       merge?.destroy();
       unified?.destroy();
     };
+  });
+
+  // 画面に出ている間だけ見に行く。裏から出てきたときはすぐ見る
+  let shown = false;
+  $effect(() => {
+    if (!active) return;
+    if (shown) void check();
+    shown = true;
+    const timer = setInterval(check, 2000);
+    return () => clearInterval(timer);
   });
 </script>
 

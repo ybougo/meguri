@@ -49,24 +49,13 @@
   .done {
     background: #2f9e44;
   }
-  /* 作業中は輪が回る（目立たせすぎない） */
+  /* 作業中は欠けた輪（動かさない） */
   .working {
     width: 11px;
     height: 11px;
     margin: 0 1.5px;
     border: 2px solid color-mix(in srgb, var(--accent) 30%, transparent);
     border-top-color: var(--accent);
-    animation: spin 1s linear infinite;
-  }
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .working {
-      animation: none;
-      border-color: var(--accent);
-    }
+    border-right-color: var(--accent);
   }
 </style>

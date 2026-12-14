@@ -61,11 +61,11 @@
   const remoteMatches = $derived.by(() => {
     if (repo.status?.kind !== "repo") return [];
     const locals = repo.status.branches;
+    const names = new Set(locals.map((b) => b.name));
+    const upstreams = new Set(locals.map((b) => b.upstream?.name));
     const q = filter.trim().toLowerCase();
     return repo.status.remote_branches.filter(
-      (rb) =>
-        !locals.some((b) => b.name === rb.branch || b.upstream?.name === rb.name) &&
-        (!q || rb.name.toLowerCase().includes(q)),
+      (rb) => !names.has(rb.branch) && !upstreams.has(rb.name) && (!q || rb.name.toLowerCase().includes(q)),
     );
   });
   const remotes = $derived(filter.trim() || showAllRemotes ? remoteMatches : remoteMatches.slice(0, REMOTE_LIMIT));
@@ -95,7 +95,7 @@
     // 見出しの次（最初の remote の項目。sticky ではない）が見出しのすぐ下に来るようにする
     const first = li.nextElementSibling as HTMLElement | null;
     const top = first ? first.offsetTop - li.offsetHeight : list.scrollHeight;
-    list.scrollTo({ top, behavior: "smooth" });
+    list.scrollTo({ top });
   }
 
   function terminalsOf(path: string) {
@@ -337,7 +337,7 @@
         </button>
       </div>
       <span class="spacer"></span>
-      <button class="icon" class:spin={repo.fetching} title={fetchTitle()} onclick={() => repos.fetch(repo.id)}>
+      <button class="icon" class:busy={repo.fetching} title={fetchTitle()} onclick={() => repos.fetch(repo.id)}>
         ↻
       </button>
     {:else}
@@ -630,13 +630,9 @@
   .icon:hover {
     color: var(--text);
   }
-  .spin {
-    animation: spin 1s linear infinite;
-  }
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
+  /* fetch 中（動かさずに色だけ変える） */
+  .busy {
+    color: var(--accent);
   }
   .error {
     margin: 0 8px 6px;

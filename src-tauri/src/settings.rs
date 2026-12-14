@@ -51,7 +51,7 @@ fn settings_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 }
 
 /// 保存した設定。初めて起動したとき（ファイルがないとき）は None
-#[tauri::command]
+#[tauri::command(async)]
 pub fn load_settings(app: tauri::AppHandle) -> Option<Settings> {
     let path = settings_path(&app).ok()?;
     let text = match std::fs::read_to_string(&path) {
@@ -86,8 +86,12 @@ fn migrate_legacy(app: &tauri::AppHandle, path: &std::path::Path) -> Option<Stri
     Some(text)
 }
 
-#[tauri::command]
+/// 保存を 1 つずつ行う（同じ一時ファイルを並行して書かないように）
+static SAVING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[tauri::command(async)]
 pub fn save_settings(app: tauri::AppHandle, settings: Settings) -> Result<(), String> {
+    let _saving = SAVING.lock().unwrap_or_else(|e| e.into_inner());
     let path = settings_path(&app)?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;

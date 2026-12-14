@@ -8,8 +8,9 @@ use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_s
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Mutex, mpsc};
+use std::time::{Duration, Instant};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Manager, State};
 
@@ -58,7 +59,7 @@ fn size(cols: u16, rows: u16) -> PtySize {
 /// シェルを開き、ターミナルの ID を返す。
 ///
 /// 出力は `on_output` に、終了は `on_exit` に届く。`on_exit` は出力をすべて送り終えてから呼ぶ。
-#[tauri::command]
+#[tauri::command(async)]
 pub fn pty_open(
     app: AppHandle,
     ptys: State<'_, Ptys>,
@@ -87,19 +88,21 @@ pub fn pty_open(
     ptys.sessions.lock().map_err(|e| e.to_string())?.insert(id, Session { master: pair.master, writer, killer });
     log::write(&app, &format!("pty {id}: 起動 ({} {})", meguri_core::wsl::PROGRAM, args.join(" ")));
 
+    let (tx, rx) = mpsc::channel::<Vec<u8>>();
     let reader_thread = std::thread::spawn(move || {
-        let mut buf = vec![0u8; 16 * 1024];
+        let mut buf = vec![0u8; 64 * 1024];
         loop {
             match reader.read(&mut buf) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
-                    if on_output.send(InvokeResponseBody::Raw(buf[..n].to_vec())).is_err() {
+                    if tx.send(buf[..n].to_vec()).is_err() {
                         break;
                     }
                 }
             }
         }
     });
+    let sender_thread = std::thread::spawn(move || send_output(&rx, &on_output));
 
     std::thread::spawn(move || {
         let code = child.wait().ok().map(|s| s.exit_code());
@@ -109,11 +112,41 @@ pub fn pty_open(
             ptys.sessions.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
         }
         let _ = reader_thread.join();
+        let _ = sender_thread.join();
         log::write(&app, &format!("pty {id}: 終了 (code {code:?})"));
         let _ = on_exit.send(ExitInfo { code });
     });
 
     Ok(id)
+}
+
+/// 画面へ送る間隔の最小値。送るたびに WebView で JavaScript を動かすので、大量の出力は細切れにせずまとめる
+const SEND_INTERVAL: Duration = Duration::from_millis(8);
+/// 1 回に送る量の上限。これを超えたら間隔を待たずに送る
+const SEND_MAX: usize = 1024 * 1024;
+
+/// 読んだ出力を画面へ送る。前に送ってから [`SEND_INTERVAL`] たっていればすぐ送り（キー入力のエコーを遅らせない）、
+/// たっていなければそれまで待って、その間に届いた分とまとめて送る
+fn send_output(rx: &mpsc::Receiver<Vec<u8>>, on_output: &Channel<InvokeResponseBody>) {
+    let mut last = Instant::now().checked_sub(SEND_INTERVAL).unwrap_or_else(Instant::now);
+    while let Ok(mut buf) = rx.recv() {
+        let due = last + SEND_INTERVAL;
+        let mut ended = false;
+        while buf.len() < SEND_MAX {
+            match rx.recv_timeout(due.saturating_duration_since(Instant::now())) {
+                Ok(more) => buf.extend_from_slice(&more),
+                Err(mpsc::RecvTimeoutError::Timeout) => break,
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    ended = true;
+                    break;
+                }
+            }
+        }
+        last = Instant::now();
+        if on_output.send(InvokeResponseBody::Raw(buf)).is_err() || ended {
+            break;
+        }
+    }
 }
 
 fn with_session<T>(ptys: &Ptys, id: u32, f: impl FnOnce(&mut Session) -> std::io::Result<T>) -> Result<T, String> {
@@ -122,7 +155,7 @@ fn with_session<T>(ptys: &Ptys, id: u32, f: impl FnOnce(&mut Session) -> std::io
     f(session).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn pty_write(ptys: State<'_, Ptys>, id: u32, data: String) -> Result<(), String> {
     with_session(&ptys, id, |s| {
         s.writer.write_all(data.as_bytes())?;
@@ -130,18 +163,18 @@ pub fn pty_write(ptys: State<'_, Ptys>, id: u32, data: String) -> Result<(), Str
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn pty_resize(ptys: State<'_, Ptys>, id: u32, cols: u16, rows: u16) -> Result<(), String> {
     with_session(&ptys, id, |s| s.master.resize(size(cols, rows)).map_err(std::io::Error::other))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn pty_kill(ptys: State<'_, Ptys>, id: u32) -> Result<(), String> {
     with_session(&ptys, id, |s| s.killer.kill())
 }
 
 /// 残っているシェルをすべて止める。画面を読み込み直したとき、前の画面が開いたシェルが残らないように呼ぶ
-#[tauri::command]
+#[tauri::command(async)]
 pub fn pty_kill_all(ptys: State<'_, Ptys>) {
     ptys.kill_all();
 }

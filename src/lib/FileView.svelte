@@ -19,8 +19,10 @@
     ondirty: (dirty: boolean) => void;
     /** 差分を開く（worktree の中のファイルのとき） */
     ondiff?: () => void;
+    /** 画面に出ているか。出ている間だけ、ほかで書き換えられていないかを見に行く */
+    active: boolean;
   }
-  let { distro, path, label, line, oncopy, ondirty, ondiff }: Props = $props();
+  let { distro, path, label, line, oncopy, ondirty, ondiff, active }: Props = $props();
 
   let host: HTMLDivElement;
   let view: EditorView | null = null;
@@ -107,23 +109,31 @@
     }
   }
 
+  /** ほかで（ターミナルのエージェントが）書き換えたら読み直す。保存していない変更があるときは知らせるだけ */
+  async function check() {
+    if (document.visibilityState !== "visible" || !view || saving) return;
+    const m = await fileMtime(distro, path).catch(() => null);
+    if (m === null) error = "ファイルが見つかりません（消えたか、名前が変わりました）";
+    else if (mtime !== null && m !== mtime) {
+      if (dirty) external = true;
+      else void load();
+    }
+  }
+
   onMount(() => {
     void load(true);
-    // ほかで（ターミナルのエージェントが）書き換えたら読み直す。保存していない変更があるときは知らせるだけ
-    const timer = setInterval(async () => {
-      if (document.visibilityState !== "visible" || !view || saving) return;
-      const m = await fileMtime(distro, path).catch(() => null);
-      if (m === null) error = "ファイルが見つかりません（消えたか、名前が変わりました）";
-      else if (mtime !== null && m !== mtime) {
-        if (dirty) external = true;
-        else void load();
-      }
-    }, 2000);
     return () => {
-      clearInterval(timer);
       view?.destroy();
       view = null;
     };
+  });
+
+  // 画面に出ている間だけ見に行く。裏から出てきたときはすぐ見る
+  $effect(() => {
+    if (!active) return;
+    void check();
+    const timer = setInterval(check, 2000);
+    return () => clearInterval(timer);
   });
 
   // 同じファイルを開き直して行が変わったら、その行に移る

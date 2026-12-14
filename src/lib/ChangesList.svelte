@@ -24,6 +24,8 @@
   let changes = $state<Change[] | null>(null);
   let error = $state("");
   let loading = false;
+  /** 最後に出した一覧（取り直したときに変わったかを見る） */
+  let lastJson = "";
 
   const KIND: Record<Change["kind"], string> = {
     M: "変更",
@@ -41,7 +43,12 @@
     try {
       const list = await gitChanges(gitDistro, at);
       if (at !== root) return;
-      changes = list;
+      // 変わっていなければ入れ替えない（一覧を描き直さない）
+      const json = JSON.stringify(list);
+      if (json !== lastJson || changes === null) {
+        lastJson = json;
+        changes = list;
+      }
       error = "";
     } catch (e) {
       error = String(e);

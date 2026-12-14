@@ -23,6 +23,8 @@ pub fn run(args: Vec<String>, stdin: Option<&'static str>, timeout: Duration) ->
     let stderr = read_in_background(child.stderr.take());
 
     let started = Instant::now();
+    // 終わるのを短い間隔から見に行き、だんだん間隔を延ばす（すぐ終わるコマンドを待たせない）
+    let mut interval = Duration::from_millis(1);
     let status = loop {
         match child.try_wait().map_err(|e| e.to_string())? {
             Some(status) => break status,
@@ -31,7 +33,10 @@ pub fn run(args: Vec<String>, stdin: Option<&'static str>, timeout: Duration) ->
                 let _ = child.wait();
                 return Err(format!("{} 秒たっても終わらないので止めました", timeout.as_secs()));
             }
-            None => std::thread::sleep(Duration::from_millis(30)),
+            None => {
+                std::thread::sleep(interval);
+                interval = (interval * 2).min(Duration::from_millis(20));
+            }
         }
     };
     Ok(Output { status, stdout: stdout.join().unwrap_or_default(), stderr: stderr.join().unwrap_or_default() })

@@ -444,6 +444,7 @@
                   path={d.path}
                   label={relPath(p.path, d.path)}
                   line={d.line}
+                  active={rect != null}
                   oncopy={(text, what) => repos.copy(text, what)}
                   ondirty={(dirty) => repos.setDocDirty(d.id, dirty)}
                 />
@@ -455,6 +456,7 @@
                   path={d.path}
                   orig={d.orig}
                   status={d.status}
+                  active={rect != null}
                   onopen={() => repos.openFile(joinPath(d.worktree, d.path))}
                   ondiscard={() =>
                     repos.discard(d.repoId, d.worktree, { path: d.path, orig: d.orig, kind: d.status, staged: false })}
@@ -743,11 +745,6 @@
     border-radius: 4px;
     background: color-mix(in srgb, var(--accent) 22%, transparent);
     pointer-events: none;
-    transition:
-      left 0.08s,
-      top 0.08s,
-      width 0.08s,
-      height 0.08s;
   }
   .drag-ghost {
     position: fixed;
