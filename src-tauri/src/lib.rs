@@ -6,6 +6,7 @@ mod git;
 mod log;
 mod pty;
 mod settings;
+mod window_state;
 mod wslcmd;
 
 use tauri::Manager;
@@ -21,6 +22,17 @@ pub(crate) async fn blocking<T: Send + 'static>(
 pub fn run() {
     let app = tauri::Builder::default()
         .manage(pty::Ptys::default())
+        .setup(|app| {
+            if let Some(window) = app.get_webview_window("main") {
+                window_state::restore_and_show(&window);
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { .. } = event {
+                window_state::save(window);
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             pty::pty_open,
             pty::pty_write,

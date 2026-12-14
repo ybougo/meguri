@@ -25,5 +25,5 @@ portable-pty = "0.9"
 rfd = { version = "0.18", default-features = false }
 # クリップボード（ターミナルのコピー・貼り付け）。画像は扱わないので既定の機能は外す
 arboard = { version = "3", default-features = false }
-# GitKraken（WSLg）のウィンドウを前に出す
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+# GitKraken（WSLg）のウィンドウを前に出す。自分のウィンドウの位置・大きさを保存して戻す
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
