@@ -119,7 +119,7 @@
     }
   }
 
-  /** ターミナルを閉じる（確認は出さない。利用者の決定。2026-12-14） */
+  /** ターミナルを閉じる（確認は出さない） */
   function closeTerminal(t: TermTab) {
     repos.closeTerminal(t.id);
   }

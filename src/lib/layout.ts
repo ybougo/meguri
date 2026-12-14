@@ -101,8 +101,25 @@ export function zoneAt(rect: { x: number; y: number; w: number; h: number }, px:
 }
 
 /** 保存用の形。区画はリポジトリの添字と worktree のパスで表す */
-export type SavedNode =
-  { pane: { repo: number; path: string } } | { dir: "row" | "column"; sizes: number[]; children: SavedNode[] };
+export type SavedNode = { pane: SavedPane } | { dir: "row" | "column"; sizes: number[]; children: SavedNode[] };
+
+/** 保存する区画の中身 */
+export interface SavedPane {
+  /** リポジトリの添字 */
+  repo: number;
+  /** worktree のパス */
+  path: string;
+  /** ターミナルの数（シェルは引き継げないので、この数だけ開き直す）。古い設定にはない */
+  terms?: number;
+  /** 開いていたファイル・差分のタブ */
+  docs?: SavedDoc[];
+  /** 表に出していたファイル・差分のタブ（docs の添字）。null ならターミナル */
+  activeDoc?: number | null;
+}
+
+export type SavedDoc =
+  | { kind: "file"; path: string }
+  | { kind: "diff"; worktree: string; path: string; orig: string | null; status: string };
 
 export interface SavedLayout {
   root: SavedNode;

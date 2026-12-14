@@ -1,6 +1,5 @@
 /**
- * ファイルの色分け。利用者が使う言語に絞る（Ruby とそのビュー・AsciiDoc・YAML（OpenAPI）・Markdown など。2026-12-14）。
- * それ以外は色を付けない
+ * ファイルの色分け。Ruby とそのビュー・AsciiDoc・YAML・Markdown などに絞り、それ以外は色を付けない
  */
 
 import { css } from "@codemirror/lang-css";
