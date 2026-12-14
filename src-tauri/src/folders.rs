@@ -3,7 +3,6 @@
 use crate::{log, wslcmd};
 use meguri_core::{path, wsl};
 use serde::Serialize;
-use std::time::Duration;
 
 #[derive(Serialize)]
 pub struct WslHome {
@@ -22,9 +21,7 @@ pub struct Location {
 #[tauri::command]
 pub async fn wsl_home(app: tauri::AppHandle, distro: Option<String>) -> Result<WslHome, String> {
     let args = wsl::exec_args(distro.as_deref(), &wsl::PRINT_DISTRO_AND_HOME).map_err(|e| e.to_string())?;
-    let output = tauri::async_runtime::spawn_blocking(move || wslcmd::run(args, None, Duration::from_secs(30)))
-        .await
-        .map_err(|e| e.to_string())??;
+    let output = wslcmd::run_async(args, None, wslcmd::QUERY_TIMEOUT).await?;
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     match wsl::parse_distro_and_home(&stdout) {

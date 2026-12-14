@@ -10,6 +10,13 @@ mod wslcmd;
 
 use tauri::Manager;
 
+/// 待つ処理（ファイル・クリップボード・`wsl.exe`）を、画面のスレッドや非同期の処理を止めないよう別のスレッドで動かす
+pub(crate) async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()

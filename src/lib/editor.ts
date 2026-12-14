@@ -34,6 +34,8 @@ export interface EditorOptions {
   lineSeparator?: string;
   /** Ctrl+S */
   onSave?: () => void;
+  /** 差分の表示。変更の色を見やすくするため、現在行・選んだ語と同じ語・対応する括弧の強調を出さない */
+  diff?: boolean;
 }
 
 export function viewerExtensions(path: string, opts: EditorOptions = { readOnly: true }): Extension[] {
@@ -45,12 +47,11 @@ export function viewerExtensions(path: string, opts: EditorOptions = { readOnly:
     opts.lineSeparator ? EditorState.lineSeparator.of(opts.lineSeparator) : [],
     lineNumbers(),
     foldGutter(),
-    highlightActiveLineGutter(),
-    highlightActiveLine(),
+    opts.diff
+      ? []
+      : [highlightActiveLineGutter(), highlightActiveLine(), bracketMatching(), highlightSelectionMatches()],
     highlightSpecialChars(),
     drawSelection(),
-    bracketMatching(),
-    highlightSelectionMatches(),
     search({ top: true }),
     keymap.of([...searchKeymap, ...defaultKeymap]),
     EditorState.readOnly.of(opts.readOnly),

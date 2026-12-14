@@ -8,7 +8,7 @@ use meguri_core::files::{self, Change, DirEntry, MAX_BYTES};
 use serde::Serialize;
 use std::io::Read;
 use std::path::PathBuf;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
 #[derive(Serialize)]
 pub struct FileText {
@@ -43,7 +43,7 @@ fn too_large(size: u64) -> String {
 /// テキストのファイルを読む。大きすぎるもの・バイナリは読まない
 #[tauri::command]
 pub async fn read_text_file(distro: String, path: String) -> Result<FileText, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::blocking(move || {
         let p = local_path(&distro, &path)?;
         let meta = std::fs::metadata(&p).map_err(|e| format!("開けません: {e}"))?;
         if meta.is_dir() {
@@ -71,7 +71,6 @@ pub async fn read_text_file(distro: String, path: String) -> Result<FileText, St
         Ok(FileText { text: String::from_utf8_lossy(&bytes).into_owned(), lossy, mtime: mtime_of(&meta) })
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 /// ファイルに書き込み、新しい最終更新を返す。
@@ -80,7 +79,7 @@ pub async fn read_text_file(distro: String, path: String) -> Result<FileText, St
 /// 実行権限などの属性を変えないよう、一時ファイルを使わずに既存のファイルへ上書きする
 #[tauri::command]
 pub async fn write_text_file(distro: String, path: String, text: String, expected: Option<u64>) -> Result<u64, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::blocking(move || {
         let p = local_path(&distro, &path)?;
         if text.len() as u64 > MAX_BYTES {
             return Err(too_large(text.len() as u64));
@@ -97,7 +96,6 @@ pub async fn write_text_file(distro: String, path: String, text: String, expecte
         Ok(std::fs::metadata(&p).map(|m| mtime_of(&m)).unwrap_or(0))
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 /// 保存しようとしたファイルが、開いた後にほかで書き換えられていた（画面はこの文で見分ける）
@@ -106,18 +104,17 @@ const CONFLICT: &str = "ほかで書き換えられています";
 /// ファイルの最終更新（UNIX 時刻のミリ秒）。ないときは None
 #[tauri::command]
 pub async fn file_mtime(distro: String, path: String) -> Result<Option<u64>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::blocking(move || {
         let p = local_path(&distro, &path)?;
         Ok(std::fs::metadata(p).ok().map(|m| mtime_of(&m)))
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 /// ディレクトリの中身（ディレクトリが先）。シンボリックリンクはリンク先で判定する
 #[tauri::command]
 pub async fn list_dir(distro: String, path: String) -> Result<Vec<DirEntry>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::blocking(move || {
         let p = local_path(&distro, &path)?;
         let read = std::fs::read_dir(&p).map_err(|e| format!("開けません: {e}"))?;
         let entries = read
@@ -133,19 +130,15 @@ pub async fn list_dir(distro: String, path: String) -> Result<Vec<DirEntry>, Str
         Ok(files::sort_entries(entries))
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 /// worktree のファイルの一覧（ルートからのパス）。無視しているファイルは出さない
 #[tauri::command]
 pub async fn list_files(app: tauri::AppHandle, distro: Option<String>, path: String) -> Result<Vec<String>, String> {
     let args = files::ls_files_args(distro.as_deref(), &path).map_err(|e| e.to_string())?;
-    let output = tauri::async_runtime::spawn_blocking(move || wslcmd::run(args, None, Duration::from_secs(30)))
-        .await
-        .map_err(|e| e.to_string())??;
+    let output = wslcmd::run_async(args, None, wslcmd::QUERY_TIMEOUT).await?;
     if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-        log::write(&app, &format!("list_files: 失敗（{}）: {stderr}", output.status));
+        let stderr = wslcmd::failure(&app, "list_files", &output);
         return Err(if stderr.contains("not a git repository") {
             "git のリポジトリではないので一覧を出せません。左の一覧の「ファイル」から開いてください".into()
         } else {
@@ -159,13 +152,9 @@ pub async fn list_files(app: tauri::AppHandle, distro: Option<String>, path: Str
 #[tauri::command]
 pub async fn git_changes(app: tauri::AppHandle, distro: Option<String>, path: String) -> Result<Vec<Change>, String> {
     let args = files::changes_args(distro.as_deref(), &path).map_err(|e| e.to_string())?;
-    let output = tauri::async_runtime::spawn_blocking(move || wslcmd::run(args, None, Duration::from_secs(30)))
-        .await
-        .map_err(|e| e.to_string())??;
+    let output = wslcmd::run_async(args, None, wslcmd::QUERY_TIMEOUT).await?;
     if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-        log::write(&app, &format!("git_changes: 失敗（{}）: {stderr}", output.status));
-        return Err(stderr);
+        return Err(wslcmd::failure(&app, "git_changes", &output));
     }
     Ok(files::parse_changes(&output.stdout))
 }
@@ -174,9 +163,7 @@ pub async fn git_changes(app: tauri::AppHandle, distro: Option<String>, path: St
 #[tauri::command]
 pub async fn git_head_text(distro: Option<String>, worktree: String, path: String) -> Result<Option<String>, String> {
     let args = files::show_head_args(distro.as_deref(), &worktree, &path).map_err(|e| e.to_string())?;
-    let output = tauri::async_runtime::spawn_blocking(move || wslcmd::run(args, None, Duration::from_secs(30)))
-        .await
-        .map_err(|e| e.to_string())??;
+    let output = wslcmd::run_async(args, None, wslcmd::QUERY_TIMEOUT).await?;
     if !output.status.success() {
         return Ok(None);
     }
@@ -201,12 +188,11 @@ pub async fn git_discard(
 ) -> Result<(), String> {
     let kind = kind.chars().next().ok_or("変更の種類がありません")?;
     let steps = files::discard_args(distro.as_deref(), &worktree, &path, orig.as_deref(), kind)?;
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::blocking(move || {
         for args in steps {
-            let output = wslcmd::run(args, None, Duration::from_secs(30))?;
+            let output = wslcmd::run(args, None, wslcmd::QUERY_TIMEOUT)?;
             if !output.status.success() {
-                let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-                log::write(&app, &format!("git_discard: 失敗（{}）: {stderr}", output.status));
+                let stderr = wslcmd::failure(&app, "git_discard", &output);
                 return Err(if stderr.is_empty() {
                     format!("破棄できません（{}）", output.status)
                 } else {
@@ -218,5 +204,4 @@ pub async fn git_discard(
         Ok(())
     })
     .await
-    .map_err(|e| e.to_string())?
 }

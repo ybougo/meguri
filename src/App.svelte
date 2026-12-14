@@ -23,6 +23,7 @@
   import { gitKrakenAvailable } from "./lib/git";
   import { loadSettings, saveSettings, type SidebarMode } from "./lib/settings";
   import { matchShortcut } from "./lib/shortcuts";
+  import PaneSlot from "./lib/PaneSlot.svelte";
   import Terminal from "./lib/Terminal.svelte";
   import Sidebar from "./lib/Sidebar.svelte";
   import StatusBar from "./lib/StatusBar.svelte";
@@ -401,15 +402,7 @@
           {#each r.groups as g (g.path)}
             {#each g.terms as t (t.id)}
               {@const rect = t.pane != null && repos.visible(t) ? bodyRects[t.pane] : undefined}
-              <div
-                class="slot"
-                class:hidden={!rect}
-                style:left="{rect?.x ?? 0}px"
-                style:top="{rect?.y ?? 0}px"
-                style:width="{rect?.w ?? 0}px"
-                style:height="{rect?.h ?? 0}px"
-                onfocusin={() => repos.focusPane(t.pane)}
-              >
+              <PaneSlot {rect} onfocusin={() => repos.focusPane(t.pane)}>
                 <Terminal
                   cwd={g.path}
                   distro={r.distro}
@@ -421,7 +414,7 @@
                   onstatus={(s) => repos.setStatus(r.id, g.path, t.id, s)}
                   onexit={() => repos.markExited(r.id, g.path, t.id)}
                 />
-              </div>
+              </PaneSlot>
             {/each}
           {/each}
         {/each}
@@ -429,15 +422,7 @@
         {#each repos.panes as p (p.id)}
           {#each p.docs as d (d.id)}
             {@const rect = p.activeDocId === d.id ? bodyRects[p.id] : undefined}
-            <div
-              class="slot"
-              class:hidden={!rect}
-              style:left="{rect?.x ?? 0}px"
-              style:top="{rect?.y ?? 0}px"
-              style:width="{rect?.w ?? 0}px"
-              style:height="{rect?.h ?? 0}px"
-              onfocusin={() => repos.focusPane(p.id)}
-            >
+            <PaneSlot {rect} onfocusin={() => repos.focusPane(p.id)}>
               {#if d.kind === "file"}
                 <FileView
                   distro={repos.distroName(d.repoId)}
@@ -462,7 +447,7 @@
                     repos.discard(d.repoId, d.worktree, { path: d.path, orig: d.orig, kind: d.status, staged: false })}
                 />
               {/if}
-            </div>
+            </PaneSlot>
           {/each}
         {/each}
       </div>
@@ -648,19 +633,6 @@
   .screens {
     position: absolute;
     inset: 0;
-    pointer-events: none;
-  }
-  .slot {
-    position: absolute;
-    pointer-events: auto;
-  }
-  .slot.hidden {
-    display: none;
-  }
-  /* ドラッグ中・大きさの変更中は、ターミナル（中の CLI）にマウスの操作を渡さない */
-  :global(body.dragging) .slot,
-  :global(body.resizing-col) .slot,
-  :global(body.resizing-row) .slot {
     pointer-events: none;
   }
   .empty {

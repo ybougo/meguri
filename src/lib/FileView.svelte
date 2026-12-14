@@ -3,6 +3,7 @@
   import { EditorView } from "@codemirror/view";
   import { onMount } from "svelte";
   import { revealLine, viewerExtensions } from "./editor";
+  import { pollWhileActive } from "./poll.svelte";
   import { CONFLICT, fileMtime, readTextFile, writeTextFile } from "./files";
 
   interface Props {
@@ -128,13 +129,11 @@
     };
   });
 
-  // 画面に出ている間だけ見に行く。裏から出てきたときはすぐ見る
-  $effect(() => {
-    if (!active) return;
-    void check();
-    const timer = setInterval(check, 2000);
-    return () => clearInterval(timer);
-  });
+  pollWhileActive(
+    () => active,
+    () => void check(),
+    2000,
+  );
 
   // 同じファイルを開き直して行が変わったら、その行に移る
   $effect(() => {

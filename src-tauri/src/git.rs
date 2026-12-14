@@ -8,11 +8,7 @@ use std::time::Duration;
 #[tauri::command]
 pub async fn repo_status(app: tauri::AppHandle, distro: Option<String>, path: String) -> Result<RepoStatus, String> {
     let args = git::status_args(distro.as_deref(), &path).map_err(|e| e.to_string())?;
-    let output = tauri::async_runtime::spawn_blocking(move || {
-        wslcmd::run(args, Some(git::STATUS_SCRIPT), Duration::from_secs(30))
-    })
-    .await
-    .map_err(|e| e.to_string())??;
+    let output = wslcmd::run_async(args, Some(git::STATUS_SCRIPT), wslcmd::QUERY_TIMEOUT).await?;
     git::parse_status(&output.stdout).map_err(|e| {
         // stderr には git のエラー文だけが出る（ファイルの中身は出ない）
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -25,14 +21,11 @@ pub async fn repo_status(app: tauri::AppHandle, distro: Option<String>, path: St
 #[tauri::command]
 pub async fn repo_fetch(app: tauri::AppHandle, distro: Option<String>, path: String) -> Result<(), String> {
     let args = git::fetch_args(distro.as_deref(), &path).map_err(|e| e.to_string())?;
-    let output = tauri::async_runtime::spawn_blocking(move || wslcmd::run(args, None, Duration::from_secs(120)))
-        .await
-        .map_err(|e| e.to_string())??;
+    let output = wslcmd::run_async(args, None, wslcmd::NETWORK_TIMEOUT).await?;
     if output.status.success() {
         return Ok(());
     }
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-    log::write(&app, &format!("repo_fetch: 失敗（{}）: {stderr}", output.status));
+    let stderr = wslcmd::failure(&app, "repo_fetch", &output);
     Err(if stderr.is_empty() { format!("git fetch が失敗しました（{}）", output.status) } else { stderr })
 }
 
@@ -46,7 +39,7 @@ pub async fn repo_op(app: tauri::AppHandle, distro: Option<String>, path: String
         let (distro, path) = (distro.clone(), path.clone());
         move |op: &GitOp| -> Result<std::process::Output, String> {
             let args = git::op_args(distro.as_deref(), &path, op)?;
-            wslcmd::run(args, None, Duration::from_secs(120))
+            wslcmd::run(args, None, wslcmd::NETWORK_TIMEOUT)
         }
     };
     let op_name = match &op {
@@ -55,18 +48,17 @@ pub async fn repo_op(app: tauri::AppHandle, distro: Option<String>, path: String
         GitOp::Switch { .. } => "switch",
         GitOp::Track { .. } => "track",
     };
-    let output = tauri::async_runtime::spawn_blocking(move || {
+    let output = crate::blocking(move || {
         let first = run(&op)?;
         let not_found = String::from_utf8_lossy(&first.stderr).contains("invalid reference");
         if first.status.success() || !matches!(op, GitOp::Switch { .. }) || !not_found {
             return Ok(first);
         }
         let args = git::fetch_args(distro.as_deref(), &path).map_err(|e| e.to_string())?;
-        wslcmd::run(args, None, Duration::from_secs(120))?;
+        wslcmd::run(args, None, wslcmd::NETWORK_TIMEOUT)?;
         run(&op)
     })
-    .await
-    .map_err(|e| e.to_string())??;
+    .await?;
 
     let text = format!("{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
     let last = text.lines().map(str::trim).filter(|l| !l.is_empty()).last().unwrap_or("").to_owned();
@@ -83,11 +75,7 @@ pub async fn repo_op(app: tauri::AppHandle, distro: Option<String>, path: String
 #[tauri::command]
 pub async fn gitkraken_available(distro: Option<String>) -> bool {
     let Ok(args) = meguri_core::apps::gitkraken_check_args(distro.as_deref()) else { return false };
-    tauri::async_runtime::spawn_blocking(move || wslcmd::run(args, None, Duration::from_secs(30)))
-        .await
-        .ok()
-        .and_then(Result::ok)
-        .is_some_and(|o| o.status.success())
+    wslcmd::run_async(args, None, wslcmd::QUERY_TIMEOUT).await.is_ok_and(|o| o.status.success())
 }
 
 /// GitKraken（WSL 側に入っているもの）でリポジトリを開き、そのウィンドウを前に出す。
@@ -96,12 +84,9 @@ pub async fn gitkraken_available(distro: Option<String>) -> bool {
 #[tauri::command]
 pub async fn open_in_gitkraken(app: tauri::AppHandle, distro: Option<String>, path: String) -> Result<(), String> {
     let args = meguri_core::apps::gitkraken_args(distro.as_deref(), &path).map_err(|e| e.to_string())?;
-    let output = tauri::async_runtime::spawn_blocking(move || wslcmd::run(args, None, Duration::from_secs(30)))
-        .await
-        .map_err(|e| e.to_string())??;
+    let output = wslcmd::run_async(args, None, wslcmd::QUERY_TIMEOUT).await?;
     if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-        log::write(&app, &format!("open_in_gitkraken: 失敗（{}）: {stderr}", output.status));
+        let stderr = wslcmd::failure(&app, "open_in_gitkraken", &output);
         return Err(if stderr.is_empty() {
             "GitKraken を起動できません。WSL 側に gitkraken が入っているか確認してください".into()
         } else {

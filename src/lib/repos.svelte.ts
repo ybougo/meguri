@@ -111,7 +111,6 @@ export interface Repo {
   groups: TermGroup[];
 }
 
-/** 左の一覧の 1 項目 */
 /** ステータスバーに出す知らせ */
 export interface Notice {
   text: string;
@@ -120,6 +119,7 @@ export interface Notice {
   detail: string;
 }
 
+/** 左の一覧（worktree モード）の 1 項目 */
 export interface WorktreeItem {
   path: string;
   /** git の情報。git でないフォルダなら null */
@@ -326,7 +326,7 @@ export class Repos {
       void this.refresh(repoId);
       return true;
     } catch (e) {
-      this.notify(`破棄できません: ${String(e).split("\n")[0]}`, true, String(e));
+      this.notifyError("破棄できません", e);
       return false;
     }
   }
@@ -931,6 +931,17 @@ export class Repos {
     this.noticeTimer = setTimeout(() => (this.notice = null), error ? 20_000 : 6_000);
   }
 
+  /**
+   * 失敗を知らせる。バーには理由の 1 行（git の `fatal:` / `error:` の行、なければ最初の行）を出し、
+   * 全文はマウスを乗せたときに出す
+   */
+  notifyError(prefix: string, e: unknown) {
+    const detail = String(e);
+    const lines = detail.split("\n");
+    const line = lines.find((l) => /^(fatal|error):/.test(l.trim())) ?? lines[0];
+    this.notify(`${prefix}: ${line.trim()}`, true, detail);
+  }
+
   /** worktree で git の操作をして、結果を知らせる */
   async runOp(repoId: number, path: string, op: GitOp, label: string): Promise<boolean> {
     const repo = this.find(repoId);
@@ -942,9 +953,7 @@ export class Repos {
       this.notify(out ? `${label}: ${out}` : `${label}しました`);
       ok = true;
     } catch (e) {
-      const detail = String(e);
-      const line = detail.split("\n").find((l) => /^(fatal|error):/.test(l.trim())) ?? detail.split("\n")[0];
-      this.notify(`${label}に失敗: ${line.trim()}`, true, detail);
+      this.notifyError(`${label}に失敗`, e);
     } finally {
       repo.busy = "";
     }
@@ -991,7 +1000,7 @@ export class Repos {
       await openInGitKraken(repo.distro, path);
       this.notify(`GitKraken で開きます: ${path}`);
     } catch (e) {
-      this.notify(`GitKraken を開けません: ${String(e).split("\n")[0]}`, true, String(e));
+      this.notifyError("GitKraken を開けません", e);
     }
   }
 
@@ -1001,7 +1010,7 @@ export class Repos {
       await writeText(text);
       this.notify(`${what}をコピーしました: ${text}`);
     } catch (e) {
-      this.notify(`コピーできません: ${e}`, true);
+      this.notifyError("コピーできません", e);
     }
   }
 

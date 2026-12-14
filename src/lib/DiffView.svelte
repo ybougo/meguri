@@ -9,6 +9,7 @@
   import { EditorView } from "@codemirror/view";
   import { onMount } from "svelte";
   import { viewerExtensions } from "./editor";
+  import { pollWhileActive } from "./poll.svelte";
   import { discardQuestion, fileMtime, gitHeadText, joinPath, readTextFile, type Change } from "./files";
 
   interface Props {
@@ -71,13 +72,13 @@
     unified?.destroy();
     merge = null;
     unified = null;
-    const ext = viewerExtensions(path);
+    const ext = viewerExtensions(path, { readOnly: true, diff: true });
     if (mode === "split") {
       merge = new MergeView({
         a: { doc: head, extensions: [...ext, fitHeight] },
         b: { doc: work, extensions: [...ext, fitHeight] },
         parent: host,
-        gutter: true,
+        gutter: false,
         highlightChanges: true,
         collapseUnchanged: collapse,
       });
@@ -88,7 +89,7 @@
           doc: work,
           extensions: [
             ...ext,
-            unifiedMergeView({ original: head, mergeControls: false, gutter: true, collapseUnchanged: collapse }),
+            unifiedMergeView({ original: head, mergeControls: false, gutter: false, collapseUnchanged: collapse }),
           ],
         }),
       });
@@ -145,15 +146,11 @@
     };
   });
 
-  // 画面に出ている間だけ見に行く。裏から出てきたときはすぐ見る
-  let shown = false;
-  $effect(() => {
-    if (!active) return;
-    if (shown) void check();
-    shown = true;
-    const timer = setInterval(check, 2000);
-    return () => clearInterval(timer);
-  });
+  pollWhileActive(
+    () => active,
+    () => void check(),
+    2000,
+  );
 </script>
 
 <div class="diff">
@@ -274,6 +271,26 @@
   .editor {
     min-height: 0;
     overflow: hidden;
+  }
+  /*
+   * 変更の色。@codemirror/merge の既定は、行の背景がごく薄く、変わった文字に下線を引く。下線は文字に重なって
+   * 読みにくいので引かず、行と変わった文字を背景の濃さで分ける（消した側は赤、足した側は緑）。
+   * 既定の規則と詳細度が並ぶので !important で上書きする
+   */
+  .editor :global(.cm-merge-a .cm-changedLine),
+  .editor :global(.cm-deletedChunk) {
+    background-color: rgb(248 81 73 / 12%) !important;
+  }
+  .editor :global(.cm-merge-b .cm-changedLine),
+  .editor :global(.cm-inlineChangedLine) {
+    background-color: rgb(63 185 80 / 12%) !important;
+  }
+  .editor :global(.cm-merge-a .cm-changedText),
+  .editor :global(.cm-deletedChunk .cm-deletedText) {
+    background: rgb(248 81 73 / 32%) !important;
+  }
+  .editor :global(.cm-merge-b .cm-changedText) {
+    background: rgb(63 185 80 / 30%) !important;
   }
   /* 左右に並べるときは、差分の全体（.cm-mergeView）が 1 つのスクロールになる */
   .editor.split :global(.cm-mergeView) {

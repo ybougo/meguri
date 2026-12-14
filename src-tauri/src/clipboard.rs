@@ -6,12 +6,12 @@
 /// クリップボードの文字。文字がない（画像だけなど）ときは None
 #[tauri::command]
 pub async fn clipboard_read_text() -> Result<Option<String>, String> {
-    tauri::async_runtime::spawn_blocking(read).await.map_err(|e| e.to_string())?
+    crate::blocking(read).await
 }
 
 #[tauri::command]
 pub async fn clipboard_write_text(text: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || write(&text)).await.map_err(|e| e.to_string())?
+    crate::blocking(move || write(&text)).await
 }
 
 #[cfg(windows)]

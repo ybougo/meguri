@@ -1,8 +1,27 @@
 //! PTY を使わない `wsl.exe` の実行（git の問い合わせ・fetch など）。
 
+use crate::log;
 use std::io::{Read, Write};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
+
+/// 手元で終わる問い合わせ（状態・一覧・HEAD の中身など）を待つ時間
+pub const QUERY_TIMEOUT: Duration = Duration::from_secs(30);
+/// remote と通信する操作（fetch・pull など）を待つ時間
+pub const NETWORK_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// [`run`] を別のスレッドで動かして待つ
+pub async fn run_async(args: Vec<String>, stdin: Option<&'static str>, timeout: Duration) -> Result<Output, String> {
+    crate::blocking(move || run(args, stdin, timeout)).await
+}
+
+/// 失敗したコマンドの stderr（前後の空白を除く）を返し、ログにも書く。
+/// ここで動かす git の stderr にはエラー文だけが出る（ファイルの中身は出ない）
+pub fn failure(app: &tauri::AppHandle, what: &str, output: &Output) -> String {
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    log::write(app, &format!("{what}: 失敗（{}）: {stderr}", output.status));
+    stderr
+}
 
 /// `wsl.exe` を動かして出力を待つ。`timeout` を過ぎたら止めてエラーにする
 pub fn run(args: Vec<String>, stdin: Option<&'static str>, timeout: Duration) -> Result<Output, String> {
