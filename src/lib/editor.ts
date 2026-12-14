@@ -1,9 +1,9 @@
 /** ファイル・差分の表示に使う CodeMirror の共通の設定 */
 
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
-import { bracketMatching, foldGutter, syntaxHighlighting } from "@codemirror/language";
+import { bracketMatching, foldGutter, HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
-import { EditorState, type Extension } from "@codemirror/state";
+import { EditorState, Prec, type Extension } from "@codemirror/state";
 import { oneDark, oneDarkHighlightStyle } from "@codemirror/theme-one-dark";
 import {
   drawSelection,
@@ -14,17 +14,27 @@ import {
   keymap,
   lineNumbers,
 } from "@codemirror/view";
+import { tags } from "@lezer/highlight";
 import { languageFor } from "./codeLanguages";
+
+/** 地の文字の色。One Dark の既定（#abb2bf）は差分の背景色の上だと薄く見えるので、ターミナルの文字色に揃える */
+const textColor = "#d8dbe2";
 
 /** ターミナルと同じ背景・等幅フォントに合わせる */
 const look = EditorView.theme(
   {
     "&": { height: "100%", fontSize: "13px", backgroundColor: "var(--term-bg)" },
     ".cm-scroller": { fontFamily: "var(--mono)", lineHeight: "1.5" },
+    ".cm-content": { color: textColor },
     ".cm-gutters": { backgroundColor: "var(--term-bg)", borderRight: "1px solid #2c303a" },
     ".cm-panels": { fontFamily: "var(--font)" },
   },
   { dark: true },
+);
+
+/** One Dark が地の文字と同じ色を付ける語（定義される名前・区切り）も同じ色にする */
+const brighterText = Prec.high(
+  syntaxHighlighting(HighlightStyle.define([{ tag: [tags.definition(tags.name), tags.separator], color: textColor }])),
 );
 
 export interface EditorOptions {
@@ -58,6 +68,7 @@ export function viewerExtensions(path: string, opts: EditorOptions = { readOnly:
     EditorView.lineWrapping,
     oneDark,
     syntaxHighlighting(oneDarkHighlightStyle),
+    brighterText,
     look,
     languageFor(path),
   ];
