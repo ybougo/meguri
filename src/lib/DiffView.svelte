@@ -17,7 +17,6 @@
     distro: string;
     /** git を動かすディストリビューション（null なら既定） */
     gitDistro: string | null;
-    /** worktree のパス */
     worktree: string;
     /** リポジトリのルートからのパス */
     path: string;

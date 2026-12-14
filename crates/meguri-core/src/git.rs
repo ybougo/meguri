@@ -1,4 +1,4 @@
-//! リポジトリの worktree・ブランチ・状態を 1 回の `wsl.exe` でまとめて取る（SPEC §5）。
+//! リポジトリの worktree・ブランチ・状態を 1 回の `wsl.exe` でまとめて取る。
 //! あわせて fetch・pull・リセット・ブランチの切り替えの引数を組み立てる。
 
 use crate::wsl::{self, WslError};
@@ -78,7 +78,7 @@ const NO_PROMPT_ENV: [&str; 5] = [
     "LC_ALL=C.UTF-8",
 ];
 
-/// リポジトリの `.git/config` に仕込まれたコマンドを、アプリが裏で動かす git で動かさないための設定（SPEC §7）。
+/// リポジトリの `.git/config` に仕込まれたコマンドを、アプリが裏で動かす git で動かさないための設定。
 /// `core.fsmonitor`（status などで動く）と、`log.showSignature`（有効だと `gpg.program` を動かす）を切る。
 /// 利用者の設定ファイルは書き換えず、環境変数でこのプロセスの git にだけ渡す。[`STATUS_SCRIPT`] でも同じ値を export する
 pub const SAFE_CONFIG_ENV: [&str; 5] = [
@@ -103,7 +103,6 @@ pub(crate) fn git_args(distro: Option<&str>, path: &str, git: &[&str]) -> Result
     wsl::exec_args(distro, &argv)
 }
 
-/// `git fetch` を動かす `wsl.exe` の引数
 pub fn fetch_args(distro: Option<&str>, path: &str) -> Result<Vec<String>, WslError> {
     git_args(distro, path, &["fetch", "--quiet"])
 }
@@ -116,13 +115,11 @@ pub enum GitOp {
     Pull,
     /// `git reset --hard @{upstream}`。未コミットの変更と push していないコミットを捨てる
     ResetToUpstream,
-    /// `git switch <branch>`
     Switch { branch: String },
     /// `git switch --track <remote>/<branch>`。リモートのブランチから追跡ブランチを作って切り替える
     Track { remote_branch: String },
 }
 
-/// [`GitOp`] を動かす `wsl.exe` の引数
 pub fn op_args(distro: Option<&str>, path: &str, op: &GitOp) -> Result<Vec<String>, String> {
     let git: Vec<&str> = match op {
         GitOp::Pull => vec!["pull", "--ff-only"],

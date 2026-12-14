@@ -34,7 +34,7 @@ export interface TermTab {
   pane: number | null;
 }
 
-/** 区画のファイル・差分のタブ（SPEC §4.3） */
+/** 区画のファイル・差分のタブ */
 export type DocTab =
   | {
       id: number;
@@ -168,7 +168,6 @@ export class Repos {
   activeId = $state<number | null>(null);
   /** 区画（VS Code のエディタグループ）。1 つの区画に 1 つの worktree のターミナルを出す */
   panes = $state<Pane[]>([]);
-  /** 区画の並び */
   layout = $state<LayoutNode | null>(null);
   focusedPaneId = $state<number | null>(null);
   notice = $state<Notice | null>(null);
@@ -207,7 +206,6 @@ export class Repos {
     return group?.terms.filter((t) => t.pane === pane.id) ?? [];
   }
 
-  /** ターミナルが画面に出ているか */
   visible(t: TermTab): boolean {
     const pane = this.pane(t.pane);
     return pane != null && pane.activeDocId == null && pane.activeTermId === t.id;
@@ -874,7 +872,6 @@ export class Repos {
     if (t) t.exited = true;
   }
 
-  /** 見ていないターミナルに出力があった */
   markUnread(repoId: number, path: string, termId: number) {
     const t = this.findTerm(repoId, path, termId);
     if (t && !t.unread && !this.visible(t)) t.unread = true;
@@ -992,7 +989,6 @@ export class Repos {
     );
   }
 
-  /** GitKraken（WSL 側）で開く */
   async openGitKraken(repoId: number, path: string) {
     const repo = this.find(repoId);
     if (!repo) return;
@@ -1004,7 +1000,6 @@ export class Repos {
     }
   }
 
-  /** クリップボードにコピーする */
   async copy(text: string, what: string) {
     try {
       await writeText(text);

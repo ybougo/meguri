@@ -29,14 +29,13 @@
   import StatusBar from "./lib/StatusBar.svelte";
   import StatusMark from "./lib/StatusMark.svelte";
 
-  // 上段はリポジトリのタブ、左は worktree の一覧、右は区画に分けたターミナル（SPEC §4）
+  // 上段はリポジトリのタブ、左は worktree の一覧、右は区画に分けたターミナル
   const repos = new Repos();
   let home = $state<WslHome | null>(null);
   let error = $state("");
   /** 相対時刻の基準 */
   let now = $state(Date.now());
   let fetchIntervalMin = 5;
-  /** 左の一覧の表示。既定はブランチ */
   let sidebarMode = $state<SidebarMode>("branch");
   /** 左の一覧を隠している（左端に細い帯だけ出す） */
   let sidebarHidden = $state(false);

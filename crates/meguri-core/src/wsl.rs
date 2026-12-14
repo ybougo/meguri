@@ -2,7 +2,6 @@
 
 use std::fmt;
 
-/// `wsl.exe` に渡すプログラム名
 pub const PROGRAM: &str = "wsl.exe";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,7 +26,7 @@ impl std::error::Error for WslError {}
 /// worktree でシェルを開くための引数。
 ///
 /// `bash -li`（対話＋ログイン）で起動する。`bash -lc` では `~/.bashrc` が非対話として
-/// 早く抜けるため、`~/.local/bin` や nvm 配下の CLI が PATH に入らない環境がある（SPEC §3）。
+/// 早く抜けるため、`~/.local/bin` や nvm 配下の CLI が PATH に入らない環境がある。
 pub fn shell_args(distro: Option<&str>, cwd: &str) -> Result<Vec<String>, WslError> {
     let mut args = distro_args(distro)?;
     args.extend(["--cd".into(), check_cwd(cwd)?.into(), "-e".into(), "bash".into(), "-li".into()]);

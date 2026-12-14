@@ -24,7 +24,6 @@
     repo: Repo;
     mode: SidebarMode;
     onmode: (mode: SidebarMode) => void;
-    /** 左の一覧を隠す */
     onhide: () => void;
     /** 相対時刻の基準（定期的に更新する） */
     now: number;

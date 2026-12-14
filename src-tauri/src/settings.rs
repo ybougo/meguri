@@ -1,4 +1,4 @@
-//! 設定（SPEC §6）。開いているリポジトリを保存し、次に起動したときに開き直す。
+//! 設定。開いているリポジトリを保存し、次に起動したときに開き直す。
 
 use crate::log;
 use serde::{Deserialize, Serialize};
@@ -14,7 +14,7 @@ pub struct Settings {
     pub active: Option<usize>,
     /// 自動 fetch の間隔（分）。0 なら自動では fetch しない
     pub fetch_interval_min: u32,
-    /// 左の一覧の表示: "branch"（既定）か "worktree"
+    /// 左の一覧の表示（"branch"・"worktree"・"files"・"changes"）
     pub sidebar_mode: String,
     /// 左の一覧を隠している（左端に細い帯だけ出す）
     pub sidebar_hidden: bool,

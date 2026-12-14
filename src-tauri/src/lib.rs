@@ -63,7 +63,7 @@ pub fn run() {
         .expect("Tauri の初期化に失敗しました");
     app.run(|app, event| {
         if let tauri::RunEvent::Exit = event {
-            // セッションは残さない（SPEC §2）。アプリを閉じたらシェルも止める
+            // セッションは残さない。アプリを閉じたらシェルも止める
             app.state::<pty::Ptys>().kill_all();
         }
     });

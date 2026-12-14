@@ -1,4 +1,4 @@
-//! ファイルを見る機能（SPEC §4.3）のうち、OS に依存しない部分。
+//! ファイルを見る機能のうち、OS に依存しない部分。
 //!
 //! ファイルは Windows 側から UNC（`\\wsl.localhost\<distro>\...`）で直接読む（`wsl.exe` を起動しない分速い）。
 //! ここでは、読む場所の検査、バイナリの判定、ファイルの一覧（`git ls-files`）の引数と出力の読み取りを行う。
@@ -12,7 +12,6 @@ pub const MAX_BYTES: u64 = 2 * 1024 * 1024;
 /// ファイルの一覧に出す数の上限
 pub const MAX_FILES: usize = 50_000;
 
-/// 読む場所の誤り
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PathError {
     /// 絶対パスでない、`..` を含む、制御文字を含む
@@ -75,7 +74,6 @@ pub fn parse_ls_files(stdout: &[u8]) -> Vec<String> {
     files
 }
 
-/// ディレクトリの中身の 1 つ
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct DirEntry {
     pub name: String,

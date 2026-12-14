@@ -80,7 +80,6 @@ export function repoOp(distro: string | null, path: string, op: GitOp): Promise<
   return invoke<string>("repo_op", { distro, path, op });
 }
 
-/** GitKraken が WSL 側に入っているか */
 export function gitKrakenAvailable(distro: string | null = null): Promise<boolean> {
   return invoke<boolean>("gitkraken_available", { distro });
 }

@@ -10,7 +10,6 @@ pub const QUERY_TIMEOUT: Duration = Duration::from_secs(30);
 /// remote と通信する操作（fetch・pull など）を待つ時間
 pub const NETWORK_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// [`run`] を別のスレッドで動かして待つ
 pub async fn run_async(args: Vec<String>, stdin: Option<&'static str>, timeout: Duration) -> Result<Output, String> {
     crate::blocking(move || run(args, stdin, timeout)).await
 }

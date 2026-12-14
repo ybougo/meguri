@@ -1,6 +1,5 @@
 //! Windows 側のパス（フォルダ選択ダイアログの結果）と WSL 側のパスの変換。
 
-/// WSL 側の場所
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WslLocation {
     /// ディストリビューション。Windows のドライブを指すときは None（既定のディストリビューションで開く）

@@ -25,7 +25,6 @@ export function menuPosition(e: MouseEvent | KeyboardEvent): { x: number; y: num
   return { x: r.left + 16, y: r.top + r.height / 2 };
 }
 
-/** キーボードでメニューを開く操作か */
 export function isMenuKey(e: KeyboardEvent): boolean {
   return e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey);
 }

@@ -12,9 +12,7 @@ export interface Settings {
   active: number | null;
   /** 自動 fetch の間隔（分）。0 なら自動では fetch しない */
   fetch_interval_min: number;
-  /** 左の一覧の表示 */
   sidebar_mode: SidebarMode;
-  /** 左の一覧を隠している */
   sidebar_hidden: boolean;
   /** 区画の並び。なければ区画 1 つ */
   layout: SavedLayout | null;

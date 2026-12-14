@@ -5,7 +5,6 @@
   interface Props {
     repos: Repos;
     repo: Repo | null;
-    /** 既定のディストリビューション名 */
     defaultDistro: string | null;
     now: number;
   }

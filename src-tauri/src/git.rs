@@ -1,4 +1,4 @@
-//! worktree の状態の問い合わせと fetch（SPEC §5）。
+//! worktree の状態の問い合わせと fetch。
 
 use crate::{log, wslcmd};
 use meguri_core::git::{self, GitOp, RepoStatus};
