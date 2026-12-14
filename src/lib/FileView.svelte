@@ -1,0 +1,236 @@
+<script lang="ts">
+  import { EditorState, type Extension, type Text } from "@codemirror/state";
+  import { EditorView } from "@codemirror/view";
+  import { onMount } from "svelte";
+  import { revealLine, viewerExtensions } from "./editor";
+  import { CONFLICT, fileMtime, readTextFile, writeTextFile } from "./files";
+
+  interface Props {
+    /** UNC で読むので、既定のディストリビューションでも名前を渡す */
+    distro: string;
+    /** WSL の絶対パス */
+    path: string;
+    /** 見出しに出すパス（worktree からの相対パス） */
+    label: string;
+    /** 開いたときに移る行（1 から） */
+    line: number | null;
+    oncopy: (text: string, what: string) => void;
+    /** 保存していない変更があるかが変わった */
+    ondirty: (dirty: boolean) => void;
+    /** 差分を開く（worktree の中のファイルのとき） */
+    ondiff?: () => void;
+  }
+  let { distro, path, label, line, oncopy, ondirty, ondiff }: Props = $props();
+
+  let host: HTMLDivElement;
+  let view: EditorView | null = null;
+  let extensions: Extension[] = [];
+  /** 最後に読んだ・保存した中身（保存していない変更があるかの判定に使う） */
+  let saved: Text | null = null;
+  let mtime: number | null = null;
+  let dirty = $state(false);
+  let readOnly = $state(false);
+  let error = $state("");
+  let note = $state("");
+  /** 保存していない変更がある間に、ほかで書き換えられた */
+  let external = $state(false);
+  /** 保存しようとしたら、ほかで書き換えられていた */
+  let conflict = $state(false);
+  let saving = false;
+
+  function setDirty(next: boolean) {
+    if (next === dirty) return;
+    dirty = next;
+    ondirty(next);
+  }
+
+  /** 中身を入れ替える（元に戻すの履歴も新しくする。スクロールの位置は残す） */
+  function setDoc(text: string) {
+    if (!view) return;
+    const top = view.scrollDOM.scrollTop;
+    view.setState(EditorState.create({ doc: text, extensions }));
+    view.scrollDOM.scrollTop = top;
+    saved = view.state.doc;
+  }
+
+  async function load(initial = false) {
+    try {
+      const f = await readTextFile(distro, path);
+      error = "";
+      if (initial) {
+        readOnly = f.lossy;
+        extensions = [
+          ...viewerExtensions(path, {
+            readOnly: f.lossy,
+            lineSeparator: f.text.includes("\r\n") ? "\r\n" : undefined,
+            onSave: () => void save(),
+          }),
+          EditorView.updateListener.of((u) => {
+            if (u.docChanged && saved) setDirty(!u.state.doc.eq(saved));
+          }),
+        ];
+        view = new EditorView({ parent: host, state: EditorState.create({ doc: f.text, extensions }) });
+        saved = view.state.doc;
+        if (line) revealLine(view, line);
+      } else {
+        setDoc(f.text);
+        note = `読み直しました ${new Date().toLocaleTimeString()}`;
+      }
+      mtime = f.mtime;
+      external = false;
+      conflict = false;
+      setDirty(false);
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  /** 保存する。force でなければ、開いた後にほかで書き換えられていたときは書かない */
+  async function save(force = false) {
+    if (!view || readOnly || saving) return;
+    saving = true;
+    const doc = view.state.doc;
+    try {
+      // doc.toString() は常に LF でつなぐ。sliceDoc() は設定した改行コード（CRLF のファイルは CRLF）でつなぐ
+      mtime = await writeTextFile(distro, path, view.state.sliceDoc(), force ? null : mtime);
+      saved = doc;
+      setDirty(!view.state.doc.eq(doc));
+      external = false;
+      conflict = false;
+      error = "";
+      note = `保存しました ${new Date().toLocaleTimeString()}`;
+    } catch (e) {
+      if (String(e).includes(CONFLICT)) conflict = true;
+      else error = String(e);
+    } finally {
+      saving = false;
+    }
+  }
+
+  onMount(() => {
+    void load(true);
+    // ほかで（ターミナルのエージェントが）書き換えたら読み直す。保存していない変更があるときは知らせるだけ
+    const timer = setInterval(async () => {
+      if (document.visibilityState !== "visible" || !view || saving) return;
+      const m = await fileMtime(distro, path).catch(() => null);
+      if (m === null) error = "ファイルが見つかりません（消えたか、名前が変わりました）";
+      else if (mtime !== null && m !== mtime) {
+        if (dirty) external = true;
+        else void load();
+      }
+    }, 2000);
+    return () => {
+      clearInterval(timer);
+      view?.destroy();
+      view = null;
+    };
+  });
+
+  // 同じファイルを開き直して行が変わったら、その行に移る
+  $effect(() => {
+    if (view && line) revealLine(view, line);
+  });
+</script>
+
+<div class="file">
+  <div class="bar">
+    <span class="path" title={path}>{label}</span>
+    {#if dirty}<span class="dirty" title="保存していない変更があります（Ctrl+S で保存）">●</span>{/if}
+    {#if readOnly}<span class="note">UTF-8 として読めない部分があるので編集できません</span>{/if}
+    {#if note && !readOnly}<span class="note">{note}</span>{/if}
+    <span class="spacer"></span>
+    {#if !readOnly}<button title="保存（Ctrl+S）" disabled={!dirty} onclick={() => save()}>保存</button>{/if}
+    {#if ondiff}<button title="HEAD との差分を開く" onclick={ondiff}>差分</button>{/if}
+    <button title="パスをコピー" onclick={() => oncopy(path, "パス")}>コピー</button>
+    <button title={dirty ? "読み直す（保存していない変更は捨てます）" : "読み直す"} onclick={() => load()}>↻</button>
+  </div>
+  {#if conflict}
+    <p class="warn">
+      開いた後にほかで書き換えられたので、保存していません。
+      <button onclick={() => save(true)}>上書きする</button>
+      <button onclick={() => load()}>読み直す（この変更は捨てる）</button>
+    </p>
+  {:else if external}
+    <p class="warn">
+      ほかで書き換えられました（このタブには保存していない変更があります）。
+      <button onclick={() => load()}>読み直す（この変更は捨てる）</button>
+      <button onclick={() => (external = false)}>このまま編集する</button>
+    </p>
+  {/if}
+  {#if error}<p class="error">{error}</p>{/if}
+  <div class="editor" bind:this={host}></div>
+</div>
+
+<style>
+  .file {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template-rows: auto auto auto 1fr;
+    background: var(--term-bg);
+    color: #d8dbe2;
+  }
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 3px 8px;
+    border-bottom: 1px solid #2c303a;
+    font-size: 12px;
+  }
+  .path {
+    overflow: hidden;
+    font-family: var(--mono);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .dirty {
+    flex: none;
+    color: #e8b04a;
+  }
+  .note {
+    flex: none;
+    color: #8d95a7;
+  }
+  .spacer {
+    flex: 1;
+  }
+  button {
+    flex: none;
+    padding: 0 8px;
+    border: 1px solid #3a3f4b;
+    border-radius: 4px;
+    background: transparent;
+    color: #c4c9d4;
+    font-size: 12px;
+  }
+  button:hover:not(:disabled) {
+    background: #2a2e38;
+  }
+  button:disabled {
+    opacity: 0.4;
+  }
+  .warn,
+  .error {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    padding: 4px 8px;
+    font-size: 12px;
+  }
+  .warn {
+    background: #4a3b1c;
+    color: #ffe0a3;
+  }
+  .error {
+    background: #4a2326;
+    color: #ffb3b3;
+  }
+  .editor {
+    min-height: 0;
+    overflow: hidden;
+  }
+</style>

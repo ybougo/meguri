@@ -10,12 +10,17 @@ export type Shortcut =
   | "toggleSidebar"
   | "splitRight"
   | "nextPane"
-  | "prevPane";
+  | "prevPane"
+  | "quickOpen"
+  | "showFiles"
+  | "showChanges";
 
 export function matchShortcut(e: KeyboardEvent): Shortcut | null {
   if (e.type !== "keydown" || !e.ctrlKey || e.altKey || e.metaKey) return null;
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   if (key === "Tab") return e.shiftKey ? "prevTerminal" : "nextTerminal";
+  // Ctrl+P はファイルを開く（VS Code と同じ。利用者の希望。2026-12-14）。シェルの「前の履歴」には届かなくなる（↑ で代わりになる）
+  if (key === "p") return "quickOpen";
   if (!e.shiftKey) return null;
   switch (key) {
     case "t":
@@ -28,6 +33,12 @@ export function matchShortcut(e: KeyboardEvent): Shortcut | null {
       return "toggleSidebar";
     case "d":
       return "splitRight";
+    case "p":
+      return "quickOpen";
+    case "e":
+      return "showFiles";
+    case "g":
+      return "showChanges";
     case "ArrowRight":
       return "nextPane";
     case "ArrowLeft":

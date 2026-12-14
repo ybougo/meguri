@@ -82,7 +82,7 @@ pub fn status_args(distro: Option<&str>, path: &str) -> Result<Vec<String>, WslE
     wsl::exec_args(distro, &["bash", "-s", "--", path])
 }
 
-fn git_args(distro: Option<&str>, path: &str, git: &[&str]) -> Result<Vec<String>, WslError> {
+pub(crate) fn git_args(distro: Option<&str>, path: &str, git: &[&str]) -> Result<Vec<String>, WslError> {
     let mut argv = vec!["env"];
     argv.extend(NO_PROMPT_ENV);
     argv.extend(["git", "-C", path]);

@@ -15,6 +15,8 @@
   import type { SidebarMode } from "./settings";
   import { drag } from "./drag.svelte";
   import StatusMark from "./StatusMark.svelte";
+  import FileTree from "./FileTree.svelte";
+  import ChangesList from "./ChangesList.svelte";
   import { relativeTime } from "./time";
 
   interface Props {
@@ -41,6 +43,8 @@
 
   const isGit = $derived(repo.status?.kind === "repo");
   const current = $derived(currentWorktree(repo));
+  /** フォーカスしている区画で出しているファイル・差分（一覧で目印を付ける） */
+  const activeDoc = $derived(repos.activeDoc(repos.focusedPane));
   const items = $derived(worktreeItems(repo));
 
   /** ブランチモードの一覧。今いるブランチを先頭に、ほかは新しいコミットの順 */
@@ -313,13 +317,49 @@
         >
           worktree
         </button>
+        <button
+          class:on={mode === "files"}
+          role="tab"
+          aria-selected={mode === "files"}
+          title="ファイル（Ctrl+Shift+E）"
+          onclick={() => onmode("files")}
+        >
+          ファイル
+        </button>
+        <button
+          class:on={mode === "changes"}
+          role="tab"
+          aria-selected={mode === "changes"}
+          title="変更（Ctrl+Shift+G）"
+          onclick={() => onmode("changes")}
+        >
+          変更{#if current && current.dirty > 0}<span class="badge">{current.dirty}</span>{/if}
+        </button>
       </div>
       <span class="spacer"></span>
       <button class="icon" class:spin={repo.fetching} title={fetchTitle()} onclick={() => repos.fetch(repo.id)}>
         ↻
       </button>
     {:else}
-      <span class="title">フォルダ</span>
+      <div class="modes" role="tablist">
+        <button
+          class:on={mode !== "files"}
+          role="tab"
+          aria-selected={mode !== "files"}
+          onclick={() => onmode("worktree")}
+        >
+          フォルダ
+        </button>
+        <button
+          class:on={mode === "files"}
+          role="tab"
+          aria-selected={mode === "files"}
+          title="ファイル（Ctrl+Shift+E）"
+          onclick={() => onmode("files")}
+        >
+          ファイル
+        </button>
+      </div>
       <span class="spacer"></span>
     {/if}
     <button class="icon" title="左の一覧を隠す（Ctrl+Shift+B）" onclick={onhide}>«</button>
@@ -327,7 +367,27 @@
   {#if repo.error}<p class="error" title={repo.error}>{repo.error}</p>{/if}
   {#if repo.fetchError}<p class="error" title={repo.fetchError}>fetch に失敗: {repo.fetchError}</p>{/if}
 
-  {#if isGit && mode === "branch"}
+  {#if mode === "files"}
+    <FileTree
+      distro={repos.distroName(repo.id)}
+      root={repo.selected}
+      activePath={activeDoc?.kind === "file" ? activeDoc.path : null}
+      onopen={(path, preview) => repos.openFile(path, null, preview)}
+      oncopy={(text, what) => repos.copy(text, what)}
+      onmenu={openMenu}
+    />
+  {:else if isGit && mode === "changes"}
+    <ChangesList
+      gitDistro={repo.distro}
+      root={repo.selected}
+      activePath={activeDoc?.kind === "diff" ? activeDoc.path : null}
+      ondiff={(c, preview) => repos.openDiff(c, preview)}
+      onopen={(path) => repos.openFile(path)}
+      ondiscard={async (c) => void (await repos.discard(repo.id, repo.selected, c))}
+      oncopy={(text, what) => repos.copy(text, what)}
+      onmenu={openMenu}
+    />
+  {:else if isGit && mode === "branch"}
     <form class="filter" onsubmit={submitFilter}>
       <input
         bind:this={filterInput}
@@ -524,10 +584,6 @@
     gap: 6px;
     padding: 8px 8px 6px 10px;
   }
-  .title {
-    color: var(--muted);
-    font-size: 12px;
-  }
   .spacer {
     flex: 1;
   }
@@ -538,12 +594,26 @@
     background: var(--sidebar-hover);
   }
   .modes button {
-    padding: 1px 10px;
+    padding: 1px 7px;
     border: none;
     border-radius: 4px;
     background: transparent;
     color: var(--muted);
     font-size: 12px;
+  }
+  /* 変更の数（VS Code のソース管理のバッジ） */
+  .badge {
+    display: inline-block;
+    min-width: 16px;
+    margin-left: 4px;
+    padding: 0 4px;
+    border-radius: 8px;
+    background: var(--accent);
+    color: var(--accent-text);
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 15px;
+    text-align: center;
   }
   .modes button.on {
     background: var(--panel);

@@ -1,0 +1,95 @@
+import { invoke } from "@tauri-apps/api/core";
+
+/** ファイルの中身と最終更新（ミリ秒） */
+export interface FileText {
+  text: string;
+  /** UTF-8 として読めない部分があった（編集させない） */
+  lossy: boolean;
+  mtime: number;
+}
+
+/** 保存しようとしたファイルが、開いた後にほかで書き換えられていた（Rust 側の CONFLICT と同じ文） */
+export const CONFLICT = "ほかで書き換えられています";
+
+export interface DirEntry {
+  name: string;
+  dir: boolean;
+}
+
+/** 変更のあるファイル（HEAD との差） */
+export interface Change {
+  /** リポジトリのルートからのパス */
+  path: string;
+  /** 名前を変えたときの元のパス */
+  orig: string | null;
+  /** M（変更）・A（追加）・D（削除）・R（名前の変更）・U（未追跡）・C（競合） */
+  kind: "M" | "A" | "D" | "R" | "U" | "C";
+  /** index に入れた（git add した）変更があるか */
+  staged: boolean;
+}
+
+/** distro は UNC で読むので省略できない（既定のディストリビューションの名前を渡す） */
+export function readTextFile(distro: string, path: string): Promise<FileText> {
+  return invoke<FileText>("read_text_file", { distro, path });
+}
+
+/** 書き込んで新しい最終更新を返す。expected と最終更新が違えば書かずに CONFLICT のエラー */
+export function writeTextFile(distro: string, path: string, text: string, expected: number | null): Promise<number> {
+  return invoke<number>("write_text_file", { distro, path, text, expected });
+}
+
+export function fileMtime(distro: string, path: string): Promise<number | null> {
+  return invoke<number | null>("file_mtime", { distro, path });
+}
+
+export function listDir(distro: string, path: string): Promise<DirEntry[]> {
+  return invoke<DirEntry[]>("list_dir", { distro, path });
+}
+
+/** worktree のファイルの一覧（ルートからのパス） */
+export function listFiles(distro: string | null, path: string): Promise<string[]> {
+  return invoke<string[]>("list_files", { distro, path });
+}
+
+export function gitChanges(distro: string | null, path: string): Promise<Change[]> {
+  return invoke<Change[]>("git_changes", { distro, path });
+}
+
+/** HEAD のときの中身。HEAD にないときは null */
+export function gitHeadText(distro: string | null, worktree: string, path: string): Promise<string | null> {
+  return invoke<string | null>("git_head_text", { distro, worktree, path });
+}
+
+/** WSL のパスをつなぐ */
+export function joinPath(dir: string, rel: string): string {
+  return `${dir.replace(/\/+$/, "")}/${rel.replace(/^\/+/, "")}`;
+}
+
+/** dir の下なら dir からの相対パス、そうでなければそのまま */
+export function relPath(dir: string, path: string): string {
+  const base = dir.replace(/\/+$/, "") + "/";
+  return path.startsWith(base) ? path.slice(base.length) : path;
+}
+
+/** 変更を破棄して HEAD のときに戻す（元に戻せない。確認は呼ぶ側で） */
+export function gitDiscard(distro: string | null, worktree: string, change: Change): Promise<void> {
+  return invoke<void>("git_discard", { distro, worktree, path: change.path, orig: change.orig, kind: change.kind });
+}
+
+/** 破棄の確認の文。破棄できない（競合）なら null */
+export function discardQuestion(change: Change): string | null {
+  const name = change.orig ? `${change.orig} → ${change.path}` : change.path;
+  switch (change.kind) {
+    case "M":
+    case "D":
+      return `「${name}」の変更を破棄して HEAD の内容に戻しますか？\ngit add したものも含めて消え、元に戻せません。`;
+    case "R":
+      return `「${name}」の名前の変更を破棄して元に戻しますか？\n新しい名前のファイルは消え、元に戻せません。`;
+    case "A":
+      return `追加した「${name}」を破棄しますか？\nファイルが消え（git rm -f）、元に戻せません。`;
+    case "U":
+      return `未追跡の「${name}」を削除しますか？\n元に戻せません。`;
+    case "C":
+      return null;
+  }
+}

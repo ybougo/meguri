@@ -1,0 +1,271 @@
+<script module lang="ts">
+  /** 表示の形（左右に並べる・1 列）。タブをまたいで覚えておく */
+  let lastMode: "split" | "unified" = "split";
+</script>
+
+<script lang="ts">
+  import { goToNextChunk, goToPreviousChunk, MergeView, unifiedMergeView } from "@codemirror/merge";
+  import { EditorState, Prec } from "@codemirror/state";
+  import { EditorView } from "@codemirror/view";
+  import { onMount } from "svelte";
+  import { viewerExtensions } from "./editor";
+  import { discardQuestion, fileMtime, gitHeadText, joinPath, readTextFile, type Change } from "./files";
+
+  interface Props {
+    /** UNC で読むので、既定のディストリビューションでも名前を渡す */
+    distro: string;
+    /** git を動かすディストリビューション（null なら既定） */
+    gitDistro: string | null;
+    /** worktree のパス */
+    worktree: string;
+    /** リポジトリのルートからのパス */
+    path: string;
+    /** 名前を変えたときの元のパス（HEAD の側） */
+    orig: string | null;
+    /** 変更の種類（破棄のしかたが変わる） */
+    status: Change["kind"];
+    onopen: () => void;
+    /** 変更を破棄する（確認は済んでいる）。成功したらこのタブは閉じられる */
+    ondiscard: () => Promise<boolean>;
+  }
+  let { distro, gitDistro, worktree, path, orig, status, onopen, ondiscard }: Props = $props();
+
+  const question = $derived(discardQuestion({ path, orig, kind: status, staged: false }));
+  let discarding = $state(false);
+
+  async function discard() {
+    if (!question || discarding || !confirm(question)) return;
+    discarding = true;
+    try {
+      await ondiscard();
+    } finally {
+      discarding = false;
+    }
+  }
+
+  let host: HTMLDivElement;
+  let mode = $state(lastMode);
+  let error = $state("");
+  let head = "";
+  let work = "";
+  let mtime: number | null = null;
+  let deleted = $state(false);
+  let merge: MergeView | null = null;
+  let unified: EditorView | null = null;
+
+  const collapse = { margin: 3, minSize: 4 };
+  /** 左右に並べるときは、まとめて 1 つのスクロールにする（エディタは伸ばす） */
+  const fitHeight = Prec.highest(
+    EditorView.theme({ "&": { height: "auto" }, ".cm-scroller": { overflow: "visible" } }),
+  );
+
+  function scroller(): HTMLElement | null {
+    return merge ? merge.dom : (unified?.scrollDOM ?? null);
+  }
+
+  function build() {
+    const top = scroller()?.scrollTop ?? 0;
+    merge?.destroy();
+    unified?.destroy();
+    merge = null;
+    unified = null;
+    const ext = viewerExtensions(path);
+    if (mode === "split") {
+      merge = new MergeView({
+        a: { doc: head, extensions: [...ext, fitHeight] },
+        b: { doc: work, extensions: [...ext, fitHeight] },
+        parent: host,
+        gutter: true,
+        highlightChanges: true,
+        collapseUnchanged: collapse,
+      });
+    } else {
+      unified = new EditorView({
+        parent: host,
+        state: EditorState.create({
+          doc: work,
+          extensions: [
+            ...ext,
+            unifiedMergeView({ original: head, mergeControls: false, gutter: true, collapseUnchanged: collapse }),
+          ],
+        }),
+      });
+    }
+    const s = scroller();
+    if (s) s.scrollTop = top;
+  }
+
+  async function load() {
+    try {
+      const file = joinPath(worktree, path);
+      const [h, w] = await Promise.all([
+        gitHeadText(gitDistro, worktree, orig ?? path),
+        readTextFile(distro, file).catch((e) => {
+          if (String(e).includes("開けません")) return null;
+          throw e;
+        }),
+      ]);
+      head = h ?? "";
+      work = w?.text ?? "";
+      deleted = w === null;
+      mtime = w?.mtime ?? null;
+      error = "";
+      build();
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  function setMode(next: "split" | "unified") {
+    mode = next;
+    lastMode = next;
+    build();
+  }
+
+  function jump(next: boolean) {
+    const v = merge?.b ?? unified;
+    if (!v) return;
+    (next ? goToNextChunk : goToPreviousChunk)({ state: v.state, dispatch: v.dispatch });
+  }
+
+  onMount(() => {
+    void load();
+    // ほかで（ターミナルのエージェントが）書き換えたら読み直す
+    const timer = setInterval(async () => {
+      if (document.visibilityState !== "visible") return;
+      const m = await fileMtime(distro, joinPath(worktree, path)).catch(() => null);
+      if (m !== mtime) void load();
+    }, 2000);
+    return () => {
+      clearInterval(timer);
+      merge?.destroy();
+      unified?.destroy();
+    };
+  });
+</script>
+
+<div class="diff">
+  <div class="bar">
+    <span class="path" title={joinPath(worktree, path)}>
+      {#if orig}{orig} →
+      {/if}{path}
+    </span>
+    <span class="note">HEAD ↔ 作業中のファイル{deleted ? "（削除）" : ""}</span>
+    <span class="spacer"></span>
+    <button title="前の変更" onclick={() => jump(false)}>↑</button>
+    <button title="次の変更" onclick={() => jump(true)}>↓</button>
+    <div class="modes" role="tablist">
+      <button class:on={mode === "split"} role="tab" aria-selected={mode === "split"} onclick={() => setMode("split")}>
+        左右
+      </button>
+      <button
+        class:on={mode === "unified"}
+        role="tab"
+        aria-selected={mode === "unified"}
+        onclick={() => setMode("unified")}
+      >
+        1 列
+      </button>
+    </div>
+    {#if !deleted}<button title="ファイルを開く（編集できます）" onclick={onopen}>開く</button>{/if}
+    <button
+      class="danger"
+      title={question ? "変更を破棄して HEAD の内容に戻す（元に戻せません）" : "競合しているファイルは破棄できません"}
+      disabled={!question || discarding}
+      onclick={discard}
+    >
+      {status === "U" ? "削除" : "破棄"}
+    </button>
+    <button title="読み直す" onclick={() => load()}>↻</button>
+  </div>
+  {#if error}<p class="error">{error}</p>{/if}
+  <div class="editor" class:split={mode === "split"} bind:this={host}></div>
+</div>
+
+<style>
+  .diff {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template-rows: auto auto 1fr;
+    background: var(--term-bg);
+    color: #d8dbe2;
+  }
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding: 3px 8px;
+    border-bottom: 1px solid #2c303a;
+    font-size: 12px;
+  }
+  .path {
+    overflow: hidden;
+    font-family: var(--mono);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .note {
+    flex: none;
+    color: #8d95a7;
+  }
+  .spacer {
+    flex: 1;
+  }
+  button {
+    flex: none;
+    padding: 0 8px;
+    border: 1px solid #3a3f4b;
+    border-radius: 4px;
+    background: transparent;
+    color: #c4c9d4;
+    font-size: 12px;
+  }
+  button:hover:not(:disabled) {
+    background: #2a2e38;
+  }
+  button:disabled {
+    opacity: 0.4;
+  }
+  button.danger {
+    border-color: #7a3438;
+    color: #ffb3b3;
+  }
+  button.danger:hover:not(:disabled) {
+    background: #4a2326;
+  }
+  .modes {
+    display: flex;
+  }
+  .modes button {
+    border-radius: 0;
+  }
+  .modes button:first-child {
+    border-radius: 4px 0 0 4px;
+  }
+  .modes button:last-child {
+    border-left: none;
+    border-radius: 0 4px 4px 0;
+  }
+  .modes button.on {
+    background: #3a3f4b;
+    color: #fff;
+  }
+  .error {
+    margin: 0;
+    padding: 4px 8px;
+    background: #4a2326;
+    color: #ffb3b3;
+    font-size: 12px;
+  }
+  .editor {
+    min-height: 0;
+    overflow: hidden;
+  }
+  /* 左右に並べるときは、差分の全体（.cm-mergeView）が 1 つのスクロールになる */
+  .editor.split :global(.cm-mergeView) {
+    height: 100%;
+    overflow-y: auto;
+  }
+</style>

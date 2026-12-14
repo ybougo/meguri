@@ -1,4 +1,5 @@
 import { mostUrgent, type AgentStatus } from "./agentStatus";
+import { gitDiscard, type Change } from "./files";
 import { writeText } from "./clipboard";
 import type { DragSource } from "./drag.svelte";
 import type { Location } from "./folders";
@@ -31,14 +32,49 @@ export interface TermTab {
   pane: number | null;
 }
 
-/** 区画（VS Code のエディタグループ）。1 つの worktree のターミナルを出す */
+/** 区画のファイル・差分のタブ（SPEC §4.3） */
+export type DocTab =
+  | {
+      id: number;
+      kind: "file";
+      repoId: number;
+      /** WSL の絶対パス */
+      path: string;
+      /** 開いたときに移る行（1 から） */
+      line: number | null;
+      /** 保存していない変更がある */
+      dirty: boolean;
+      /** 仮のタブ（一覧で 1 回クリックして開いた。次に開いたもので入れ替わる） */
+      preview: boolean;
+    }
+  | {
+      id: number;
+      kind: "diff";
+      repoId: number;
+      /** 差分を取る worktree */
+      worktree: string;
+      /** リポジトリのルートからのパス */
+      path: string;
+      /** 名前を変えたときの元のパス */
+      orig: string | null;
+      /** 変更の種類（M・A・D・R・U・C） */
+      status: Change["kind"];
+      dirty: false;
+      preview: boolean;
+    };
+
+/** 区画（VS Code のエディタグループ）。1 つの worktree のターミナルと、開いたファイル・差分を出す */
 export interface Pane {
   id: number;
   repoId: number;
   /** 出している worktree のパス */
   path: string;
-  /** 画面に出しているターミナル */
+  /** 選んでいるターミナル（ファイルのタブを出している間も覚えておく） */
   activeTermId: number | null;
+  /** ファイル・差分のタブ（worktree を切り替えても残す） */
+  docs: DocTab[];
+  /** 画面に出しているファイル・差分のタブ。null ならターミナルを出す */
+  activeDocId: number | null;
 }
 
 /** worktree（git でなければフォルダ）ごとのターミナル */
@@ -168,7 +204,147 @@ export class Repos {
 
   /** ターミナルが画面に出ているか */
   visible(t: TermTab): boolean {
-    return t.pane != null && this.pane(t.pane)?.activeTermId === t.id;
+    const pane = this.pane(t.pane);
+    return pane != null && pane.activeDocId == null && pane.activeTermId === t.id;
+  }
+
+  /** UNC でファイルを読むときのディストリビューション名（既定なら既定の名前） */
+  distroName(repoId: number): string {
+    return this.find(repoId)?.distro ?? this.defaultDistro ?? "";
+  }
+
+  /** 画面に出しているファイル・差分のタブ */
+  activeDoc(pane: Pane | null): DocTab | null {
+    return pane?.docs.find((d) => d.id === pane.activeDocId) ?? null;
+  }
+
+  private findDoc(docId: number): { pane: Pane; doc: DocTab } | undefined {
+    for (const pane of this.panes) {
+      const doc = pane.docs.find((d) => d.id === docId);
+      if (doc) return { pane, doc };
+    }
+    return undefined;
+  }
+
+  /**
+   * フォーカスしている区画でファイルを開く（開いていればそのタブに移り、行に移る）。
+   * preview なら仮のタブで開き、区画の仮のタブ（保存していない変更のないもの）と入れ替える（VS Code と同じ）
+   */
+  openFile(path: string, line: number | null = null, preview = false) {
+    const pane = this.focusedPane;
+    if (!pane) return;
+    const doc = pane.docs.find((d) => d.kind === "file" && d.path === path);
+    if (doc?.kind === "file") {
+      doc.line = line;
+      if (!preview) doc.preview = false;
+      this.showDoc(pane, doc);
+    } else {
+      const created: DocTab = { id: nextId++, kind: "file", repoId: pane.repoId, path, line, dirty: false, preview };
+      this.addDoc(pane, created);
+    }
+  }
+
+  /** フォーカスしている区画で、worktree の変更の差分を開く。preview は openFile と同じ */
+  openDiff(change: Change, preview = false) {
+    const pane = this.focusedPane;
+    if (!pane) return;
+    const doc = pane.docs.find((d) => d.kind === "diff" && d.worktree === pane.path && d.path === change.path);
+    if (doc?.kind === "diff") {
+      doc.status = change.kind;
+      doc.orig = change.orig;
+      if (!preview) doc.preview = false;
+      this.showDoc(pane, doc);
+    } else {
+      this.addDoc(pane, {
+        id: nextId++,
+        kind: "diff",
+        repoId: pane.repoId,
+        worktree: pane.path,
+        path: change.path,
+        orig: change.orig,
+        status: change.kind,
+        dirty: false,
+        preview,
+      });
+    }
+  }
+
+  /** 仮のタブなら、区画の仮のタブ（保存していない変更のないもの）と同じ場所で入れ替える */
+  private addDoc(pane: Pane, doc: DocTab) {
+    const i = doc.preview ? pane.docs.findIndex((d) => d.preview && !d.dirty) : -1;
+    if (i >= 0) pane.docs[i] = doc;
+    else pane.docs.push(doc);
+    this.showDoc(pane, doc);
+  }
+
+  private showDoc(pane: Pane, doc: DocTab) {
+    pane.activeDocId = doc.id;
+    this.focusPane(pane.id);
+  }
+
+  /**
+   * 変更を破棄して HEAD のときに戻す（確認は呼ぶ側で）。その変更の差分のタブは閉じる。
+   * 成功したら true
+   */
+  async discard(repoId: number, worktree: string, change: Change): Promise<boolean> {
+    try {
+      await gitDiscard(this.find(repoId)?.distro ?? null, worktree, change);
+      this.notify(`${change.kind === "U" ? "削除しました" : "変更を破棄しました"}: ${change.path}`);
+      for (const pane of [...this.panes]) {
+        for (const d of [...pane.docs]) {
+          if (d.kind === "diff" && d.worktree === worktree && d.path === change.path) this.closeDoc(d.id);
+        }
+      }
+      void this.refresh(repoId);
+      return true;
+    } catch (e) {
+      this.notify(`破棄できません: ${String(e).split("\n")[0]}`, true, String(e));
+      return false;
+    }
+  }
+
+  /** 仮のタブを確定する（タブのダブルクリック・一覧のダブルクリック・編集したとき） */
+  pinDoc(docId: number) {
+    const found = this.findDoc(docId);
+    if (found) found.doc.preview = false;
+  }
+
+  selectDoc(docId: number) {
+    const found = this.findDoc(docId);
+    if (!found) return;
+    found.pane.activeDocId = docId;
+    this.focusPane(found.pane.id);
+  }
+
+  /** 編集したら仮のタブは確定する */
+  setDocDirty(docId: number, dirty: boolean) {
+    const found = this.findDoc(docId);
+    if (found?.doc.kind !== "file") return;
+    found.doc.dirty = dirty;
+    if (dirty) found.doc.preview = false;
+  }
+
+  /** ファイル・差分のタブを閉じる（保存していない変更の確認は呼ぶ側で）。区画が空になれば閉じる */
+  closeDoc(docId: number) {
+    const found = this.findDoc(docId);
+    if (!found) return;
+    const { pane, doc } = found;
+    const i = pane.docs.indexOf(doc);
+    pane.docs.splice(i, 1);
+    if (pane.activeDocId === docId) {
+      pane.activeDocId = pane.docs[Math.min(i, pane.docs.length - 1)]?.id ?? null;
+    }
+    if (this.isEmpty(pane) && this.panes.length > 1) this.closePane(pane.id);
+  }
+
+  /** 区画にターミナルもファイルのタブもない */
+  private isEmpty(pane: Pane): boolean {
+    return this.termsIn(pane).length === 0 && pane.docs.length === 0;
+  }
+
+  /** 区画の中の、保存していない変更があるファイルのタブ */
+  dirtyDocs(paneId: number): DocTab[] {
+    return this.pane(paneId)?.docs.filter((d) => d.dirty) ?? [];
   }
 
   /** worktree をどこかの区画に出しているか */
@@ -275,7 +451,7 @@ export class Repos {
   }
 
   private newPane(repoId: number, path: string): Pane {
-    this.panes.push({ id: nextId++, repoId, path, activeTermId: null });
+    this.panes.push({ id: nextId++, repoId, path, activeTermId: null, docs: [], activeDocId: null });
     return this.panes[this.panes.length - 1];
   }
 
@@ -386,6 +562,7 @@ export class Repos {
     pane.repoId = repoId;
     pane.path = path;
     pane.activeTermId = null;
+    pane.activeDocId = null;
     const repo = this.find(repoId);
     if (!repo) return;
     const group = this.group(repo, path);
@@ -448,6 +625,7 @@ export class Repos {
     });
     group.activeTermId = id;
     pane.activeTermId = id;
+    pane.activeDocId = null;
   }
 
   selectTerminal(termId: number) {
@@ -455,6 +633,7 @@ export class Repos {
     const pane = found && this.pane(found.term.pane);
     if (!found || !pane) return;
     pane.activeTermId = termId;
+    pane.activeDocId = null;
     found.group.activeTermId = termId;
     found.term.unread = false;
     this.focusPane(pane.id);
@@ -477,7 +656,7 @@ export class Repos {
       pane.activeTermId = next?.id ?? null;
       if (next) next.unread = false;
     }
-    if (this.termsIn(pane).length === 0 && this.panes.length > 1) this.closePane(pane.id);
+    if (this.isEmpty(pane) && this.panes.length > 1) this.closePane(pane.id);
   }
 
   /** 区画を閉じる。中のターミナルは裏に回る（止めない。左の一覧から選び直せる） */
@@ -556,22 +735,30 @@ export class Repos {
     const from = this.pane(term.pane);
     term.pane = to.id;
     to.activeTermId = term.id;
+    to.activeDocId = null;
     term.unread = false;
     if (!from || from === to) return;
     if (from.activeTermId === term.id) from.activeTermId = this.termsIn(from)[0]?.id ?? null;
-    if (this.termsIn(from).length > 0) return;
+    if (!this.isEmpty(from)) return;
     if (from.id === keep) this.addTerminal(from.id);
     else this.removePane(from.id);
   }
 
-  /** フォーカスしている区画のターミナルを delta だけ移動する（端で折り返す） */
+  /** フォーカスしている区画のタブ（ターミナル、ファイル・差分の順）を delta だけ移動する（端で折り返す） */
   cycleTerminal(delta: number) {
     const pane = this.focusedPane;
     if (!pane) return;
-    const terms = this.termsIn(pane);
-    if (terms.length === 0) return;
-    const i = terms.findIndex((t) => t.id === pane.activeTermId);
-    this.selectTerminal(terms[(i + delta + terms.length) % terms.length].id);
+    const tabs = [
+      ...this.termsIn(pane).map((t) => ({ term: true, id: t.id })),
+      ...pane.docs.map((d) => ({ term: false, id: d.id })),
+    ];
+    if (tabs.length === 0) return;
+    const i = tabs.findIndex((t) =>
+      pane.activeDocId == null ? t.term && t.id === pane.activeTermId : t.id === pane.activeDocId,
+    );
+    const next = tabs[(i + delta + tabs.length) % tabs.length];
+    if (next.term) this.selectTerminal(next.id);
+    else this.selectDoc(next.id);
   }
 
   /** 表示中のリポジトリの worktree を delta だけ移動する（端で折り返す） */

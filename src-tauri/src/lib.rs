@@ -1,4 +1,5 @@
 mod clipboard;
+mod files;
 mod focus;
 mod folders;
 mod git;
@@ -21,6 +22,14 @@ pub fn run() {
             pty::pty_kill_all,
             clipboard::clipboard_read_text,
             clipboard::clipboard_write_text,
+            files::read_text_file,
+            files::write_text_file,
+            files::file_mtime,
+            files::list_dir,
+            files::list_files,
+            files::git_changes,
+            files::git_head_text,
+            files::git_discard,
             folders::wsl_home,
             folders::pick_directory,
             git::repo_status,

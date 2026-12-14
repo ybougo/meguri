@@ -20,7 +20,7 @@ export interface Settings {
   layout: SavedLayout | null;
 }
 
-export type SidebarMode = "branch" | "worktree";
+export type SidebarMode = "branch" | "worktree" | "files" | "changes";
 
 /** 保存した設定。初めて起動したときは null */
 export function loadSettings(): Promise<Settings | null> {

@@ -8,12 +8,18 @@
     currentWorktree,
     termLabel,
     termsMark,
+    type DocTab,
     type Pane,
     type Repo,
     type TermTab,
   } from "./lib/repos.svelte";
   import { drag, type Rect } from "./lib/drag.svelte";
   import LayoutView from "./lib/LayoutView.svelte";
+  import FileView from "./lib/FileView.svelte";
+  import DiffView from "./lib/DiffView.svelte";
+  import QuickOpen from "./lib/QuickOpen.svelte";
+  import FileIcon from "./lib/FileIcon.svelte";
+  import { joinPath, relPath } from "./lib/files";
   import { gitKrakenAvailable } from "./lib/git";
   import { loadSettings, saveSettings, type SidebarMode } from "./lib/settings";
   import { matchShortcut } from "./lib/shortcuts";
@@ -65,7 +71,7 @@
       const settings = await loadSettings().catch(() => null);
       if (settings) {
         fetchIntervalMin = settings.fetch_interval_min;
-        sidebarMode = settings.sidebar_mode === "worktree" ? "worktree" : "branch";
+        sidebarMode = (["worktree", "files", "changes"] as const).find((m) => m === settings.sidebar_mode) ?? "branch";
         sidebarHidden = settings.sidebar_hidden === true;
         await repos.restore(settings.repos, settings.active, settings.layout ?? null);
       } else {
@@ -118,6 +124,27 @@
     repos.closeTerminal(t.id);
   }
 
+  /** ファイル・差分のタブを閉じる。保存していない変更があれば確認する */
+  function closeDoc(d: DocTab) {
+    if (d.dirty && !confirm(`「${baseName(d.path)}」に保存していない変更があります。閉じますか？`)) return;
+    repos.closeDoc(d.id);
+  }
+
+  /** 区画を閉じる。保存していない変更のあるファイルがあれば確認する */
+  function closePane(p: Pane) {
+    const dirty = repos.dirtyDocs(p.id);
+    if (
+      dirty.length > 0 &&
+      !confirm(`保存していない変更のあるファイルが ${dirty.length} 個あります。区画を閉じますか？`)
+    ) {
+      return;
+    }
+    repos.closePane(p.id);
+  }
+
+  /** ファイルを指定して開く（Ctrl+P・Ctrl+Shift+P） */
+  let quickOpen = $state(false);
+
   function closeRepo(r: Repo) {
     const running = r.groups.flatMap((g) => g.terms).filter((t) => !t.exited).length;
     if (running > 0 && !confirm(`「${baseName(r.path)}」のターミナル ${running} 個を閉じますか？`)) return;
@@ -145,10 +172,21 @@
         if (pane) repos.addTerminal(pane.id);
         break;
       case "closeTerminal": {
+        const doc = repos.activeDoc(pane);
         const t = pane && repos.termsIn(pane).find((t) => t.id === pane.activeTermId);
-        if (t) closeTerminal(t);
+        if (doc) closeDoc(doc);
+        else if (t) closeTerminal(t);
         break;
       }
+      case "quickOpen":
+        if (pane) quickOpen = true;
+        break;
+      case "showFiles":
+        setSidebarMode("files");
+        break;
+      case "showChanges":
+        setSidebarMode("changes");
+        break;
       case "splitRight":
         if (pane) repos.splitPane(pane.id, "right");
         break;
@@ -177,6 +215,12 @@
         setSidebarHidden(!sidebarHidden);
         break;
     }
+  }
+
+  function setSidebarMode(mode: SidebarMode) {
+    sidebarMode = mode;
+    if (sidebarHidden) sidebarHidden = false;
+    scheduleSave();
   }
 
   function setSidebarHidden(hidden: boolean) {
@@ -340,10 +384,7 @@
         {repos}
         repo={activeRepo}
         mode={sidebarMode}
-        onmode={(m) => {
-          sidebarMode = m;
-          scheduleSave();
-        }}
+        onmode={setSidebarMode}
         onhide={() => setSidebarHidden(true)}
         {now}
       />
@@ -383,10 +424,60 @@
             {/each}
           {/each}
         {/each}
+        <!-- ファイル・差分のタブも同じ層に置く（区画を分けても作り直さず、保存していない変更が消えない） -->
+        {#each repos.panes as p (p.id)}
+          {#each p.docs as d (d.id)}
+            {@const rect = p.activeDocId === d.id ? bodyRects[p.id] : undefined}
+            <div
+              class="slot"
+              class:hidden={!rect}
+              style:left="{rect?.x ?? 0}px"
+              style:top="{rect?.y ?? 0}px"
+              style:width="{rect?.w ?? 0}px"
+              style:height="{rect?.h ?? 0}px"
+              onfocusin={() => repos.focusPane(p.id)}
+            >
+              {#if d.kind === "file"}
+                <FileView
+                  distro={repos.distroName(d.repoId)}
+                  path={d.path}
+                  label={relPath(p.path, d.path)}
+                  line={d.line}
+                  oncopy={(text, what) => repos.copy(text, what)}
+                  ondirty={(dirty) => repos.setDocDirty(d.id, dirty)}
+                />
+              {:else}
+                <DiffView
+                  distro={repos.distroName(d.repoId)}
+                  gitDistro={repos.find(d.repoId)?.distro ?? null}
+                  worktree={d.worktree}
+                  path={d.path}
+                  orig={d.orig}
+                  status={d.status}
+                  onopen={() => repos.openFile(joinPath(d.worktree, d.path))}
+                  ondiscard={() =>
+                    repos.discard(d.repoId, d.worktree, { path: d.path, orig: d.orig, kind: d.status, staged: false })}
+                />
+              {/if}
+            </div>
+          {/each}
+        {/each}
       </div>
     </section>
   </div>
   <StatusBar {repos} repo={activeRepo} defaultDistro={home?.distro ?? null} {now} />
+  {#if quickOpen && repos.focusedPane}
+    {@const fp = repos.focusedPane}
+    <QuickOpen
+      gitDistro={repos.find(fp.repoId)?.distro ?? null}
+      root={fp.path}
+      onpick={(path, line) => {
+        quickOpen = false;
+        repos.openFile(path.startsWith("/") ? path : joinPath(fp.path, path), line);
+      }}
+      onclose={() => (quickOpen = false)}
+    />
+  {/if}
   {#if drag.source}
     {#if drag.target}
       <div
@@ -419,12 +510,12 @@
           {#each terms as t (t.id)}
             <div
               class="tab"
-              class:active={t.id === p.activeTermId}
+              class:active={p.activeDocId == null && t.id === p.activeTermId}
               class:exited={t.exited}
               title={`${termLabel(t)}（ドラッグで区画を分割・移動）`}
               role="tab"
               tabindex="-1"
-              aria-selected={t.id === p.activeTermId}
+              aria-selected={p.activeDocId == null && t.id === p.activeTermId}
               onclick={() => repos.selectTerminal(t.id)}
               onkeydown={() => {}}
               onpointerdown={(e) => drag.start(e, { kind: "term", termId: t.id }, termLabel(t))}
@@ -444,12 +535,43 @@
               </button>
             </div>
           {/each}
+          {#each p.docs as d (d.id)}
+            <div
+              class="tab doc"
+              class:active={d.id === p.activeDocId}
+              class:preview={d.preview}
+              title={`${d.kind === "diff" ? `${d.path} の差分（HEAD ↔ 作業中）` : d.path}${d.preview ? "（仮のタブ。ダブルクリックで確定）" : ""}`}
+              role="tab"
+              tabindex="-1"
+              aria-selected={d.id === p.activeDocId}
+              onclick={() => repos.selectDoc(d.id)}
+              ondblclick={() => repos.pinDoc(d.id)}
+              onkeydown={() => {}}
+              onauxclick={(e) => onAuxClick(e, () => closeDoc(d))}
+            >
+              <FileIcon name={d.path} />
+              <span class="label">{baseName(d.path)}</span>
+              {#if d.kind === "diff"}<span class="doc-icon" title="差分">±</span>{/if}
+              {#if d.dirty}<span class="doc-dirty" title="保存していない変更があります">●</span>{/if}
+              <button
+                class="close"
+                title="閉じる（Ctrl+Shift+W）"
+                onclick={(e) => {
+                  e.stopPropagation();
+                  closeDoc(d);
+                }}
+              >
+                ×
+              </button>
+            </div>
+          {/each}
           <button class="add" title="ターミナルを追加（Ctrl+Shift+T）" onclick={() => repos.addTerminal(p.id)}>
             +
           </button>
         </nav>
         {#if multi}<span class="pane-label" title={paneTitle(p)}>{paneLabel(p)}</span>{/if}
         <div class="pane-tools">
+          <button title="ファイルを開く（Ctrl+P）" onclick={() => (quickOpen = true)}>🔍</button>
           <button
             title="右に分割（Ctrl+Shift+D）。Alt を押しながらで下に分割"
             onclick={(e) => repos.splitPane(p.id, e.altKey ? "bottom" : "right")}
@@ -457,14 +579,12 @@
             ◫
           </button>
           {#if multi}
-            <button title="区画を閉じる（中のターミナルは裏で動き続けます）" onclick={() => repos.closePane(p.id)}>
-              ×
-            </button>
+            <button title="区画を閉じる（中のターミナルは裏で動き続けます）" onclick={() => closePane(p)}> × </button>
           {/if}
         </div>
       </div>
       <div class="pane-body" use:trackBody={p.id}>
-        {#if terms.length === 0}
+        {#if terms.length === 0 && p.activeDocId == null}
           <div class="empty"><button onclick={() => repos.addTerminal(p.id)}>ターミナルを開く</button></div>
         {/if}
       </div>
@@ -694,6 +814,20 @@
   }
   .term-tabs .tab.active {
     background: var(--bg);
+  }
+  .doc-icon {
+    flex: none;
+    color: var(--muted);
+    font-family: var(--mono);
+  }
+  /* 仮のタブ（VS Code と同じく斜体） */
+  .tab.preview .label {
+    font-style: italic;
+  }
+  .doc-dirty {
+    flex: none;
+    color: #e8890c;
+    font-size: 11px;
   }
   .tab.exited .label {
     text-decoration: line-through;
