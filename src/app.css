@@ -80,3 +80,20 @@ input:focus {
   outline: 2px solid var(--accent);
   outline-offset: -1px;
 }
+
+/* 区画のドラッグ・大きさの変更の間は、カーソルを固定して文字を選ばない */
+body.dragging,
+body.dragging * {
+  cursor: grabbing !important;
+  user-select: none;
+}
+body.resizing-col,
+body.resizing-col * {
+  cursor: col-resize !important;
+  user-select: none;
+}
+body.resizing-row,
+body.resizing-row * {
+  cursor: row-resize !important;
+  user-select: none;
+}

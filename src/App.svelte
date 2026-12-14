@@ -7,18 +7,22 @@
     baseName,
     currentWorktree,
     termLabel,
+    termsMark,
+    type Pane,
     type Repo,
-    type TermGroup,
     type TermTab,
   } from "./lib/repos.svelte";
+  import { drag, type Rect } from "./lib/drag.svelte";
+  import LayoutView from "./lib/LayoutView.svelte";
   import { gitKrakenAvailable } from "./lib/git";
   import { loadSettings, saveSettings, type SidebarMode } from "./lib/settings";
   import { matchShortcut } from "./lib/shortcuts";
   import Terminal from "./lib/Terminal.svelte";
   import Sidebar from "./lib/Sidebar.svelte";
   import StatusBar from "./lib/StatusBar.svelte";
+  import StatusMark from "./lib/StatusMark.svelte";
 
-  // 上段はリポジトリのタブ、左は worktree の一覧、右は選んだ worktree のターミナル（SPEC §4）
+  // 上段はリポジトリのタブ、左は worktree の一覧、右は区画に分けたターミナル（SPEC §4）
   const repos = new Repos();
   let home = $state<WslHome | null>(null);
   let error = $state("");
@@ -63,7 +67,7 @@
         fetchIntervalMin = settings.fetch_interval_min;
         sidebarMode = settings.sidebar_mode === "worktree" ? "worktree" : "branch";
         sidebarHidden = settings.sidebar_hidden === true;
-        await repos.restore(settings.repos, settings.active);
+        await repos.restore(settings.repos, settings.active, settings.layout ?? null);
       } else {
         // 初めての起動はホームを開く
         await repos.open({ distro: null, path: "~" }).catch((e) => (error = String(e)));
@@ -73,11 +77,11 @@
       await repos.fetchDue(fetchIntervalMin);
     })();
 
-    // 表示中のリポジトリは 10 秒ごとに取り直す（WSL のファイルは Windows 側から監視できない）
+    // 区画に出しているリポジトリは 10 秒ごとに取り直す（WSL のファイルは Windows 側から監視できない）
     const tick = setInterval(() => {
       now = Date.now();
-      const r = repos.active;
-      if (r && document.visibilityState === "visible") void repos.refresh(r.id);
+      if (document.visibilityState !== "visible") return;
+      for (const id of new Set(repos.panes.map((p) => p.repoId))) void repos.refresh(id);
     }, 10_000);
     const fetchTimer = setInterval(() => void repos.fetchDue(fetchIntervalMin), 60_000);
     const onFocus = () => {
@@ -109,9 +113,9 @@
     }
   }
 
-  function closeTerminal(r: Repo, g: TermGroup, t: TermTab) {
-    if (!t.exited && !confirm(`「${termLabel(t)}」を閉じますか？ 中で動いているプログラムも終了します。`)) return;
-    repos.closeTerminal(r.id, g.path, t.id);
+  /** ターミナルを閉じる（確認は出さない。利用者の決定。2026-12-14） */
+  function closeTerminal(t: TermTab) {
+    repos.closeTerminal(t.id);
   }
 
   function closeRepo(r: Repo) {
@@ -135,17 +139,25 @@
     const action = matchShortcut(e);
     if (!action) return;
     e.preventDefault();
-    const r = repos.active;
-    const g = repos.activeGroup();
+    const pane = repos.focusedPane;
     switch (action) {
       case "newTerminal":
-        if (r) repos.addTerminal(r.id, r.selected);
+        if (pane) repos.addTerminal(pane.id);
         break;
       case "closeTerminal": {
-        const t = g?.terms.find((t) => t.id === g.activeTermId);
-        if (r && g && t) closeTerminal(r, g, t);
+        const t = pane && repos.termsIn(pane).find((t) => t.id === pane.activeTermId);
+        if (t) closeTerminal(t);
         break;
       }
+      case "splitRight":
+        if (pane) repos.splitPane(pane.id, "right");
+        break;
+      case "nextPane":
+        repos.cyclePane(1);
+        break;
+      case "prevPane":
+        repos.cyclePane(-1);
+        break;
       case "nextTerminal":
         repos.cycleTerminal(1);
         break;
@@ -181,7 +193,96 @@
   }
 
   const activeRepo = $derived(repos.active);
-  const activeGroup = $derived(activeRepo ? repos.group(activeRepo, activeRepo.selected) : undefined);
+
+  // ---- 区画とターミナルの位置 ----
+  // ターミナルは区画の中に置かず、右側全体に重ねた層に置いて区画の本体の位置に合わせる。
+  // 区画を分けたり移したりしても、ターミナル（xterm.js とシェル）を作り直さずに済む
+  let rightEl = $state<HTMLElement>();
+  // 要素の登録だけに使い、画面の描き直しのきっかけにはしない（位置は bodyRects で知らせる）
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  const paneEls = new Map<number, HTMLElement>();
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  const bodyEls = new Map<number, HTMLElement>();
+  /** 区画の本体の位置（右側の左上から） */
+  let bodyRects = $state<Record<number, Rect>>({});
+
+  function measure() {
+    if (!rightEl) return;
+    const base = rightEl.getBoundingClientRect();
+    const next: Record<number, Rect> = {};
+    for (const [id, el] of bodyEls) {
+      const r = el.getBoundingClientRect();
+      next[id] = { x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height };
+    }
+    bodyRects = next;
+  }
+  const observer = new ResizeObserver(measure);
+  $effect(() => {
+    if (!rightEl) return;
+    observer.observe(rightEl);
+    return () => observer.disconnect();
+  });
+
+  // 区画が 1 つから 2 つになるときなどは、同じ区画の要素が作り直される。新しい要素の登録が古い要素の後始末より
+  // 先に来ることがあるので、後始末では自分が登録したままのときだけ消す
+  // 同じ要素が別の区画に使い回されたときは、ID を付け替える（update）
+  function trackPane(el: HTMLElement, id: number) {
+    paneEls.set(id, el);
+    return {
+      update(next: number) {
+        if (paneEls.get(id) === el) paneEls.delete(id);
+        id = next;
+        paneEls.set(id, el);
+      },
+      destroy() {
+        if (paneEls.get(id) === el) paneEls.delete(id);
+      },
+    };
+  }
+
+  function trackBody(el: HTMLElement, id: number) {
+    bodyEls.set(id, el);
+    observer.observe(el);
+    measure();
+    return {
+      update(next: number) {
+        if (bodyEls.get(id) === el) bodyEls.delete(id);
+        id = next;
+        bodyEls.set(id, el);
+        measure();
+      },
+      destroy() {
+        observer.unobserve(el);
+        if (bodyEls.get(id) === el) bodyEls.delete(id);
+        measure();
+      },
+    };
+  }
+
+  drag.paneAt = (x, y) => {
+    for (const [paneId, el] of paneEls) {
+      const r = el.getBoundingClientRect();
+      if (x >= r.left && x < r.right && y >= r.top && y < r.bottom) {
+        return { paneId, rect: { x: r.left, y: r.top, w: r.width, h: r.height } };
+      }
+    }
+    return null;
+  };
+  drag.ondrop = (paneId, zone, source) => repos.drop(paneId, zone, source);
+
+  /** 区画の見出し（区画が 2 つ以上のとき） */
+  function paneLabel(p: Pane): string {
+    const repo = repos.find(p.repoId);
+    if (!repo) return baseName(p.path);
+    const w = repo.status?.kind === "repo" ? repo.status.worktrees.find((w) => w.path === p.path) : undefined;
+    const where = w?.branch ?? (w?.head ? w.head.slice(0, 7) : baseName(p.path));
+    return repo.path === p.path && !w ? baseName(repo.path) : `${baseName(repo.path)} › ${where}`;
+  }
+
+  function paneTitle(p: Pane): string {
+    const repo = repos.find(p.repoId);
+    return `${repo?.distro ?? home?.distro ?? ""}:${p.path}`;
+  }
   /** 隠したときの帯に出すブランチ名 */
   const railLabel = $derived.by(() => {
     if (!activeRepo) return "";
@@ -195,18 +296,21 @@
 <main>
   <nav class="tabs repo-tabs">
     {#each repos.list as r (r.id)}
+      {@const mark = termsMark(r.groups.flatMap((g) => g.terms))}
       <div
         class="tab"
         class:active={r.id === repos.activeId}
-        title={`${r.distro ?? home?.distro ?? ""}:${r.path}`}
+        class:shown={r.id !== repos.activeId && repos.panes.some((p) => p.repoId === r.id)}
+        title={`${r.distro ?? home?.distro ?? ""}:${r.path}（ドラッグで区画に出す）`}
         role="tab"
         tabindex="-1"
         aria-selected={r.id === repos.activeId}
         onclick={() => repos.select(r.id)}
         onkeydown={() => {}}
+        onpointerdown={(e) => drag.start(e, { kind: "worktree", repoId: r.id, path: r.selected }, baseName(r.path))}
         onauxclick={(e) => onAuxClick(e, () => closeRepo(r))}
       >
-        {#if r.groups.some((g) => g.terms.some((t) => t.unread))}<span class="dot" aria-label="新しい出力"></span>{/if}
+        <StatusMark status={mark.status} unread={mark.unread} />
         <span class="label">{baseName(r.path)}</span>
         {#if r.error || r.fetchError}<span class="warn" title={r.error || r.fetchError}>⚠</span>{/if}
         <button
@@ -244,73 +348,129 @@
         {now}
       />
     {/if}
-    <section class="right">
-      {#if activeRepo}
+    <section class="right" bind:this={rightEl}>
+      {#if repos.layout}
+        <LayoutView node={repos.layout} pane={paneView} onresized={scheduleSave} />
+      {:else}
+        <div class="empty"><button onclick={openFolder}>フォルダを開く</button></div>
+      {/if}
+      <div class="screens">
+        <!-- すべてのターミナルをここに置き、画面に出すものだけを区画の位置に重ねる（裏でも動き続ける） -->
+        {#each repos.list as r (r.id)}
+          {#each r.groups as g (g.path)}
+            {#each g.terms as t (t.id)}
+              {@const rect = t.pane != null && repos.visible(t) ? bodyRects[t.pane] : undefined}
+              <div
+                class="slot"
+                class:hidden={!rect}
+                style:left="{rect?.x ?? 0}px"
+                style:top="{rect?.y ?? 0}px"
+                style:width="{rect?.w ?? 0}px"
+                style:height="{rect?.h ?? 0}px"
+                onfocusin={() => repos.focusPane(t.pane)}
+              >
+                <Terminal
+                  cwd={g.path}
+                  distro={r.distro}
+                  active={rect != null}
+                  focused={rect != null && t.pane === repos.focusedPaneId}
+                  ontitle={(title) => repos.setTitle(r.id, g.path, t.id, title)}
+                  onunread={() => repos.markUnread(r.id, g.path, t.id)}
+                  onstatus={(s) => repos.setStatus(r.id, g.path, t.id, s)}
+                  onexit={() => repos.markExited(r.id, g.path, t.id)}
+                />
+              </div>
+            {/each}
+          {/each}
+        {/each}
+      </div>
+    </section>
+  </div>
+  <StatusBar {repos} repo={activeRepo} defaultDistro={home?.distro ?? null} {now} />
+  {#if drag.source}
+    {#if drag.target}
+      <div
+        class="drop-zone"
+        style:left="{drag.target.rect.x}px"
+        style:top="{drag.target.rect.y}px"
+        style:width="{drag.target.rect.w}px"
+        style:height="{drag.target.rect.h}px"
+      ></div>
+    {/if}
+    <div class="drag-ghost" style:left="{drag.x + 14}px" style:top="{drag.y + 10}px">{drag.label}</div>
+  {/if}
+</main>
+
+{#snippet paneView(id: number)}
+  {@const p = repos.pane(id)}
+  {#if p}
+    {@const terms = repos.termsIn(p)}
+    {@const multi = repos.panes.length > 1}
+    <div
+      class="pane"
+      class:focused={multi && p.id === repos.focusedPaneId}
+      role="group"
+      aria-label={paneLabel(p)}
+      use:trackPane={p.id}
+      onpointerdown={() => repos.focusPane(p.id)}
+    >
+      <div class="pane-head">
         <nav class="tabs term-tabs">
-          {#each activeGroup?.terms ?? [] as t (t.id)}
+          {#each terms as t (t.id)}
             <div
               class="tab"
-              class:active={t.id === activeGroup?.activeTermId}
+              class:active={t.id === p.activeTermId}
               class:exited={t.exited}
-              title={termLabel(t)}
+              title={`${termLabel(t)}（ドラッグで区画を分割・移動）`}
               role="tab"
               tabindex="-1"
-              aria-selected={t.id === activeGroup?.activeTermId}
-              onclick={() => activeGroup && repos.selectTerminal(activeRepo.id, activeGroup.path, t.id)}
+              aria-selected={t.id === p.activeTermId}
+              onclick={() => repos.selectTerminal(t.id)}
               onkeydown={() => {}}
-              onauxclick={(e) => onAuxClick(e, () => activeGroup && closeTerminal(activeRepo, activeGroup, t))}
+              onpointerdown={(e) => drag.start(e, { kind: "term", termId: t.id }, termLabel(t))}
+              onauxclick={(e) => onAuxClick(e, () => closeTerminal(t))}
             >
-              {#if t.unread}<span class="dot" aria-label="新しい出力"></span>{/if}
+              <StatusMark status={t.status} unread={t.unread} />
               <span class="label">{termLabel(t)}</span>
               <button
                 class="close"
                 title="閉じる（Ctrl+Shift+W）"
                 onclick={(e) => {
                   e.stopPropagation();
-                  if (activeGroup) closeTerminal(activeRepo, activeGroup, t);
+                  closeTerminal(t);
                 }}
               >
                 ×
               </button>
             </div>
           {/each}
-          <button
-            class="add"
-            title="ターミナルを追加（Ctrl+Shift+T）"
-            onclick={() => repos.addTerminal(activeRepo.id, activeRepo.selected)}
-          >
+          <button class="add" title="ターミナルを追加（Ctrl+Shift+T）" onclick={() => repos.addTerminal(p.id)}>
             +
           </button>
         </nav>
-      {/if}
-      <div class="screens">
-        <!-- すべてのターミナルをここに置き、表示中のもの以外は隠す（裏でも動き続ける） -->
-        {#each repos.list as r (r.id)}
-          {#each r.groups as g (g.path)}
-            {#each g.terms as t (t.id)}
-              <Terminal
-                cwd={g.path}
-                distro={r.distro}
-                active={r.id === repos.activeId && g.path === r.selected && t.id === g.activeTermId}
-                ontitle={(title) => repos.setTitle(r.id, g.path, t.id, title)}
-                onunread={() => repos.markUnread(r.id, g.path, t.id)}
-                onexit={() => repos.markExited(r.id, g.path, t.id)}
-              />
-            {/each}
-          {/each}
-        {/each}
-        {#if !activeRepo}
-          <div class="empty"><button onclick={openFolder}>フォルダを開く</button></div>
-        {:else if !activeGroup || activeGroup.terms.length === 0}
-          <div class="empty">
-            <button onclick={() => repos.addTerminal(activeRepo.id, activeRepo.selected)}>ターミナルを開く</button>
-          </div>
+        {#if multi}<span class="pane-label" title={paneTitle(p)}>{paneLabel(p)}</span>{/if}
+        <div class="pane-tools">
+          <button
+            title="右に分割（Ctrl+Shift+D）。Alt を押しながらで下に分割"
+            onclick={(e) => repos.splitPane(p.id, e.altKey ? "bottom" : "right")}
+          >
+            ◫
+          </button>
+          {#if multi}
+            <button title="区画を閉じる（中のターミナルは裏で動き続けます）" onclick={() => repos.closePane(p.id)}>
+              ×
+            </button>
+          {/if}
+        </div>
+      </div>
+      <div class="pane-body" use:trackBody={p.id}>
+        {#if terms.length === 0}
+          <div class="empty"><button onclick={() => repos.addTerminal(p.id)}>ターミナルを開く</button></div>
         {/if}
       </div>
-    </section>
-  </div>
-  <StatusBar {repos} repo={activeRepo} defaultDistro={home?.distro ?? null} {now} />
-</main>
+    </div>
+  {/if}
+{/snippet}
 
 <style>
   main {
@@ -355,19 +515,30 @@
     writing-mode: vertical-rl;
   }
   .right {
-    display: grid;
-    grid-template-rows: auto 1fr;
+    position: relative;
+    display: flex;
     min-width: 0;
     min-height: 0;
-  }
-  .no-repo .right {
-    grid-template-rows: 1fr;
-  }
-  .screens {
-    position: relative;
-    min-height: 0;
     overflow: hidden;
-    background: var(--term-bg);
+  }
+  /* ターミナルの層。区画の本体の位置に重ねる。区画の見出しの操作を邪魔しないよう、ターミナル以外は素通しにする */
+  .screens {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .slot {
+    position: absolute;
+    pointer-events: auto;
+  }
+  .slot.hidden {
+    display: none;
+  }
+  /* ドラッグ中・大きさの変更中は、ターミナル（中の CLI）にマウスの操作を渡さない */
+  :global(body.dragging) .slot,
+  :global(body.resizing-col) .slot,
+  :global(body.resizing-row) .slot {
+    pointer-events: none;
   }
   .empty {
     position: absolute;
@@ -375,6 +546,102 @@
     display: grid;
     place-items: center;
     background: var(--bg);
+  }
+
+  .pane {
+    display: grid;
+    flex: 1;
+    grid-template-rows: auto 1fr;
+    min-width: 0;
+    min-height: 0;
+  }
+  .pane-head {
+    display: flex;
+    min-width: 0;
+    background: var(--panel);
+    box-shadow: inset 0 -1px 0 var(--border);
+  }
+  /* タブの幅を先に取る（右の場所の表示は残りの幅で縮む） */
+  .pane-head .tabs {
+    flex: 1 1 auto;
+    min-width: 0;
+    box-shadow: none;
+  }
+  /* フォーカスしている区画（区画が 2 つ以上のとき） */
+  .pane.focused .pane-head {
+    box-shadow:
+      inset 0 2px 0 var(--accent),
+      inset 0 -1px 0 var(--border);
+  }
+  /* 区画の場所（区画が 2 つ以上のとき）。右端に控えめに出し、狭いときはタブより先に縮める */
+  .pane-label {
+    flex: 0 1000 auto;
+    align-self: center;
+    min-width: 0;
+    max-width: 40%;
+    padding-left: 8px;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .pane.focused .pane-label {
+    color: var(--text);
+  }
+  .pane-tools {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+    padding: 0 6px;
+  }
+  .pane-tools button {
+    padding: 0 6px;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-size: 15px;
+    line-height: 1.4;
+  }
+  .pane-tools button:hover {
+    background: var(--panel-2);
+    color: var(--text);
+  }
+  .pane-body {
+    position: relative;
+    min-height: 0;
+    background: var(--term-bg);
+  }
+
+  /* ドラッグ中: 落とすと区画が入る場所と、ドラッグしているものの名前 */
+  .drop-zone {
+    position: fixed;
+    z-index: 50;
+    border: 2px solid var(--accent);
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+    pointer-events: none;
+    transition:
+      left 0.08s,
+      top 0.08s,
+      width 0.08s,
+      height 0.08s;
+  }
+  .drag-ghost {
+    position: fixed;
+    z-index: 51;
+    max-width: 260px;
+    padding: 2px 10px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--panel);
+    box-shadow: 0 2px 8px rgb(0 0 0 / 25%);
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    pointer-events: none;
   }
 
   /*
@@ -421,6 +688,10 @@
     background: var(--panel);
     color: var(--text);
   }
+  /* フォーカスしていない区画に出しているリポジトリ */
+  .tab.shown {
+    color: var(--text);
+  }
   .term-tabs .tab.active {
     background: var(--bg);
   }
@@ -432,13 +703,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .dot {
-    flex: none;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--accent);
   }
   .warn {
     flex: none;

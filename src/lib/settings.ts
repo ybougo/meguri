@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { SavedLayout } from "./layout";
 
 export interface RepoEntry {
   distro: string | null;
@@ -15,6 +16,8 @@ export interface Settings {
   sidebar_mode: SidebarMode;
   /** 左の一覧を隠している */
   sidebar_hidden: boolean;
+  /** 区画の並び。なければ区画 1 つ */
+  layout: SavedLayout | null;
 }
 
 export type SidebarMode = "branch" | "worktree";

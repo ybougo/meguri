@@ -7,7 +7,10 @@ export type Shortcut =
   | "nextWorktree"
   | "prevWorktree"
   | "openFolder"
-  | "toggleSidebar";
+  | "toggleSidebar"
+  | "splitRight"
+  | "nextPane"
+  | "prevPane";
 
 export function matchShortcut(e: KeyboardEvent): Shortcut | null {
   if (e.type !== "keydown" || !e.ctrlKey || e.altKey || e.metaKey) return null;
@@ -23,6 +26,12 @@ export function matchShortcut(e: KeyboardEvent): Shortcut | null {
       return "openFolder";
     case "b":
       return "toggleSidebar";
+    case "d":
+      return "splitRight";
+    case "ArrowRight":
+      return "nextPane";
+    case "ArrowLeft":
+      return "prevPane";
     case "ArrowDown":
       return "nextWorktree";
     case "ArrowUp":

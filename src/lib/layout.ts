@@ -1,0 +1,111 @@
+/**
+ * 区画の並び（VS Code のエディタグループと同じ考え方）。葉が区画、節が横（row）か縦（column）の分割。
+ * sizes は子の大きさの割合（合計 1）。
+ */
+
+export type Side = "left" | "right" | "top" | "bottom";
+/** 区画に落としたときの位置。端なら分割、center ならその区画に出す */
+export type Zone = Side | "center";
+
+export type LayoutNode = { kind: "pane"; id: number } | SplitNode;
+
+export interface SplitNode {
+  kind: "split";
+  dir: "row" | "column";
+  children: LayoutNode[];
+  sizes: number[];
+}
+
+/** 左上から順の区画の ID */
+export function paneIds(node: LayoutNode | null): number[] {
+  if (!node) return [];
+  return node.kind === "pane" ? [node.id] : node.children.flatMap(paneIds);
+}
+
+/** target の区画の side 側に新しい区画を入れた並びを返す */
+export function insertPane(root: LayoutNode, target: number, side: Side, id: number): LayoutNode {
+  const dir = side === "left" || side === "right" ? "row" : "column";
+  const before = side === "left" || side === "top";
+  const leaf: LayoutNode = { kind: "pane", id };
+
+  function visit(node: LayoutNode): LayoutNode {
+    if (node.kind === "pane") {
+      if (node.id !== target) return node;
+      return { kind: "split", dir, children: before ? [leaf, node] : [node, leaf], sizes: [0.5, 0.5] };
+    }
+    const i = node.children.findIndex((c) => c.kind === "pane" && c.id === target);
+    if (i >= 0 && node.dir === dir) {
+      // 同じ向きの分割の中なら、兄弟として入れて target の大きさを半分ずつにする
+      const children = [...node.children];
+      const sizes = [...node.sizes];
+      const half = sizes[i] / 2;
+      sizes[i] = half;
+      const at = before ? i : i + 1;
+      children.splice(at, 0, leaf);
+      sizes.splice(at, 0, half);
+      return { ...node, children, sizes };
+    }
+    return { ...node, children: node.children.map(visit) };
+  }
+  return visit(root);
+}
+
+/** 区画を取り除いた並びを返す。区画がなくなれば null */
+export function removePane(root: LayoutNode, id: number): LayoutNode | null {
+  function visit(node: LayoutNode): LayoutNode | null {
+    if (node.kind === "pane") return node.id === id ? null : node;
+    const children: LayoutNode[] = [];
+    const sizes: number[] = [];
+    node.children.forEach((c, i) => {
+      const v = visit(c);
+      if (v) {
+        children.push(v);
+        sizes.push(node.sizes[i]);
+      }
+    });
+    if (children.length === 0) return null;
+    if (children.length === 1) return children[0];
+    const total = sizes.reduce((a, b) => a + b, 0);
+    // 子が同じ向きの分割になったら平らにする
+    const flatChildren: LayoutNode[] = [];
+    const flatSizes: number[] = [];
+    children.forEach((c, i) => {
+      const share = sizes[i] / total;
+      if (c.kind === "split" && c.dir === node.dir) {
+        c.children.forEach((cc, j) => {
+          flatChildren.push(cc);
+          flatSizes.push(share * c.sizes[j]);
+        });
+      } else {
+        flatChildren.push(c);
+        flatSizes.push(share);
+      }
+    });
+    return { ...node, children: flatChildren, sizes: flatSizes };
+  }
+  return visit(root);
+}
+
+/** 区画の上の位置から、落とす位置を決める（端から 1/4 以内なら分割） */
+export function zoneAt(rect: { x: number; y: number; w: number; h: number }, px: number, py: number): Zone {
+  const rx = (px - rect.x) / rect.w;
+  const ry = (py - rect.y) / rect.h;
+  const dist: [Side, number][] = [
+    ["left", rx],
+    ["right", 1 - rx],
+    ["top", ry],
+    ["bottom", 1 - ry],
+  ];
+  const [side, d] = dist.reduce((a, b) => (b[1] < a[1] ? b : a));
+  return d < 0.25 ? side : "center";
+}
+
+/** 保存用の形。区画はリポジトリの添字と worktree のパスで表す */
+export type SavedNode =
+  { pane: { repo: number; path: string } } | { dir: "row" | "column"; sizes: number[]; children: SavedNode[] };
+
+export interface SavedLayout {
+  root: SavedNode;
+  /** フォーカスしていた区画（左上から何番目か） */
+  focused: number;
+}

@@ -3,8 +3,18 @@
   import ContextMenu from "./ContextMenu.svelte";
   import type { Branch, Commit, RemoteBranch, Upstream, Worktree } from "./git";
   import { isMenuKey, menuPosition, type MenuItem, type MenuState } from "./menu";
-  import { baseName, currentWorktree, worktreeItems, type Repo, type Repos, type WorktreeItem } from "./repos.svelte";
+  import {
+    baseName,
+    currentWorktree,
+    termsMark,
+    worktreeItems,
+    type Repo,
+    type Repos,
+    type WorktreeItem,
+  } from "./repos.svelte";
   import type { SidebarMode } from "./settings";
+  import { drag } from "./drag.svelte";
+  import StatusMark from "./StatusMark.svelte";
   import { relativeTime } from "./time";
 
   interface Props {
@@ -85,8 +95,8 @@
   }
 
   function terminalsOf(path: string) {
-    const g = repos.group(repo, path);
-    return { running: g?.terms.filter((t) => !t.exited).length ?? 0, unread: g?.terms.some((t) => t.unread) ?? false };
+    const terms = repos.group(repo, path)?.terms ?? [];
+    return { running: terms.filter((t) => !t.exited).length, ...termsMark(terms) };
   }
 
   function fetchTitle(): string {
@@ -351,12 +361,17 @@
         {@const isCurrent = b.name === current?.branch}
         {@const elsewhere = b.worktree && b.worktree !== repo.selected ? b.worktree : null}
         {@const primary = isCurrent ? null : () => repos.switchBranch(repo.id, b.name)}
+        {@const terms = b.worktree ? terminalsOf(b.worktree) : null}
         <li>
           <div
             class="item"
             class:selected={isCurrent}
+            class:shown={!isCurrent && b.worktree != null && repos.isShown(repo.id, b.worktree)}
             role="button"
             tabindex="0"
+            onpointerdown={(e) => {
+              if (b.worktree) drag.start(e, { kind: "worktree", repoId: repo.id, path: b.worktree }, b.name);
+            }}
             title={isCurrent
               ? `${b.name}（右クリックで pull・reset・コピー）`
               : elsewhere
@@ -367,6 +382,7 @@
             onkeydown={(e) => onItemKey(e, primary, () => branchMenu(b))}
           >
             <span class="row">
+              {#if terms}<StatusMark status={terms.status} unread={terms.unread} />{/if}
               <span class="branch">{b.name}</span>
               {#if isCurrent}<span class="tag current">current</span>{/if}
               {#if elsewhere}<span class="tag" title={elsewhere}>wt: {baseName(elsewhere)}</span>{/if}
@@ -448,16 +464,18 @@
           <div
             class="item"
             class:selected={it.path === repo.selected}
+            class:shown={it.path !== repo.selected && repos.isShown(repo.id, it.path)}
             class:missing={it.missing || w?.prunable}
             role="button"
             tabindex="0"
-            title={it.path}
+            title={`${it.path}（ドラッグで区画に出す）`}
+            onpointerdown={(e) => drag.start(e, { kind: "worktree", repoId: repo.id, path: it.path }, branchLabel(it))}
             onclick={select}
             oncontextmenu={(e) => openMenu(e, worktreeMenu(it))}
             onkeydown={(e) => onItemKey(e, select, () => worktreeMenu(it))}
           >
             <span class="row">
-              {#if terms.unread}<span class="dot" aria-label="新しい出力"></span>{/if}
+              <StatusMark status={terms.status} unread={terms.unread} />
               <span class="branch" class:detached={w?.detached}>{branchLabel(it)}</span>
               {#if w?.is_main}<span class="tag">main</span>{/if}
               {#if w?.locked}<span class="tag" title="locked">🔒</span>{/if}
@@ -623,6 +641,10 @@
     border-color: var(--border);
     background: var(--panel);
   }
+  /* ほかの区画に出している */
+  .item.shown {
+    box-shadow: inset 3px 0 0 color-mix(in srgb, var(--accent) 55%, transparent);
+  }
   .item.missing .branch {
     text-decoration: line-through;
     opacity: 0.6;
@@ -689,13 +711,6 @@
     color: var(--muted);
     font-family: var(--mono);
     font-size: 11px;
-  }
-  .dot {
-    flex: none;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--accent);
   }
   .sub {
     display: flex;

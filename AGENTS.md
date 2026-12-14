@@ -14,7 +14,7 @@ Meguri（巡り）は、複数のワークグループ（リポジトリ・ブ�
 - 開発は WSL2（Linux）で行う。アプリ本体は Windows 用 exe にクロスビルドする（`scripts/build-windows.sh`）。常駐デーモンは持たず、アプリが `wsl.exe` を直接起動する
 - Node.js は nvm 配下の v24、Rust は 1.90 以上
 - この環境では `bash -lc` だと `~/.local/bin` と nvm が PATH に入らない。CLI を起動するときは `bash -lic` を使う（SPEC §3）
-- 動作を確認した CLI の版（2026-12-11 時点）: Claude Code 2.1.345（`~/.local/bin/claude`）、codex-cli 0.172.0（`~/.local/bin/codex`）、Copilot CLI 1.0.116（nvm 配下の `copilot`）。CLI の引数やフックのイベントは版で変わるため、推測で書かず `--help` / `copilot help hooks` / `codex features list` で確かめる
+- 動作を確認した CLI の版（2026-12-11 時点）: Claude Code 2.1.345（`~/.local/bin/claude`）、codex-cli 0.177.1（`~/.local/bin/codex`）、Copilot CLI 1.0.116（nvm 配下の `copilot`）。CLI の引数やフックのイベントは版で変わるため、推測で書かず `--help` / `copilot help hooks` / `codex features list` で確かめる
 
 ## 守ること
 
