@@ -417,6 +417,7 @@
                   focused={rect != null && t.pane === repos.focusedPaneId}
                   ontitle={(title) => repos.setTitle(r.id, g.path, t.id, title)}
                   onunread={() => repos.markUnread(r.id, g.path, t.id)}
+                  onlink={(uri) => repos.copy(uri, "リンク")}
                   onstatus={(s) => repos.setStatus(r.id, g.path, t.id, s)}
                   onexit={() => repos.markExited(r.id, g.path, t.id)}
                 />

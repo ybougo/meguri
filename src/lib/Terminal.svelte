@@ -19,11 +19,13 @@
     ontitle?: (title: string) => void;
     /** 裏に回っている間に出力があった */
     onunread?: () => void;
+    /** ターミナルの中のリンク（OSC 8）をクリックした。アプリの中では開かない */
+    onlink?: (uri: string) => void;
     /** 中のプログラムが知らせた状態（OSC 7501）が変わった */
     onstatus?: (status: AgentStatus | null) => void;
     onexit?: (code: number | null) => void;
   }
-  let { cwd, distro = null, active, focused, ontitle, onunread, onstatus, onexit }: Props = $props();
+  let { cwd, distro = null, active, focused, ontitle, onunread, onlink, onstatus, onexit }: Props = $props();
 
   /** 真っ黒・真っ白を避けた落ち着いた配色（背景は app.css の --term-bg と合わせる） */
   const THEME = {
@@ -85,6 +87,8 @@
       theme: THEME,
       // 隣のマスにはみ出す記号（予備フォントの ● など）を 1 マスに縮める
       rescaleOverlappingGlyphs: true,
+      // リンク（OSC 8）は、既定ではアプリの中に新しいウィンドウを開いてしまう。開かずに知らせるだけにする
+      linkHandler: { activate: (_e, uri) => onlink?.(uri) },
     });
     fit = new FitAddon();
     t.loadAddon(fit);

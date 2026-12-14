@@ -6,6 +6,7 @@
 use crate::{log, wslcmd};
 use meguri_core::files::{self, Change, DirEntry, MAX_BYTES};
 use serde::Serialize;
+use std::io::Read;
 use std::path::PathBuf;
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -48,10 +49,21 @@ pub async fn read_text_file(distro: String, path: String) -> Result<FileText, St
         if meta.is_dir() {
             return Err("フォルダです".into());
         }
+        // /dev/zero や名前付きパイプなど、普通のファイルでないものは読まない（大きさが 0 と出ても終わりがない・止まる）
+        if !meta.is_file() {
+            return Err("普通のファイルではないので開けません".into());
+        }
         if meta.len() > MAX_BYTES {
             return Err(too_large(meta.len()));
         }
-        let bytes = std::fs::read(&p).map_err(|e| format!("読めません: {e}"))?;
+        // 調べた後に大きくなっても、上限より多くは読まない
+        let mut bytes = Vec::new();
+        std::fs::File::open(&p)
+            .and_then(|f| f.take(MAX_BYTES + 1).read_to_end(&mut bytes))
+            .map_err(|e| format!("読めません: {e}"))?;
+        if bytes.len() as u64 > MAX_BYTES {
+            return Err(too_large(bytes.len() as u64));
+        }
         if files::is_binary(&bytes) {
             return Err("バイナリのファイルは表示できません".into());
         }
@@ -72,6 +84,9 @@ pub async fn write_text_file(distro: String, path: String, text: String, expecte
         let p = local_path(&distro, &path)?;
         if text.len() as u64 > MAX_BYTES {
             return Err(too_large(text.len() as u64));
+        }
+        if std::fs::metadata(&p).is_ok_and(|m| !m.is_file()) {
+            return Err("普通のファイルではないので書き込めません".into());
         }
         if let (Some(expected), Ok(meta)) = (expected, std::fs::metadata(&p))
             && mtime_of(&meta) != expected
