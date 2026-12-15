@@ -136,6 +136,20 @@ pub enum GitOp {
     },
 }
 
+impl GitOp {
+    /// ログやエラーに出す操作の名前
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Pull => "pull",
+            Self::ResetToUpstream => "reset",
+            Self::Switch { .. } => "switch",
+            Self::Track { .. } => "track",
+            Self::Stash => "stash",
+            Self::StashPop { .. } => "stash pop",
+        }
+    }
+}
+
 /// ほかの git が index のロック（`index.lock`）を持っていて失敗したか。少し待てばロックは外れる
 pub fn index_locked(stderr: &str) -> bool {
     stderr.contains("index.lock") && stderr.contains("File exists")

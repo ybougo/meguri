@@ -111,12 +111,13 @@ pub fn parse_changes(stdout: &[u8]) -> Vec<Change> {
     let mut fields = text.split('\0');
     let mut changes = Vec::new();
     while let Some(entry) = fields.next() {
-        if entry.len() < 4 {
+        // `XY パス`。形の違う行は飛ばす（文字の途中で切ってパニックしないよう get で取る）
+        let (Some(xy), Some(path)) = (entry.get(..2), entry.get(3..).filter(|p| !p.is_empty())) else {
             continue;
-        }
-        let mut xy = entry[..2].chars();
+        };
+        let mut xy = xy.chars();
         let (x, y) = (xy.next().unwrap_or(' '), xy.next().unwrap_or(' '));
-        let path = entry[3..].to_owned();
+        let path = path.to_owned();
         // 名前の変更・コピーは、次のフィールドが元のパス
         let orig = if matches!(x, 'R' | 'C') { fields.next().map(str::to_owned) } else { None };
         let kind = match (x, y) {
@@ -135,25 +136,25 @@ pub fn parse_changes(stdout: &[u8]) -> Vec<Change> {
 
 /// HEAD のときのファイルの中身を出す `wsl.exe` の引数。path はリポジトリのルートからのパス
 pub fn show_head_args(distro: Option<&str>, worktree: &str, path: &str) -> Result<Vec<String>, PathError> {
-    if path.is_empty()
-        || path.starts_with('/')
-        || path.chars().any(char::is_control)
-        || path.split('/').any(|s| s == "..")
-    {
-        return Err(PathError::InvalidPath(path.into()));
-    }
-    let spec = format!("HEAD:{path}");
+    let spec = format!("HEAD:{}", check_rel(path)?);
     git::git_args(distro, worktree, &["show", &spec]).map_err(|e| PathError::InvalidPath(e.to_string()))
 }
 
-/// リポジトリのルートからのパスを検査する（空・絶対パス・`..`・制御文字・`-` 始まりは拒む）
+/// リポジトリのルートからのパスを検査する（空・絶対パス・`..`・制御文字は拒む）
 fn check_rel(path: &str) -> Result<&str, PathError> {
     let bad = path.is_empty()
         || path.starts_with('/')
-        || path.starts_with('-')
         || path.chars().any(char::is_control)
         || path.split('/').any(|s| s == "..");
     if bad { Err(PathError::InvalidPath(path.into())) } else { Ok(path) }
+}
+
+/// 破棄するファイルのパスを検査する。[`check_rel`] に加え、オプションと取り違えないよう `-` 始まりも拒む
+fn check_discard_path(path: &str) -> Result<&str, String> {
+    match check_rel(path) {
+        Ok(p) if !p.starts_with('-') => Ok(p),
+        _ => Err(PathError::InvalidPath(path.into()).to_string()),
+    }
 }
 
 /// 変更を破棄して HEAD のときに戻す `wsl.exe` の引数の並び（順に実行する）。競合中のファイルは破棄しない。
@@ -162,6 +163,9 @@ fn check_rel(path: &str) -> Result<&str, PathError> {
 /// - 追加（index に入れた新しいファイル）: `git rm -f`（ファイルも消す）
 /// - 未追跡: `git clean -f`（ファイルを消す）
 /// - 名前の変更: 新しい名前を `git rm -f` し、元の名前を restore する
+///
+/// パスは `--literal-pathspecs` で文字どおりに扱う。git は pathspec を glob や `:(...)` の指定として読むので、
+/// そのままだと `*.log` という名前のファイルを破棄したときに、ほかの `.log` も消えてしまう
 pub fn discard_args(
     distro: Option<&str>,
     worktree: &str,
@@ -169,15 +173,18 @@ pub fn discard_args(
     orig: Option<&str>,
     kind: char,
 ) -> Result<Vec<Vec<String>>, String> {
-    let path = check_rel(path).map_err(|e| e.to_string())?;
-    let git = |args: &[&str]| git::git_args(distro, worktree, args).map_err(|e| e.to_string());
+    let path = check_discard_path(path)?;
+    let git = |args: &[&str]| {
+        let args: Vec<&str> = std::iter::once("--literal-pathspecs").chain(args.iter().copied()).collect();
+        git::git_args(distro, worktree, &args).map_err(|e| e.to_string())
+    };
     let restore = |p: &str| git(&["restore", "--source=HEAD", "--staged", "--worktree", "--", p]);
     match kind {
         'M' | 'D' => Ok(vec![restore(path)?]),
         'A' => Ok(vec![git(&["rm", "-f", "-q", "--", path])?]),
         'U' => Ok(vec![git(&["clean", "-f", "-q", "--", path])?]),
         'R' => {
-            let orig = check_rel(orig.ok_or("名前の変更の元のパスがありません")?).map_err(|e| e.to_string())?;
+            let orig = check_discard_path(orig.ok_or("名前の変更の元のパスがありません")?)?;
             Ok(vec![git(&["rm", "-f", "-q", "--", path])?, restore(orig)?])
         }
         'C' => Err("conflict しているファイルは破棄できません。ターミナルで解決してください".into()),
@@ -247,6 +254,7 @@ mod tests {
     fn head_の中身の引数() {
         let args = show_head_args(None, "/r", "src/a b.ts").unwrap();
         assert_eq!(args.last().unwrap(), "HEAD:src/a b.ts");
+        assert_eq!(show_head_args(None, "/r", "-a.ts").unwrap().last().unwrap(), "HEAD:-a.ts");
         for p in ["", "/etc/passwd", "../x", "a/../../b", "a\nb"] {
             assert!(show_head_args(None, "/r", p).is_err(), "{p:?}");
         }
@@ -254,7 +262,12 @@ mod tests {
 
     #[test]
     fn 破棄の引数() {
-        let tail = |v: &Vec<String>| v[v.iter().position(|a| a == "git").unwrap() + 3..].join(" ");
+        // `git -C <worktree> --literal-pathspecs` より後
+        let tail = |v: &Vec<String>| {
+            let git = v.iter().position(|a| a == "git").unwrap();
+            assert_eq!(v[git + 3], "--literal-pathspecs");
+            v[git + 4..].join(" ")
+        };
         let m = discard_args(None, "/r", "app/a.rb", None, 'M').unwrap();
         assert_eq!(m.len(), 1);
         assert_eq!(tail(&m[0]), "restore --source=HEAD --staged --worktree -- app/a.rb");
@@ -270,6 +283,36 @@ mod tests {
         for p in ["", "/etc/passwd", "../x", "-rf", "a\nb"] {
             assert!(discard_args(None, "/r", p, None, 'M').is_err(), "{p:?}");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn 破棄は名前が_glob_に見えるファイルだけを消す() {
+        let suffix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("meguri-discard-{}-{suffix}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let git = |args: &[&str]| std::process::Command::new("git").arg("-C").arg(&dir).args(args).output().unwrap();
+        assert!(git(&["init", "-q"]).status.success());
+        for name in ["*.log", "a.log", ":!x"] {
+            std::fs::write(dir.join(name), "").unwrap();
+        }
+        for name in ["*.log", ":!x"] {
+            let steps = discard_args(None, dir.to_str().unwrap(), name, None, 'U').unwrap();
+            // `wsl.exe -e` の後ろを、そのまま WSL の中で動かすのと同じように動かす
+            let argv = &steps[0][steps[0].iter().position(|a| a == "-e").unwrap() + 1..];
+            let out = std::process::Command::new(&argv[0]).args(&argv[1..]).output().unwrap();
+            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        }
+        let left: Vec<String> =
+            std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(left.contains(&"a.log".to_owned()), "{left:?}");
+        assert!(!left.contains(&"*.log".to_owned()) && !left.contains(&":!x".to_owned()), "{left:?}");
+    }
+
+    #[test]
+    fn 形の違う変更の行は飛ばす() {
+        assert_eq!(parse_changes("M日本\0 M \0?? ok.md\0".as_bytes()).len(), 1);
     }
 
     #[test]

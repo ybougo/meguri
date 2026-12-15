@@ -11,9 +11,13 @@ export const AGENT_CLIS: AgentCli[] = ["claude", "codex"];
 /** 依頼文に並べるファイルの数（多いときは残りを数だけ書く） */
 const MAX_FILES = 20;
 
-/** シェルに打ち込むコマンド。依頼文は 1 行にして単一引用符で囲む（中の `'` は `'\''` にする） */
+/**
+ * シェルに打ち込むコマンド。依頼文は 1 行にして単一引用符で囲む（中の `'` は `'\''` にする）。
+ * 打ち込んだ文字は端末とシェルが読むので、引用符の中でも制御文字は効く（Ctrl+C で行を捨てる、CR で実行するなど）。
+ * 依頼文にはファイル名やコミットの件名が入り、そこには制御文字を含められるため、改行も含めてすべて空白にする
+ */
 export function agentCommand(cli: AgentCli, prompt: string): string {
-  const line = prompt.replace(/\s*\n\s*/g, " ").trim();
+  const line = prompt.replace(/\s*\p{Cc}[\s\p{Cc}]*/gu, " ").trim();
   return `${cli} '${line.replaceAll("'", `'\\''`)}'`;
 }
 

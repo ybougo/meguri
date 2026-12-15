@@ -22,6 +22,17 @@ pub fn failure(app: &tauri::AppHandle, what: &str, output: &Output) -> String {
     stderr
 }
 
+/// [`failure`] と同じ。stderr が空なら、終了の状態から `fallback` で作った文を返す
+pub fn failure_or(
+    app: &tauri::AppHandle,
+    what: &str,
+    output: &Output,
+    fallback: impl FnOnce(std::process::ExitStatus) -> String,
+) -> String {
+    let stderr = failure(app, what, output);
+    if stderr.is_empty() { fallback(output.status) } else { stderr }
+}
+
 /// `wsl.exe` を動かして出力を待つ。`timeout` を過ぎたら止めてエラーにする
 pub fn run(args: Vec<String>, stdin: Option<&'static str>, timeout: Duration) -> Result<Output, String> {
     let mut cmd = Command::new(meguri_core::wsl::PROGRAM);

@@ -1,7 +1,7 @@
 //! WSL のホームの問い合わせと、フォルダ選択ダイアログ。
 
 use crate::{log, wslcmd};
-use meguri_core::{path, wsl};
+use meguri_core::{files, path, wsl};
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -42,8 +42,9 @@ pub async fn pick_directory(
     distro: Option<String>,
     start: Option<String>,
 ) -> Result<Option<Location>, String> {
+    // ファイルを読むときと同じ検査を通ったものだけを使う（UNC の外を指さないように）
     let initial = match (distro.as_deref(), start.as_deref()) {
-        (Some(d), Some(p)) if p.starts_with('/') => Some(path::to_unc(d, p)),
+        (Some(d), Some(p)) => files::unc_path(d, p).ok(),
         _ => None,
     };
     let Some(picked) = pick_folder(&window, initial).await? else { return Ok(None) };

@@ -192,12 +192,9 @@ pub async fn git_discard(
         for args in steps {
             let output = crate::git::run_waiting_lock(args, wslcmd::QUERY_TIMEOUT)?;
             if !output.status.success() {
-                let stderr = wslcmd::failure(&app, "git_discard", &output);
-                return Err(if stderr.is_empty() {
-                    format!("破棄できません（{}）", output.status)
-                } else {
-                    stderr
-                });
+                return Err(wslcmd::failure_or(&app, "git_discard", &output, |status| {
+                    format!("破棄できません（{status}）")
+                }));
             }
         }
         log::write(&app, &format!("git_discard: {kind} {path}"));

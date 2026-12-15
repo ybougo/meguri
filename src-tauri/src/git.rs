@@ -43,8 +43,7 @@ pub async fn repo_fetch(app: tauri::AppHandle, distro: Option<String>, path: Str
     if output.status.success() {
         return Ok(());
     }
-    let stderr = wslcmd::failure(&app, "repo_fetch", &output);
-    Err(if stderr.is_empty() { format!("git fetch が失敗しました（{}）", output.status) } else { stderr })
+    Err(wslcmd::failure_or(&app, "repo_fetch", &output, |status| format!("git fetch が失敗しました（{status}）")))
 }
 
 /// worktree で git の操作（pull・リセット・ブランチの切り替え・stash）をする。成功したら git の出力の最後の行を返す。
@@ -70,14 +69,7 @@ pub async fn repo_op(app: tauri::AppHandle, distro: Option<String>, path: String
             run_waiting_lock(args, wslcmd::NETWORK_TIMEOUT)
         }
     };
-    let op_name = match &op {
-        GitOp::Pull => "pull",
-        GitOp::ResetToUpstream => "reset",
-        GitOp::Switch { .. } => "switch",
-        GitOp::Track { .. } => "track",
-        GitOp::Stash => "stash",
-        GitOp::StashPop { .. } => "stash pop",
-    };
+    let op_name = op.name();
     let output = crate::blocking(move || {
         let first = run(&op)?;
         let not_found = String::from_utf8_lossy(&first.stderr).contains("invalid reference");
@@ -91,7 +83,7 @@ pub async fn repo_op(app: tauri::AppHandle, distro: Option<String>, path: String
     .await?;
 
     let text = format!("{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
-    let last = text.lines().map(str::trim).filter(|l| !l.is_empty()).last().unwrap_or("").to_owned();
+    let last = text.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or("").to_owned();
     if output.status.success() {
         Ok(last)
     } else {
@@ -116,12 +108,9 @@ pub async fn open_in_gitkraken(app: tauri::AppHandle, distro: Option<String>, pa
     let args = meguri_core::apps::gitkraken_args(distro.as_deref(), &path).map_err(|e| e.to_string())?;
     let output = wslcmd::run_async(args, None, wslcmd::QUERY_TIMEOUT).await?;
     if !output.status.success() {
-        let stderr = wslcmd::failure(&app, "open_in_gitkraken", &output);
-        return Err(if stderr.is_empty() {
+        return Err(wslcmd::failure_or(&app, "open_in_gitkraken", &output, |_| {
             "GitKraken を起動できません。WSL 側に gitkraken が入っているか確認してください".into()
-        } else {
-            stderr
-        });
+        }));
     }
     // 初めて起動するときはウィンドウが出るまで数秒かかるので、待ちながら探す
     tauri::async_runtime::spawn_blocking(move || {
