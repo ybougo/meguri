@@ -395,14 +395,14 @@
   }
   .kA,
   .kU {
-    color: var(--ok);
+    color: var(--added);
   }
   .kD,
   .kC {
-    color: var(--danger);
+    color: var(--deleted);
   }
   .kR {
-    color: var(--info);
+    color: var(--renamed);
   }
   .none {
     padding: 6px 8px;

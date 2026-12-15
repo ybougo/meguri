@@ -31,8 +31,15 @@
   --accent-text: #ffffff;
   /* 状態の色と、その色を背景にしたときの文字の色 */
   --warn: #b45c0a;
-  /* 変更（M）の色。警告のオレンジより黄色に寄せる（VS Code の変更の色に近い） */
-  --modified: #8a6a00;
+  /*
+   * 変更の一覧・ファイルの木の変更の色（M・A と U・D と C・R）。変更は警告のオレンジより黄色に寄せる（VS Code に近い）。
+   * ライトでは、明るい地の上で薄く見えて種類を見分けにくいので、状態の色より濃くし（地とのコントラスト比 5 以上）、
+   * 色相を琥珀・緑・赤・青に離す
+   */
+  --modified: #7a5600;
+  --added: #16752f;
+  --deleted: #bf1f2c;
+  --renamed: #0a58b8;
   --danger: #c7395a;
   --ok: #0f7f63;
   --info: #1f6fd1;
@@ -75,6 +82,9 @@
   --accent-text: #06202a;
   --warn: #f5a65b;
   --modified: #e5c07b;
+  --added: #5fd3a3;
+  --deleted: #ff7b8a;
+  --renamed: #6cb6ff;
   --danger: #ff7b8a;
   --ok: #5fd3a3;
   --info: #6cb6ff;
