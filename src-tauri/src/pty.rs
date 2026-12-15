@@ -3,7 +3,7 @@
 //! Windows では ConPTY の中で `wsl.exe` を起動する。出力は Channel で生のバイト列のまま画面へ送り、
 //! UTF-8 の解釈は xterm.js に任せる。ターミナルの内容はログに書かない。
 
-use crate::log;
+use crate::{log, wslcmd};
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -57,6 +57,18 @@ pub struct ExitInfo {
 
 fn size(cols: u16, rows: u16) -> PtySize {
     PtySize { rows: rows.max(2), cols: cols.max(2), pixel_width: 0, pixel_height: 0 }
+}
+
+/// WSL 側で見つかった標準プリセットのコマンドを返す。CLI 自体は起動しない
+#[tauri::command]
+pub async fn pty_preset_commands(distro: Option<String>, cwd: String) -> Result<Vec<String>, String> {
+    let args = meguri_core::wsl::preset_probe_args(distro.as_deref(), &cwd).map_err(|e| e.to_string())?;
+    let output = wslcmd::run_async(args, None, wslcmd::QUERY_TIMEOUT).await?;
+    let error = || "起動プリセットを確認できません".to_owned();
+    if !output.status.success() {
+        return Err(error());
+    }
+    meguri_core::wsl::parse_preset_probe(&String::from_utf8_lossy(&output.stdout)).ok_or_else(error)
 }
 
 /// シェルを開き、ターミナルの ID を返す。

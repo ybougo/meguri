@@ -20,11 +20,17 @@
     left = x;
     top = y;
     // 画面からはみ出さないように寄せる
-    void tick().then(() => {
+    const place = () => {
       if (!el?.isConnected) return;
       const r = el.getBoundingClientRect();
       left = Math.max(4, Math.min(x, window.innerWidth - r.width - 4));
       top = Math.max(4, Math.min(above ? y - r.height : y, window.innerHeight - r.height - 4));
+    };
+    const observer = new ResizeObserver(place);
+    observer.observe(el);
+    void tick().then(() => {
+      if (!el?.isConnected) return;
+      place();
       el.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
     });
     const outside = (e: MouseEvent) => {
@@ -40,6 +46,7 @@
     window.addEventListener("resize", close);
     window.addEventListener("wheel", wheel, { passive: true });
     return () => {
+      observer.disconnect();
       window.removeEventListener("mousedown", outside, true);
       window.removeEventListener("blur", close);
       window.removeEventListener("resize", close);

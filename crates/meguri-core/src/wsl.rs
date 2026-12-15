@@ -55,6 +55,28 @@ pub fn startup_shell_args(distro: Option<&str>, cwd: &str, command: &str) -> Res
     Ok(args)
 }
 
+const PRESET_PROBE_PREFIX: &str = "MEGURI_PRESET_COMMANDS:";
+const PRESET_PROBE: &str = concat!(
+    "builtin printf '\\nMEGURI_PRESET_COMMANDS:'; ",
+    "for name in claude codex copilot; do case $(builtin type -t -- \"$name\") in ",
+    "alias|function) ;; ",
+    "file) executable=$(builtin command -v -- \"$name\"); [[ -f $executable && -x $executable ]] || continue ;; ",
+    "*) continue ;; esac; builtin printf ' %s' \"$name\"; done; builtin printf '\\n'",
+);
+
+/// 起動プリセットと同じディストリビューション・作業ディレクトリ・対話ログインシェルでコマンドを探す
+pub fn preset_probe_args(distro: Option<&str>, cwd: &str) -> Result<Vec<String>, WslError> {
+    let mut args = shell_args(distro, cwd)?;
+    args.extend(["-c", PRESET_PROBE].map(String::from));
+    Ok(args)
+}
+
+/// シェルの起動時などに出た文言を飛ばし、確認結果の行だけを読む
+pub fn parse_preset_probe(stdout: &str) -> Option<Vec<String>> {
+    let commands = stdout.lines().rev().find_map(|line| line.strip_prefix(PRESET_PROBE_PREFIX))?;
+    Some(commands.split_ascii_whitespace().map(String::from).collect())
+}
+
 /// WSL 側でプログラムを直接実行するための引数（シェルを経由しない）
 pub fn exec_args(distro: Option<&str>, argv: &[&str]) -> Result<Vec<String>, WslError> {
     let mut args = distro_args(distro)?;
@@ -139,6 +161,43 @@ mod tests {
         for command in ["", "   ", "claude\ncodex", "claude\x1b", "claude\u{2028}codex"] {
             assert_eq!(startup_shell_args(None, "~", command), Err(WslError::InvalidStartupCommand));
         }
+    }
+
+    #[test]
+    fn プリセットの確認はシェルが出したほかの文を読み飛ばす() {
+        assert_eq!(
+            parse_preset_probe("claude は起動・未定\r\nMEGURI_PRESET_COMMANDS: claude copilot\r\nログアウト\r\n"),
+            Some(vec!["claude".into(), "copilot".into()])
+        );
+        assert_eq!(parse_preset_probe("MEGURI_PRESET_COMMANDS:\n"), Some(Vec::new()));
+        assert_eq!(parse_preset_probe("シェルを開けません\n"), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn プリセットの確認は実行できないファイルを除き関数は実行せずに見つける() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let suffix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("meguri-preset-probe-{}-{suffix}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("codex"), "exit 1\n").unwrap();
+        let copilot = dir.join("copilot");
+        std::fs::write(&copilot, "exit 1\n").unwrap();
+        std::fs::set_permissions(copilot, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let script = format!("PATH=$1; claude() {{ exit 1; }}; {PRESET_PROBE}");
+        let output = std::process::Command::new("bash")
+            .args(["--noprofile", "--norc", "-c", &script, "meguri"])
+            .arg(&dir)
+            .env_remove("BASH_ENV")
+            .output()
+            .unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(output.status.success());
+        assert_eq!(
+            parse_preset_probe(&String::from_utf8(output.stdout).unwrap()),
+            Some(vec!["claude".into(), "copilot".into()])
+        );
     }
 
     #[test]

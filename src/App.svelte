@@ -33,6 +33,7 @@
     type TerminalPreset,
   } from "./lib/settings";
   import { matchShortcut } from "./lib/shortcuts";
+  import { PresetCommandCache } from "./lib/pty";
   import { AGENT_CLIS, type AgentCli } from "./lib/agent";
   import { statusLabel } from "./lib/agentStatus";
   import ContextMenu from "./lib/ContextMenu.svelte";
@@ -41,6 +42,7 @@
   import Terminal from "./lib/Terminal.svelte";
   import TerminalPresets from "./lib/TerminalPresets.svelte";
   import Sidebar from "./lib/Sidebar.svelte";
+  import SidebarResize from "./lib/SidebarResize.svelte";
   import StatusBar from "./lib/StatusBar.svelte";
   import StatusMark from "./lib/StatusMark.svelte";
 
@@ -54,6 +56,11 @@
   let sidebarMode = $state<SidebarMode>("branch");
   /** 左の一覧を隠している（左端に細い帯だけ出す） */
   let sidebarHidden = $state(false);
+  const sidebarMin = 180;
+  let sidebarWidth = $state(300);
+  let windowWidth = $state(window.innerWidth);
+  const sidebarMax = $derived(Math.max(sidebarMin, windowWidth - 165));
+  const visibleSidebarWidth = $derived(Math.min(sidebarWidth, sidebarMax));
   /** 差分の表示の形（新しく開く差分に使う） */
   let diffMode: DiffMode = "split";
   /** 競合の解決を頼む AI の CLI（最後に選んだもの） */
@@ -76,6 +83,7 @@
             fetch_interval_min: fetchIntervalMin,
             sidebar_mode: sidebarMode,
             sidebar_hidden: sidebarHidden,
+            sidebar_width: sidebarWidth,
             diff_mode: diffMode,
             agent_cli: agentCli,
             terminal_presets: terminalPresets,
@@ -107,6 +115,7 @@
         fetchIntervalMin = settings.fetch_interval_min;
         sidebarMode = (["worktree", "files", "changes"] as const).find((m) => m === settings.sidebar_mode) ?? "branch";
         sidebarHidden = settings.sidebar_hidden === true;
+        sidebarWidth = Math.max(sidebarMin, settings.sidebar_width ?? 300);
         diffMode = settings.diff_mode === "unified" ? "unified" : "split";
         setDiffMode(diffMode);
         agentCli = AGENT_CLIS.find((c) => c === settings.agent_cli) ?? "claude";
@@ -201,6 +210,13 @@
     { name: "Codex CLI", command: "codex" },
     { name: "GitHub Copilot CLI", command: "copilot" },
   ];
+  const presetCommands = new PresetCommandCache();
+  $effect(() => {
+    if (!loaded) return;
+    const pane = repos.focusedPane;
+    const repo = pane && repos.find(pane.repoId);
+    if (pane && repo) void presetCommands.check(repo.distro, pane.path);
+  });
   let presetEditor = $state<Repo | null>(null);
   let panelMenu = $state<
     | { kind: "blocked"; anchor: HTMLElement; x: number; y: number }
@@ -240,7 +256,7 @@
     scheduleSave(true);
   }
 
-  function togglePresetMenu(anchor: HTMLElement, pane: Pane) {
+  async function togglePresetMenu(anchor: HTMLElement, pane: Pane) {
     if (panelMenu?.anchor === anchor) {
       panelMenu = null;
       return;
@@ -248,6 +264,7 @@
     const repo = repos.find(pane.repoId);
     if (!repo) return;
     const { id, path } = pane;
+    const checked = presetCommands.check(repo.distro, path);
     const launch = (preset?: TerminalPreset) => {
       const current = repos.pane(id);
       if (current?.repoId !== repo.id || current.path !== path) return;
@@ -255,16 +272,47 @@
       repos.focusPane(id);
     };
     const custom = presetsFor(repo)?.presets ?? [];
-    const items: MenuItem[] = [
+    const items = (available?: string[] | null): MenuItem[] => [
       { label: tr("シェル"), action: () => launch() },
-      ...[...builtinPresets, ...custom]
+      ...builtinPresets.map((preset) => {
+        const disabled = !available?.includes(preset.command);
+        return {
+          label: preset.name,
+          action: () => {
+            // 更新中の結果を表示している間に選ばれた場合は、確認が終わってから開く
+            void checked.then((commands) => {
+              if (commands?.includes(preset.command)) launch(preset);
+              else repos.notify(`${preset.name}: ${tr(commands === null ? "確認できません" : "未インストール")}`, true);
+            });
+          },
+          disabled,
+          hint: disabled
+            ? available === undefined
+              ? tr("確認中…")
+              : available === null
+                ? tr("確認できません")
+                : tr("未インストール")
+            : undefined,
+        };
+      }),
+      ...custom
         .filter((preset) => isTerminalCommand(preset.command))
         .map((preset) => ({ label: preset.name, action: () => launch(preset) })),
       "separator",
       { label: tr("リポジトリのプリセットを編集…"), action: () => (presetEditor = repo) },
     ];
     const rect = anchor.getBoundingClientRect();
-    panelMenu = { kind: "presets", paneId: id, anchor, x: rect.left, y: rect.bottom + 4, items };
+    panelMenu = {
+      kind: "presets",
+      paneId: id,
+      anchor,
+      x: rect.left,
+      y: rect.bottom + 4,
+      items: items(presetCommands.known(repo.distro, path)),
+    };
+    const opened = panelMenu;
+    const available = await checked;
+    if (panelMenu === opened) opened.items = items(available);
   }
 
   function closeRepo(r: Repo) {
@@ -462,7 +510,7 @@
   });
 </script>
 
-<svelte:window onkeydown={onKeydown} oncontextmenu={onContextMenu} />
+<svelte:window bind:innerWidth={windowWidth} onkeydown={onKeydown} oncontextmenu={onContextMenu} />
 
 <main>
   <nav class="tabs repo-tabs">
@@ -514,7 +562,12 @@
     </select>
   </nav>
 
-  <div class="body" class:no-repo={!activeRepo} class:rail={activeRepo && sidebarHidden}>
+  <div
+    class="body"
+    class:no-repo={!activeRepo}
+    class:rail={activeRepo && sidebarHidden}
+    style:--sidebar-width="{visibleSidebarWidth}px"
+  >
     {#if activeRepo && sidebarHidden}
       <button class="rail-bar" title={tr("左の一覧を出す（Ctrl+Shift+B）")} onclick={() => setSidebarHidden(false)}>
         <span class="rail-icon">»</span>
@@ -533,6 +586,13 @@
           scheduleSave();
         }}
         {now}
+      />
+      <SidebarResize
+        width={visibleSidebarWidth}
+        min={sidebarMin}
+        max={sidebarMax}
+        onresize={(width) => (sidebarWidth = width)}
+        onresized={() => scheduleSave(true)}
       />
     {/if}
     <section class="right" bind:this={rightEl}>
@@ -780,7 +840,7 @@
   }
   .body {
     display: grid;
-    grid-template-columns: 300px 1fr;
+    grid-template-columns: var(--sidebar-width) 5px minmax(0, 1fr);
     min-height: 0;
   }
   .body.no-repo {

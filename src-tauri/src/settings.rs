@@ -20,6 +20,8 @@ pub struct Settings {
     pub sidebar_mode: String,
     /// 左の一覧を隠している（左端に細い帯だけ出す）
     pub sidebar_hidden: bool,
+    /// 左の一覧の幅（px）
+    pub sidebar_width: u32,
     /// 差分の表示の形（"split"・"unified"）
     pub diff_mode: String,
     /// 競合の解決を頼む AI の CLI（"claude"・"codex"。最後に選んだもの）
@@ -39,6 +41,7 @@ impl Default for Settings {
             fetch_interval_min: 5,
             sidebar_mode: "branch".into(),
             sidebar_hidden: false,
+            sidebar_width: 300,
             diff_mode: "split".into(),
             agent_cli: "claude".into(),
             terminal_presets: Vec::new(),

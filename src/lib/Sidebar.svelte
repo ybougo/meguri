@@ -362,7 +362,7 @@
   </li>
 {/snippet}
 
-<aside bind:this={asideEl}>
+<aside id="worktree-sidebar" bind:this={asideEl}>
   <header>
     {#if isGit}
       <div class="modes" role="tablist">
@@ -654,12 +654,14 @@
   aside {
     display: flex;
     flex-direction: column;
+    min-width: 0;
     min-height: 0;
     border-right: 1px solid var(--border);
     background: var(--sidebar);
   }
   header {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
     padding: 8px 8px 6px 10px;
@@ -669,6 +671,7 @@
   }
   .modes {
     display: flex;
+    flex-wrap: wrap;
     padding: 2px;
     border-radius: 6px;
     background: var(--sidebar-hover);

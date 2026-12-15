@@ -33,6 +33,8 @@ export interface Settings {
   fetch_interval_min: number;
   sidebar_mode: SidebarMode;
   sidebar_hidden: boolean;
+  /** 左の一覧の幅（px） */
+  sidebar_width: number;
   /** 差分の表示の形（左右に並べる・1 列） */
   diff_mode: DiffMode;
   /** 競合の解決を頼む AI の CLI（最後に選んだもの） */
