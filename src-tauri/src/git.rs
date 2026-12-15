@@ -4,6 +4,24 @@ use crate::{log, wslcmd};
 use meguri_core::git::{self, GitOp, RepoStatus};
 use std::time::Duration;
 
+/// ほかの git（ターミナルのエージェントなど）が index のロックを持っている間に待つ時間と回数
+const LOCK_RETRY_WAIT: Duration = Duration::from_millis(500);
+const LOCK_RETRIES: usize = 6;
+
+/// git を動かす。ほかの git が index のロックを持っていて失敗したときは、少し待ってやり直す
+/// （ロックを取れずに失敗した git は何も変えていないので、やり直してよい）
+pub fn run_waiting_lock(args: Vec<String>, timeout: Duration) -> Result<std::process::Output, String> {
+    let mut output = wslcmd::run(args.clone(), None, timeout)?;
+    for _ in 0..LOCK_RETRIES {
+        if output.status.success() || !git::index_locked(&String::from_utf8_lossy(&output.stderr)) {
+            break;
+        }
+        std::thread::sleep(LOCK_RETRY_WAIT);
+        output = wslcmd::run(args.clone(), None, timeout)?;
+    }
+    Ok(output)
+}
+
 /// 指定したフォルダのリポジトリの worktree と状態
 #[tauri::command]
 pub async fn repo_status(app: tauri::AppHandle, distro: Option<String>, path: String) -> Result<RepoStatus, String> {
@@ -39,7 +57,7 @@ pub async fn repo_op(app: tauri::AppHandle, distro: Option<String>, path: String
         let (distro, path) = (distro.clone(), path.clone());
         move |op: &GitOp| -> Result<std::process::Output, String> {
             let args = git::op_args(distro.as_deref(), &path, op)?;
-            wslcmd::run(args, None, wslcmd::NETWORK_TIMEOUT)
+            run_waiting_lock(args, wslcmd::NETWORK_TIMEOUT)
         }
     };
     let op_name = match &op {

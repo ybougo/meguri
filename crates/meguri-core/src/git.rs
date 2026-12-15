@@ -94,8 +94,11 @@ pub fn status_args(distro: Option<&str>, path: &str) -> Result<Vec<String>, WslE
     wsl::exec_args(distro, &["bash", "-s", "--", path])
 }
 
+/// アプリが動かす git の `wsl.exe` の引数。[`STATUS_SCRIPT`] と同じく `GIT_OPTIONAL_LOCKS=0` を付け、
+/// `git status` などが index を書き直すためのロックを取らないようにする（定期的に動かすので、ターミナルで動いている
+/// エージェントの git 操作や、アプリ自身の破棄・pull とぶつからないように）。破棄や pull に必要なロックは取る
 pub(crate) fn git_args(distro: Option<&str>, path: &str, git: &[&str]) -> Result<Vec<String>, WslError> {
-    let mut argv = vec!["env"];
+    let mut argv = vec!["env", "GIT_OPTIONAL_LOCKS=0"];
     argv.extend(NO_PROMPT_ENV);
     argv.extend(SAFE_CONFIG_ENV);
     argv.extend(["git", "-C", path]);
@@ -115,9 +118,18 @@ pub enum GitOp {
     Pull,
     /// `git reset --hard @{upstream}`。未コミットの変更と push していないコミットを捨てる
     ResetToUpstream,
-    Switch { branch: String },
+    Switch {
+        branch: String,
+    },
     /// `git switch --track <remote>/<branch>`。リモートのブランチから追跡ブランチを作って切り替える
-    Track { remote_branch: String },
+    Track {
+        remote_branch: String,
+    },
+}
+
+/// ほかの git が index のロック（`index.lock`）を持っていて失敗したか。少し待てばロックは外れる
+pub fn index_locked(stderr: &str) -> bool {
+    stderr.contains("index.lock") && stderr.contains("File exists")
 }
 
 pub fn op_args(distro: Option<&str>, path: &str, op: &GitOp) -> Result<Vec<String>, String> {
@@ -364,6 +376,22 @@ mod tests {
         }
         let git = args.iter().position(|a| a == "git").unwrap();
         assert!(args.iter().position(|a| a == "GIT_CONFIG_COUNT=2").unwrap() < git, "env の後に git");
+    }
+
+    #[test]
+    fn index_のロックを取らない() {
+        let args = git_args(None, "/r", &["status"]).unwrap();
+        let lock = args.iter().position(|a| a == "GIT_OPTIONAL_LOCKS=0").expect("GIT_OPTIONAL_LOCKS=0 がない");
+        assert!(lock < args.iter().position(|a| a == "git").unwrap(), "env の後に git");
+        assert!(STATUS_SCRIPT.contains("export GIT_OPTIONAL_LOCKS=0"));
+    }
+
+    #[test]
+    fn index_のロックで失敗したかを見分ける() {
+        assert!(index_locked(
+            "fatal: Unable to create '/r/.git/index.lock': File exists.\n\nAnother git process seems to be running"
+        ));
+        assert!(!index_locked("error: pathspec 'x' did not match any file(s) known to git"));
     }
     use std::path::{Path, PathBuf};
     use std::process::Command;

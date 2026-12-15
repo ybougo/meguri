@@ -22,6 +22,23 @@ export function paneIds(node: LayoutNode | null): number[] {
   return node.kind === "pane" ? [node.id] : node.children.flatMap(paneIds);
 }
 
+/**
+ * 並びの右端に新しい区画を足した並びを返す。全体が横の分割なら子として足し、ほかの区画を同じ割合で縮める。
+ * そうでなければ、全体と新しい区画を横に半分ずつ並べる
+ */
+export function appendRight(root: LayoutNode, id: number): LayoutNode {
+  const leaf: LayoutNode = { kind: "pane", id };
+  if (root.kind === "split" && root.dir === "row") {
+    const n = root.children.length;
+    return {
+      ...root,
+      children: [...root.children, leaf],
+      sizes: [...root.sizes.map((s) => (s * n) / (n + 1)), 1 / (n + 1)],
+    };
+  }
+  return { kind: "split", dir: "row", children: [root, leaf], sizes: [0.5, 0.5] };
+}
+
 /** target の区画の side 側に新しい区画を入れた並びを返す */
 export function insertPane(root: LayoutNode, target: number, side: Side, id: number): LayoutNode {
   const dir = side === "left" || side === "right" ? "row" : "column";

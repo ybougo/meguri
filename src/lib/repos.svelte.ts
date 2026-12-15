@@ -5,6 +5,7 @@ import type { DragSource } from "./drag.svelte";
 import type { Location } from "./folders";
 import { openInGitKraken, repoFetch, repoOp, repoStatus, type GitOp, type RepoStatus, type Worktree } from "./git";
 import {
+  appendRight,
   insertPane,
   paneIds,
   removePane,
@@ -310,9 +311,9 @@ export class Repos {
 
   /**
    * 変更を破棄して HEAD のときに戻す（確認は呼ぶ側で）。その変更の差分のタブは閉じる。
-   * 成功したら true
+   * 成功したら null、失敗したら理由の 1 行
    */
-  async discard(repoId: number, worktree: string, change: Change): Promise<boolean> {
+  async discard(repoId: number, worktree: string, change: Change): Promise<string | null> {
     try {
       await gitDiscard(this.find(repoId)?.distro ?? null, worktree, change);
       this.notify(`${change.kind === "U" ? "削除しました" : "変更を破棄しました"}: ${change.path}`);
@@ -322,10 +323,10 @@ export class Repos {
         }
       }
       void this.refresh(repoId);
-      return true;
+      return null;
     } catch (e) {
       this.notifyError("破棄できません", e);
-      return false;
+      return `破棄できません: ${errorLine(e)}`;
     }
   }
 
@@ -576,11 +577,14 @@ export class Repos {
     repo.error = error;
     this.list.push(repo);
     this.setRepoStatus(this.list[this.list.length - 1], status);
-    this.selectWorktree(repo.id, selected);
+    this.select(repo.id);
     this.onchange();
   }
 
-  /** リポジトリのタブを選ぶ。どこかの区画に出していればそこに移り、なければフォーカスしている区画に出す */
+  /**
+   * リポジトリのタブを選ぶ。どこかの区画に出していればそこに移る。出していなければ、ほかの区画の中身は入れ替えずに
+   * 並びの右端に区画を足し、選んでいる worktree を出す（裏にあるターミナルを引き取り、なければ開く）
+   */
   select(repoId: number) {
     const repo = this.find(repoId);
     if (!repo) return;
@@ -589,8 +593,14 @@ export class Repos {
       this.panes.find((p) => p.repoId === repoId);
     if (shown) {
       this.focusPane(shown.id);
-    } else {
+    } else if (!this.layout) {
       this.selectWorktree(repoId, repo.selected);
+    } else {
+      const created = this.newPane(repoId, repo.selected);
+      this.layout = appendRight(this.layout, created.id);
+      this.show(created, repoId, repo.selected, "ifNone");
+      this.focusPane(created.id);
+      this.onchange();
     }
     void this.refresh(repoId);
   }
@@ -933,10 +943,7 @@ export class Repos {
    * 全文はマウスを乗せたときに出す
    */
   notifyError(prefix: string, e: unknown) {
-    const detail = String(e);
-    const lines = detail.split("\n");
-    const line = lines.find((l) => /^(fatal|error):/.test(l.trim())) ?? lines[0];
-    this.notify(`${prefix}: ${line.trim()}`, true, detail);
+    this.notify(`${prefix}: ${errorLine(e)}`, true, String(e));
   }
 
   /** worktree で git の操作をして、結果を知らせる */
@@ -1017,6 +1024,12 @@ export class Repos {
     );
     for (const r of due) await this.fetch(r.id);
   }
+}
+
+/** エラーの理由の 1 行（git の `fatal:` / `error:` の行、なければ最初の行） */
+export function errorLine(e: unknown): string {
+  const lines = String(e).split("\n");
+  return (lines.find((l) => /^(fatal|error):/.test(l.trim())) ?? lines[0]).trim();
 }
 
 /** ターミナルの並びの印（いちばん急ぎの状態と、見ていない出力があるか） */

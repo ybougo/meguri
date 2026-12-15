@@ -190,7 +190,7 @@ pub async fn git_discard(
     let steps = files::discard_args(distro.as_deref(), &worktree, &path, orig.as_deref(), kind)?;
     crate::blocking(move || {
         for args in steps {
-            let output = wslcmd::run(args, None, wslcmd::QUERY_TIMEOUT)?;
+            let output = crate::git::run_waiting_lock(args, wslcmd::QUERY_TIMEOUT)?;
             if !output.status.success() {
                 let stderr = wslcmd::failure(&app, "git_discard", &output);
                 return Err(if stderr.is_empty() {

@@ -16,12 +16,12 @@
   import { drag, type Rect } from "./lib/drag.svelte";
   import LayoutView from "./lib/LayoutView.svelte";
   import FileView from "./lib/FileView.svelte";
-  import DiffView from "./lib/DiffView.svelte";
+  import DiffView, { setDiffMode } from "./lib/DiffView.svelte";
   import QuickOpen from "./lib/QuickOpen.svelte";
   import FileIcon from "./lib/FileIcon.svelte";
   import { joinPath, relPath } from "./lib/files";
   import { gitKrakenAvailable } from "./lib/git";
-  import { loadSettings, saveSettings, type SidebarMode } from "./lib/settings";
+  import { loadSettings, saveSettings, type DiffMode, type SidebarMode } from "./lib/settings";
   import { matchShortcut } from "./lib/shortcuts";
   import PaneSlot from "./lib/PaneSlot.svelte";
   import Terminal from "./lib/Terminal.svelte";
@@ -39,6 +39,8 @@
   let sidebarMode = $state<SidebarMode>("branch");
   /** 左の一覧を隠している（左端に細い帯だけ出す） */
   let sidebarHidden = $state(false);
+  /** 差分の表示の形（新しく開く差分に使う） */
+  let diffMode: DiffMode = "split";
   let loaded = false;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -52,6 +54,7 @@
         fetch_interval_min: fetchIntervalMin,
         sidebar_mode: sidebarMode,
         sidebar_hidden: sidebarHidden,
+        diff_mode: diffMode,
       }).catch((e) => (error = `設定を保存できません: ${e}`));
     }, 500);
   }
@@ -73,6 +76,8 @@
         fetchIntervalMin = settings.fetch_interval_min;
         sidebarMode = (["worktree", "files", "changes"] as const).find((m) => m === settings.sidebar_mode) ?? "branch";
         sidebarHidden = settings.sidebar_hidden === true;
+        diffMode = settings.diff_mode === "unified" ? "unified" : "split";
+        setDiffMode(diffMode);
         await repos.restore(settings.repos, settings.active, settings.layout ?? null);
       } else {
         // 初めての起動はホームを開く
@@ -444,6 +449,10 @@
                   onopen={() => repos.openFile(joinPath(d.worktree, d.path))}
                   ondiscard={() =>
                     repos.discard(d.repoId, d.worktree, { path: d.path, orig: d.orig, kind: d.status, staged: false })}
+                  onmode={(mode) => {
+                    diffMode = mode;
+                    scheduleSave();
+                  }}
                 />
               {/if}
             </PaneSlot>

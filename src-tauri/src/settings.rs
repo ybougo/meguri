@@ -18,6 +18,8 @@ pub struct Settings {
     pub sidebar_mode: String,
     /// 左の一覧を隠している（左端に細い帯だけ出す）
     pub sidebar_hidden: bool,
+    /// 差分の表示の形（"split"・"unified"）
+    pub diff_mode: String,
     /// 区画の並び（画面側の形のまま保存する。読めなければ区画 1 つで開く）
     pub layout: Option<serde_json::Value>,
 }
@@ -30,6 +32,7 @@ impl Default for Settings {
             fetch_interval_min: 5,
             sidebar_mode: "branch".into(),
             sidebar_hidden: false,
+            diff_mode: "split".into(),
             layout: None,
         }
     }

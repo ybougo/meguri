@@ -1,6 +1,13 @@
 <script module lang="ts">
-  /** 表示の形（左右に並べる・1 列）。タブをまたいで覚えておく */
-  let lastMode: "split" | "unified" = "split";
+  import type { DiffMode } from "./settings";
+
+  /** 表示の形（左右に並べる・1 列）。タブをまたいで覚えておき、新しく開く差分はこの形で出す */
+  let lastMode: DiffMode = "split";
+
+  /** 保存してあった表示の形を使う（起動時に呼ぶ） */
+  export function setDiffMode(mode: DiffMode) {
+    lastMode = mode;
+  }
 </script>
 
 <script lang="ts">
@@ -25,12 +32,14 @@
     /** 変更の種類（破棄のしかたが変わる） */
     status: Change["kind"];
     onopen: () => void;
-    /** 変更を破棄する（確認は済んでいる）。成功したらこのタブは閉じられる */
-    ondiscard: () => Promise<boolean>;
+    /** 変更を破棄する（確認は済んでいる）。成功したらこのタブは閉じられ null、失敗したら理由の 1 行 */
+    ondiscard: () => Promise<string | null>;
     /** 画面に出ているか。出ている間だけ、ほかで書き換えられていないかを見に行く */
     active: boolean;
+    /** 表示の形を切り替えた（保存する） */
+    onmode: (mode: DiffMode) => void;
   }
-  let { distro, gitDistro, worktree, path, orig, status, onopen, ondiscard, active }: Props = $props();
+  let { distro, gitDistro, worktree, path, orig, status, onopen, ondiscard, active, onmode }: Props = $props();
 
   const question = $derived(discardQuestion({ path, orig, kind: status, staged: false }));
   let discarding = $state(false);
@@ -39,7 +48,9 @@
     if (!question || discarding || !confirm(question)) return;
     discarding = true;
     try {
-      await ondiscard();
+      // 成功すればこのタブは閉じられる。失敗したら理由をここにも出す（ステータスバーだけだと気づきにくい）
+      const failed = await ondiscard();
+      if (failed) error = failed;
     } finally {
       discarding = false;
     }
@@ -118,9 +129,10 @@
     }
   }
 
-  function setMode(next: "split" | "unified") {
+  function setMode(next: DiffMode) {
     mode = next;
     lastMode = next;
+    onmode(next);
     build();
   }
 

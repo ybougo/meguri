@@ -14,11 +14,15 @@ export interface Settings {
   fetch_interval_min: number;
   sidebar_mode: SidebarMode;
   sidebar_hidden: boolean;
+  /** 差分の表示の形（左右に並べる・1 列） */
+  diff_mode: DiffMode;
   /** 区画の並び。なければ区画 1 つ */
   layout: SavedLayout | null;
 }
 
 export type SidebarMode = "branch" | "worktree" | "files" | "changes";
+
+export type DiffMode = "split" | "unified";
 
 /** 保存した設定。初めて起動したときは null */
 export function loadSettings(): Promise<Settings | null> {
