@@ -24,9 +24,45 @@ pub fn is_gitkraken_window(title: &str, distro: Option<&str>) -> bool {
     title.starts_with("GitKraken") && distro.is_none_or(|d| title.ends_with(&format!("({d})")))
 }
 
+/// 既定のブラウザで開いてよい URL か。http・https だけを受け付ける（ターミナルに流れてきた出力のリンクを開くので、
+/// `file:` や `ms-settings:` のような、ブラウザ以外を動かす形式は開かない）。空白・制御文字を含むもの、長すぎるものも断る
+pub fn check_web_url(url: &str) -> Result<&str, String> {
+    let lower = url.get(..8).unwrap_or(url).to_ascii_lowercase();
+    let scheme_ok = lower.starts_with("http://") || lower.starts_with("https://");
+    let host_ok = url.split_once("://").is_some_and(|(_, rest)| !rest.is_empty() && !rest.starts_with('/'));
+    if !scheme_ok || !host_ok {
+        return Err("http・https のリンクだけを開きます".into());
+    }
+    if url.len() > 4096 || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("リンクの形が正しくありません".into());
+    }
+    Ok(url)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ブラウザで開く_url_を確かめる() {
+        for ok in ["https://example.com", "http://localhost:3000/a?b=c#d", "HTTPS://Example.com/日本"] {
+            assert_eq!(check_web_url(ok), Ok(ok), "{ok}");
+        }
+        for bad in [
+            "file:///C:/Windows/System32/calc.exe",
+            "ms-settings:privacy",
+            "javascript:alert(1)",
+            "https://",
+            "https:///path",
+            "https://a b",
+            "https://a\nb",
+            "httpsx://a",
+            "",
+        ] {
+            assert!(check_web_url(bad).is_err(), "{bad:?}");
+        }
+        assert!(check_web_url(&format!("https://a/{}", "x".repeat(5000))).is_err());
+    }
 
     #[test]
     fn パスを渡して開く() {

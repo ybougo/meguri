@@ -1,3 +1,4 @@
+mod browser;
 mod clipboard;
 mod files;
 mod focus;
@@ -58,6 +59,7 @@ pub fn run() {
             git::gitkraken_available,
             settings::load_settings,
             settings::save_settings,
+            browser::open_url,
         ])
         .build(tauri::generate_context!())
         .expect("Tauri の初期化に失敗しました");

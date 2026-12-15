@@ -1,5 +1,6 @@
 <script lang="ts">
   import { FitAddon } from "@xterm/addon-fit";
+  import { WebLinksAddon } from "@xterm/addon-web-links";
   import { WebglAddon } from "@xterm/addon-webgl";
   import { Terminal } from "@xterm/xterm";
   import "@xterm/xterm/css/xterm.css";
@@ -21,6 +22,8 @@
     onunread?: () => void;
     /** ターミナルの中のリンク（OSC 8）をクリックした。アプリの中では開かない */
     onlink?: (uri: string) => void;
+    /** リンク（OSC 8 と、画面に出た URL）を Ctrl+クリックした。既定のブラウザで開く */
+    onopenurl?: (uri: string) => void;
     /** 中のプログラムが知らせた状態（OSC 7501）が変わった */
     onstatus?: (status: AgentStatus | null) => void;
     onexit?: (code: number | null) => void;
@@ -35,6 +38,7 @@
     ontitle,
     onunread,
     onlink,
+    onopenurl,
     onstatus,
     onexit,
     command = null,
@@ -50,6 +54,57 @@
   };
 
   let host: HTMLDivElement;
+
+  /** リンクにマウスを乗せたら行き先を出す（OSC 8 は見えている文字と行き先が違うことがある） */
+  function showLink(uri: string) {
+    host.title = `${uri}\nCtrl+クリック（Alt+クリック）でブラウザで開く`;
+  }
+
+  /** URL に使える文字（RFC 3986）。日本語の括弧などで URL を切る */
+  const URL_PATTERN = /https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+/g;
+
+  /**
+   * マウスの位置にある URL（画面に出ている文字から探す）。折り返した行はつなげ、2 マスを使う文字（日本語など）が
+   * あってもマスと文字の位置がずれないように、マスごとに文字を読む
+   */
+  function urlAt(t: Terminal, e: MouseEvent): string | null {
+    const screen = host.querySelector(".xterm-screen");
+    if (!screen) return null;
+    const rect = screen.getBoundingClientRect();
+    const col = Math.floor(((e.clientX - rect.left) / rect.width) * t.cols);
+    const row = Math.floor(((e.clientY - rect.top) / rect.height) * t.rows);
+    if (col < 0 || col >= t.cols || row < 0 || row >= t.rows) return null;
+    const buf = t.buffer.active;
+    const y = buf.viewportY + row;
+    let start = y;
+    while (start > 0 && buf.getLine(start)?.isWrapped) start--;
+    let text = "";
+    let at = -1;
+    for (let i = start; ; i++) {
+      const line = buf.getLine(i);
+      if (!line || (i > start && !line.isWrapped)) break;
+      for (let x = 0; x < t.cols; x++) {
+        const cell = line.getCell(x);
+        if (!cell) break;
+        if (i === y && x === col) at = text.length;
+        if (cell.getWidth() === 0) continue;
+        text += cell.getChars() || " ";
+      }
+    }
+    if (at < 0) return null;
+    for (const m of text.matchAll(URL_PATTERN)) {
+      // 文の終わりの句読点や、対応のない閉じ括弧は URL に含めない
+      let url = m[0].replace(/[.,;:!?'"]+$/, "");
+      while (url.endsWith(")") && (url.match(/\(/g)?.length ?? 0) < (url.match(/\)/g)?.length ?? 0)) {
+        url = url.slice(0, -1);
+      }
+      if (at >= m.index && at < m.index + url.length) return url;
+    }
+    return null;
+  }
+  function hideLink() {
+    host.title = "";
+  }
   let term = $state.raw<Terminal | null>(null);
   let fit: FitAddon | null = null;
   let webgl: WebglAddon | null = null;
@@ -100,9 +155,21 @@
       theme: THEME,
       // 隣のマスにはみ出す記号（予備フォントの ● など）を 1 マスに縮める
       rescaleOverlappingGlyphs: true,
-      // リンク（OSC 8）は、既定ではアプリの中に新しいウィンドウを開いてしまう。開かずに知らせるだけにする
-      linkHandler: { activate: (_e, uri) => onlink?.(uri) },
+      // リンク（OSC 8）は、既定ではアプリの中に新しいウィンドウを開いてしまう。Ctrl+クリックなら既定のブラウザで開き、
+      // ただのクリックなら知らせるだけにする（コピーする）
+      linkHandler: {
+        activate: (e, uri) => (e.ctrlKey ? onopenurl?.(uri) : onlink?.(uri)),
+        hover: (_e, uri) => showLink(uri),
+        leave: hideLink,
+      },
     });
+    // 画面に出たただの URL も、Ctrl+クリックで既定のブラウザで開く
+    t.loadAddon(
+      new WebLinksAddon((e, uri) => e.ctrlKey && onopenurl?.(uri), {
+        hover: (_e, uri) => showLink(uri),
+        leave: hideLink,
+      }),
+    );
     fit = new FitAddon();
     t.loadAddon(fit);
 
@@ -160,6 +227,27 @@
       else void paste();
     };
     host.addEventListener("contextmenu", onContextMenu);
+
+    // URL を Ctrl+クリック・Alt+クリックしたら、中のプログラムに渡さずにブラウザで開く。中のプログラムがマウスの操作を
+    // 受け取っていると（Claude Code など）、クリックはそちらに届き、WSL ではブラウザを開けずに終わるため
+    let swallowUp = false;
+    const onLinkDown = (e: MouseEvent) => {
+      if (e.button !== 0 || !(e.ctrlKey || e.altKey) || e.shiftKey) return;
+      const url = urlAt(t, e);
+      if (!url) return;
+      e.preventDefault();
+      e.stopPropagation();
+      swallowUp = true;
+      onopenurl?.(url);
+    };
+    const onLinkUp = (e: MouseEvent) => {
+      if (!swallowUp) return;
+      swallowUp = false;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    host.addEventListener("mousedown", onLinkDown, true);
+    host.addEventListener("mouseup", onLinkUp, true);
 
     // 起動時に打ち込むコマンドは、シェルが出力して少し止まったら（プロンプトが出たら）送る。起動直後の ConPTY は
     // カーソル位置の問い合わせの答えを待っているので、出力が来る前には送らない
@@ -240,6 +328,8 @@
       disposed = true;
       clearTimeout(commandTimer);
       host.removeEventListener("contextmenu", onContextMenu);
+      host.removeEventListener("mousedown", onLinkDown, true);
+      host.removeEventListener("mouseup", onLinkUp, true);
       observer.disconnect();
       onData.dispose();
       onResize.dispose();

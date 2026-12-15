@@ -290,7 +290,26 @@
     if (w.branch) return w.branch;
     return `(detached) ${w.head?.slice(0, 7) ?? ""}`;
   }
+
+  // 選んでいる worktree（branch モードでは current のブランチ）が変わったら、一覧の項目にあるキーボードの
+  // フォーカス（青い囲み枠）も今選んでいる項目に移す（Ctrl+Shift+↑↓ などで切り替えたとき、前の項目に残らないように）
+  let asideEl = $state<HTMLElement>();
+  $effect(() => {
+    void repo.selected;
+    void current?.branch;
+    void tick().then(() => {
+      const focused = document.activeElement;
+      if (!(focused instanceof HTMLElement) || !focused.classList.contains("item") || !asideEl?.contains(focused))
+        return;
+      const selected = asideEl.querySelector<HTMLElement>(".item.selected");
+      if (selected && selected !== focused) selected.focus();
+    });
+  });
 </script>
+
+{#snippet paneDot()}
+  <span class="pane-dot" title="ほかの区画に出しています"></span>
+{/snippet}
 
 {#snippet upstreamCounts(up: Upstream | null)}
   {#if up}
@@ -336,7 +355,7 @@
   </li>
 {/snippet}
 
-<aside>
+<aside bind:this={asideEl}>
   <header>
     {#if isGit}
       <div class="modes" role="tablist">
@@ -470,11 +489,11 @@
         {@const elsewhere = b.worktree && b.worktree !== repo.selected ? b.worktree : null}
         {@const primary = isCurrent ? null : () => repos.switchBranch(repo.id, b.name)}
         {@const terms = b.worktree ? terminalsOf(b.worktree) : null}
+        {@const inPane = !isCurrent && b.worktree != null && repos.isShown(repo.id, b.worktree)}
         <li>
           <div
             class="item"
             class:selected={isCurrent}
-            class:shown={!isCurrent && b.worktree != null && repos.isShown(repo.id, b.worktree)}
             role="button"
             tabindex="0"
             onpointerdown={(e) => {
@@ -511,6 +530,7 @@
                   変更 {current.dirty}
                 </span>{/if}
               {@render upstreamCounts(b.upstream)}
+              {#if inPane}{@render paneDot()}{/if}
             </span>
             {#if b.commit}{@render commitLine(b.commit)}{/if}
           </div>
@@ -572,7 +592,6 @@
           <div
             class="item"
             class:selected={it.path === repo.selected}
-            class:shown={it.path !== repo.selected && repos.isShown(repo.id, it.path)}
             class:missing={it.missing || w?.prunable}
             role="button"
             tabindex="0"
@@ -595,6 +614,7 @@
               {#if terms.running > 0}<span class="terms" title={`ターミナル ${terms.running} 個`}>
                   &gt;_ {terms.running}
                 </span>{/if}
+              {#if it.path !== repo.selected && repos.isShown(repo.id, it.path)}{@render paneDot()}{/if}
             </span>
             {#if it.missing}
               <span class="sub">一覧から消えました（ターミナルは開いたまま）</span>
@@ -755,9 +775,13 @@
     border-color: var(--border);
     background: var(--panel);
   }
-  /* ほかの区画に出している */
-  .item.shown {
-    box-shadow: inset 3px 0 0 color-mix(in srgb, var(--accent) 55%, transparent);
+  /* ほかの区画に出している印（中を塗らない青い〇。状態の印と紛れないよう行の右端に置く） */
+  .pane-dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border: 1.5px solid var(--accent);
+    border-radius: 50%;
   }
   .item.missing .branch {
     text-decoration: line-through;

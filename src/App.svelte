@@ -129,6 +129,19 @@
     }
   }
 
+  /** ターミナルのリンクを既定のブラウザで開く。http・https 以外は開かずにコピーする */
+  async function openUrl(uri: string) {
+    if (!/^https?:\/\//i.test(uri)) {
+      await repos.copy(uri, "http・https 以外のリンクは開かないので、リンク");
+      return;
+    }
+    try {
+      await invoke("open_url", { url: uri });
+    } catch (e) {
+      repos.notifyError("ブラウザで開けません", e);
+    }
+  }
+
   /** ターミナルを閉じる（確認は出さない） */
   function closeTerminal(t: TermTab) {
     repos.closeTerminal(t.id);
@@ -425,6 +438,7 @@
                   ontitle={(title) => repos.setTitle(r.id, g.path, t.id, title)}
                   onunread={() => repos.markUnread(r.id, g.path, t.id)}
                   onlink={(uri) => repos.copy(uri, "リンク")}
+                  onopenurl={openUrl}
                   onstatus={(s) => repos.setStatus(r.id, g.path, t.id, s)}
                   onexit={() => repos.markExited(r.id, g.path, t.id)}
                   command={t.command}

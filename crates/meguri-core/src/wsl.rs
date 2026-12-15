@@ -23,13 +23,19 @@ impl fmt::Display for WslError {
 
 impl std::error::Error for WslError {}
 
+/// シェルの中のプログラムがブラウザを開くときに使うコマンド（環境変数 `BROWSER`）。WSL にはブラウザがなく、
+/// `xdg-open` などは `BROWSER` がないと失敗する（Claude Code の「Couldn't open your browser」など）。
+/// Windows の既定のブラウザに URL を渡す。`explorer.exe` は開けても終了コード 1 を返すので使わない
+pub const BROWSER_ENV: &str = "BROWSER=rundll32.exe url.dll,FileProtocolHandler";
+
 /// worktree でシェルを開くための引数。
 ///
 /// `bash -li`（対話＋ログイン）で起動する。`bash -lc` では `~/.bashrc` が非対話として
 /// 早く抜けるため、`~/.local/bin` や nvm 配下の CLI が PATH に入らない環境がある。
+/// [`BROWSER_ENV`] は `env` で渡すので、`~/.bashrc` などで `BROWSER` を決めていればそちらが使われる
 pub fn shell_args(distro: Option<&str>, cwd: &str) -> Result<Vec<String>, WslError> {
     let mut args = distro_args(distro)?;
-    args.extend(["--cd".into(), check_cwd(cwd)?.into(), "-e".into(), "bash".into(), "-li".into()]);
+    args.extend(["--cd", check_cwd(cwd)?, "-e", "env", BROWSER_ENV, "bash", "-li"].map(String::from));
     Ok(args)
 }
 
@@ -77,15 +83,15 @@ mod tests {
 
     #[test]
     fn 既定のディストリビューションでホームを開く() {
-        assert_eq!(shell_args(None, "~").unwrap(), ["--cd", "~", "-e", "bash", "-li"]);
-        assert_eq!(shell_args(Some("  "), "~").unwrap(), ["--cd", "~", "-e", "bash", "-li"]);
+        assert_eq!(shell_args(None, "~").unwrap(), ["--cd", "~", "-e", "env", BROWSER_ENV, "bash", "-li"]);
+        assert_eq!(shell_args(Some("  "), "~").unwrap(), ["--cd", "~", "-e", "env", BROWSER_ENV, "bash", "-li"]);
     }
 
     #[test]
     fn ディストリビューションと絶対パスを指定する() {
         assert_eq!(
             shell_args(Some("Ubuntu-24.04"), "/home/me/repo with space").unwrap(),
-            ["-d", "Ubuntu-24.04", "--cd", "/home/me/repo with space", "-e", "bash", "-li"]
+            ["-d", "Ubuntu-24.04", "--cd", "/home/me/repo with space", "-e", "env", BROWSER_ENV, "bash", "-li"]
         );
     }
 
