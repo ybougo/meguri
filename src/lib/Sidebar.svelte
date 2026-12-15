@@ -228,6 +228,9 @@
       ...(w && !it.missing ? stashItems(it.path, w) : []),
       ...copyItems(w?.branch ?? null, w?.commit ?? null),
       { label: tr("パスをコピー"), hint: it.path, action: () => repos.copy(it.path, tr("パス")) },
+      ...(it.missing
+        ? []
+        : [{ label: tr("エクスプローラーで開く"), action: () => repos.reveal(repo.id, it.path, false) }]),
       ...(w && !it.missing ? gitKrakenItem(it.path) : []),
     ];
   }
@@ -446,6 +449,7 @@
       activePath={activeDoc?.kind === "file" ? activeDoc.path : null}
       onopen={(path, preview) => repos.openFile(path, null, preview)}
       oncopy={(text, what) => repos.copy(text, what)}
+      onreveal={(path, select) => repos.reveal(repo.id, path, select)}
       onmenu={openMenu}
     />
   {:else if isGit && mode === "changes"}
@@ -459,6 +463,7 @@
       busy={!!repo.busy}
       {agentCli}
       {onagentcli}
+      onreveal={(path) => repos.reveal(repo.id, path, true)}
       onask={(files) => repos.askToResolve(repo.id, repo.selected, files, agentCli)}
       onstash={current ? () => stash(current.path) : null}
       onpop={current && stashesOf(current)[0] ? () => stashPop(current.path, stashesOf(current)[0]) : null}

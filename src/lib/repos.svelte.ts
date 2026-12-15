@@ -1,6 +1,6 @@
 import { tr } from "./i18n.svelte";
 import { mostUrgent, type AgentStatus } from "./agentStatus";
-import { gitDiscard, type Change } from "./files";
+import { gitDiscard, revealInExplorer, type Change } from "./files";
 import { writeText } from "./clipboard";
 import type { DragSource } from "./drag.svelte";
 import type { Location } from "./folders";
@@ -1052,6 +1052,13 @@ export class Repos {
    * 失敗を知らせる。バーには理由の 1 行（git の `fatal:` / `error:` の行、なければ最初の行）を出し、
    * 全文はマウスを乗せたときに出す
    */
+  /** エクスプローラーで開く（フォルダ）・表示する（ファイルを選んだ状態にする） */
+  reveal(repoId: number, path: string, select: boolean) {
+    revealInExplorer(this.distroName(repoId), path, select).catch((e) =>
+      this.notifyError(tr("エクスプローラーで開けません"), e),
+    );
+  }
+
   notifyError(prefix: string, e: unknown) {
     this.notify(`${prefix}: ${errorLine(e)}`, true, String(e));
   }

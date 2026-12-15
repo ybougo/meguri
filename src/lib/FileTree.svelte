@@ -38,9 +38,11 @@
     /** ファイルを開く。preview なら仮のタブ（1 回のクリック）、そうでなければ確定（ダブルクリック） */
     onopen: (path: string, preview: boolean) => void;
     oncopy: (text: string, what: string) => void;
+    /** エクスプローラーで開く。select ならファイルを選んだ状態にする */
+    onreveal: (path: string, select: boolean) => void;
     onmenu: (e: MouseEvent | KeyboardEvent, items: MenuItem[]) => void;
   }
-  let { distro, root, gitDistro, activePath, onopen, oncopy, onmenu }: Props = $props();
+  let { distro, root, gitDistro, activePath, onopen, oncopy, onreveal, onmenu }: Props = $props();
 
   /** ディレクトリの中身。読み込み中は "loading"、失敗したらエラーの文 */
   const entries = new SvelteMap<string, DirEntry[] | "loading" | { error: string }>();
@@ -168,6 +170,10 @@
         label: tr("相対パスをコピー"),
         action: () => oncopy(path.slice(root.replace(/\/+$/, "").length + 1), tr("相対パス")),
       },
+      "separator",
+      dir
+        ? { label: tr("エクスプローラーで開く"), action: () => onreveal(path, false) }
+        : { label: tr("エクスプローラーで表示"), action: () => onreveal(path, true) },
     ];
   }
 </script>

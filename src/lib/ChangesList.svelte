@@ -21,6 +21,8 @@
     /** 変更を破棄する（確認は済んでいる）。成功したら null、失敗したら理由の 1 行。終わったら一覧を取り直す */
     ondiscard: (change: Change) => Promise<string | null>;
     oncopy: (text: string, what: string) => void;
+    /** エクスプローラーでファイルを選んだ状態にする */
+    onreveal: (path: string) => void;
     onmenu: (e: MouseEvent | KeyboardEvent, items: MenuItem[]) => void;
     /** git の操作をしている（stash・pop を押せない） */
     busy: boolean;
@@ -44,6 +46,7 @@
     onopen,
     ondiscard,
     oncopy,
+    onreveal,
     onmenu,
     busy,
     onstash,
@@ -130,6 +133,7 @@
       "separator",
       { label: tr("パスをコピー"), action: () => oncopy(abs, tr("パス")) },
       { label: tr("相対パスをコピー"), action: () => oncopy(c.path, tr("相対パス")) },
+      { label: tr("エクスプローラーで表示"), action: () => onreveal(abs), disabled: c.kind === "D" },
       "separator",
       {
         label: c.kind === "U" ? tr("削除…") : tr("変更を破棄…"),

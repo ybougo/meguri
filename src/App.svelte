@@ -40,7 +40,7 @@
   import { AGENT_CLIS, type AgentCli } from "./lib/agent";
   import { statusLabel } from "./lib/agentStatus";
   import ContextMenu from "./lib/ContextMenu.svelte";
-  import type { MenuItem } from "./lib/menu";
+  import { menuPosition, type MenuItem } from "./lib/menu";
   import PaneSlot from "./lib/PaneSlot.svelte";
   import Terminal from "./lib/Terminal.svelte";
   import TerminalPresets from "./lib/TerminalPresets.svelte";
@@ -203,6 +203,77 @@
     repos.closeDoc(d.id);
   }
 
+  /** ターミナルをまとめて閉じる。動いているものが 2 個以上なら確認する（中のエージェントも止まるため） */
+  async function closeTerminals(terms: TermTab[]) {
+    const running = terms.filter((t) => !t.exited).length;
+    if (running > 1) {
+      const message = tr("ターミナル {0} 個を閉じますか？中で動いているプログラムも止まります。", running);
+      if (!(await askConfirm(message, { ok: tr("閉じる"), danger: true }))) return;
+    }
+    for (const t of terms) repos.closeTerminal(t.id);
+  }
+
+  /** ファイル・差分のタブをまとめて閉じる。保存していない変更のあるものがあれば確認する */
+  async function closeDocs(docs: DocTab[]) {
+    const dirty = docs.filter((d) => d.dirty).length;
+    if (dirty > 0) {
+      const message = tr("保存していない変更のあるファイルが {0} 個あります。閉じますか？", dirty);
+      if (!(await askConfirm(message, { ok: tr("閉じる"), danger: true }))) return;
+    }
+    for (const d of docs) repos.closeDoc(d.id);
+  }
+
+  /**
+   * 区画のタブの右クリックメニュー。まとめて閉じるのは、押したタブと同じ種類（ターミナル・ファイル）のタブだけ
+   * （ファイルを片づけるつもりで、エージェントの動いているターミナルまで閉じないように）
+   */
+  function openTabMenu(e: MouseEvent, p: Pane, tab: { term: TermTab } | { doc: DocTab }) {
+    e.preventDefault();
+    let items: MenuItem[];
+    if ("term" in tab) {
+      const terms = repos.termsIn(p);
+      const i = terms.indexOf(tab.term);
+      const others = terms.filter((t) => t !== tab.term);
+      const right = terms.slice(i + 1);
+      items = [
+        { label: tr("閉じる"), action: () => closeTerminal(tab.term) },
+        {
+          label: tr("その他のターミナルを閉じる"),
+          action: () => void closeTerminals(others),
+          disabled: !others.length,
+        },
+        { label: tr("右側のターミナルを閉じる"), action: () => void closeTerminals(right), disabled: !right.length },
+        { label: tr("ターミナルをすべて閉じる"), action: () => void closeTerminals(terms) },
+        "separator",
+        { label: tr("パスをコピー"), hint: "worktree", action: () => repos.copy(p.path, tr("パス")) },
+        { label: tr("エクスプローラーで開く"), hint: "worktree", action: () => repos.reveal(p.repoId, p.path, false) },
+      ];
+    } else {
+      const d = tab.doc;
+      const docs = p.docs;
+      const i = docs.indexOf(d);
+      const others = docs.filter((x) => x !== d);
+      const right = docs.slice(i + 1);
+      const abs = d.kind === "diff" ? joinPath(d.worktree, d.path) : d.path;
+      const rel = d.kind === "diff" ? d.path : relPath(p.path, d.path);
+      items = [
+        { label: tr("閉じる"), action: () => void closeDoc(d) },
+        { label: tr("その他のファイルを閉じる"), action: () => void closeDocs(others), disabled: !others.length },
+        { label: tr("右側のファイルを閉じる"), action: () => void closeDocs(right), disabled: !right.length },
+        { label: tr("ファイルをすべて閉じる"), action: () => void closeDocs([...docs]) },
+        "separator",
+        { label: tr("パスをコピー"), action: () => repos.copy(abs, tr("パス")) },
+        { label: tr("相対パスをコピー"), action: () => repos.copy(rel, tr("相対パス")) },
+        {
+          label: tr("エクスプローラーで表示"),
+          action: () => repos.reveal(d.repoId, abs, true),
+          disabled: d.kind === "diff" && d.status === "D",
+        },
+      ];
+    }
+    panelMenu = { kind: "tab", ...menuPosition(e), items };
+  }
+
   /** 区画を閉じる。保存していない変更のあるファイルがあれば確認する */
   async function closePane(p: Pane) {
     const dirty = repos.dirtyDocs(p.id);
@@ -232,12 +303,13 @@
   let panelMenu = $state<
     | { kind: "blocked"; anchor: HTMLElement; x: number; y: number }
     | { kind: "presets"; paneId: number; anchor: HTMLElement; x: number; y: number; items: MenuItem[] }
+    | { kind: "tab"; anchor?: undefined; x: number; y: number; items: MenuItem[] }
     | null
   >(null);
   const blockedTerminals = $derived(repos.blockedTerminals);
   const menuItems = $derived.by(() => {
     if (!panelMenu) return [];
-    if (panelMenu.kind === "presets") return panelMenu.items;
+    if (panelMenu.kind !== "blocked") return panelMenu.items;
     return blockedTerminals.map(({ repo, group, term }) => ({
       label: `${baseName(repo.path)} › ${worktreeLabel(repo, group.path)} › ${termLabel(term)}`,
       hint: term.status ? statusLabel(term.status) : undefined,
@@ -843,6 +915,7 @@
               onkeydown={() => {}}
               onpointerdown={(e) => drag.start(e, { kind: "term", termId: t.id }, termLabel(t))}
               onauxclick={(e) => onAuxClick(e, () => closeTerminal(t))}
+              oncontextmenu={(e) => openTabMenu(e, p, { term: t })}
             >
               <StatusMark status={t.status} unread={t.unread} />
               <span class="label">{termLabel(t)}</span>
@@ -871,6 +944,7 @@
               ondblclick={() => repos.pinDoc(d.id)}
               onkeydown={() => {}}
               onauxclick={(e) => onAuxClick(e, () => closeDoc(d))}
+              oncontextmenu={(e) => openTabMenu(e, p, { doc: d })}
             >
               <FileIcon name={d.path} />
               <span class="label">{baseName(d.path)}</span>

@@ -77,6 +77,11 @@ export function gitHeadText(distro: string | null, worktree: string, path: strin
   return invoke<string | null>("git_head_text", { distro, worktree, path });
 }
 
+/** エクスプローラーで開く。select ならファイル（フォルダ）のある場所を開き、それを選んだ状態にする */
+export function revealInExplorer(distro: string, path: string, select: boolean): Promise<void> {
+  return invoke<void>("reveal_in_explorer", { distro, path, select });
+}
+
 /** WSL のパスをつなぐ */
 export function joinPath(dir: string, rel: string): string {
   return `${dir.replace(/\/+$/, "")}/${rel.replace(/^\/+/, "")}`;

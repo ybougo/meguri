@@ -1,5 +1,6 @@
 mod browser;
 mod clipboard;
+mod explorer;
 mod files;
 mod focus;
 mod folders;
@@ -61,6 +62,7 @@ pub fn run() {
             settings::load_settings,
             settings::save_settings,
             browser::open_url,
+            explorer::reveal_in_explorer,
         ])
         .build(tauri::generate_context!())
         .expect("Tauri の初期化に失敗しました");
