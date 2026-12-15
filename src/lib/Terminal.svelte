@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from "./i18n.svelte";
   import { FitAddon } from "@xterm/addon-fit";
   import { WebLinksAddon } from "@xterm/addon-web-links";
   import { WebglAddon } from "@xterm/addon-webgl";
@@ -17,6 +18,8 @@
     active: boolean;
     /** フォーカスしている区画で出ているか（キー入力を受ける） */
     focused: boolean;
+    /** 同じタブからもキー入力を戻せるよう、対応待ちに移るたびに更新される */
+    focusRequest: number;
     ontitle?: (title: string) => void;
     /** 裏に回っている間に出力があった */
     onunread?: () => void;
@@ -29,12 +32,15 @@
     onexit?: (code: number | null) => void;
     /** 起動してプロンプトが出たら一度だけ打ち込むコマンド（Enter も押す） */
     command?: string | null;
+    /** プロンプトを出す前にシェルが実行するプリセット */
+    startupCommand?: string | null;
   }
   let {
     cwd,
     distro = null,
     active,
     focused,
+    focusRequest,
     ontitle,
     onunread,
     onlink,
@@ -42,6 +48,7 @@
     onstatus,
     onexit,
     command = null,
+    startupCommand = null,
   }: Props = $props();
 
   /** 真っ黒・真っ白を避けた落ち着いた配色（背景は app.css の --term-bg と合わせる） */
@@ -57,7 +64,7 @@
 
   /** リンクにマウスを乗せたら行き先を出す（OSC 8 は見えている文字と行き先が違うことがある） */
   function showLink(uri: string) {
-    host.title = `${uri}\nCtrl+クリック（Alt+クリック）でブラウザで開く`;
+    host.title = tr("{0}\nCtrl+クリック（Alt+クリック）でブラウザで開く", uri);
   }
 
   /** URL に使える文字（RFC 3986）。日本語の括弧などで URL を切る */
@@ -265,7 +272,7 @@
     };
 
     openPty(
-      { distro, cwd, cols: t.cols, rows: t.rows },
+      { distro, cwd, cols: t.cols, rows: t.rows, startupCommand },
       (data) => {
         t.write(data);
         if (!active) onunread?.();
@@ -273,7 +280,7 @@
         sendCommandSoon();
       },
       (code) => {
-        t.write(`\r\n\x1b[2m[シェルが終了しました（終了コード ${code ?? "不明"}）]\x1b[0m\r\n`);
+        t.write(tr("\r\n\u001b[2m[シェルが終了しました（終了コード {0}）]\u001b[0m\r\n", code ?? tr("不明")));
         pty = null;
         exited = true;
         if (records.dropTransient()) emitStatus();
@@ -293,7 +300,7 @@
         handle.resize(t.cols, t.rows);
         sendCommandSoon();
       })
-      .catch((e) => t.write(`\x1b[31mシェルを起動できません: ${e}\x1b[0m\r\n`));
+      .catch((e) => t.write(tr("\u001b[31mシェルを起動できません: {0}\u001b[0m\r\n", e)));
 
     const onData = t.onData((data) => {
       if (pty) pty.write(data);
@@ -356,6 +363,7 @@
 
   // フォーカスしている区画で出ていればキー入力を受け、終わった知らせ（OSC 7501 の done）を見たことにする
   $effect(() => {
+    void focusRequest;
     const t = term;
     if (!active || !focused || !t) return;
     if (records.markSeen()) emitStatus();

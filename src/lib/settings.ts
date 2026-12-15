@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { AgentCli } from "./agent";
+import type { Language } from "./i18n.svelte";
 import type { SavedLayout } from "./layout";
 
 export interface RepoEntry {
@@ -8,9 +9,26 @@ export interface RepoEntry {
   selected: string | null;
 }
 
+export interface TerminalPreset {
+  name: string;
+  command: string;
+}
+
+export interface RepoTerminalPresets {
+  distro: string | null;
+  path: string;
+  presets: TerminalPreset[];
+}
+
+/** ターミナルに送れる 1 行のコマンド */
+export function isTerminalCommand(command: string): boolean {
+  return Boolean(command.trim()) && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(command);
+}
+
 export interface Settings {
   repos: RepoEntry[];
   active: number | null;
+  language: Language;
   /** 自動 fetch の間隔（分）。0 なら自動では fetch しない */
   fetch_interval_min: number;
   sidebar_mode: SidebarMode;
@@ -19,6 +37,8 @@ export interface Settings {
   diff_mode: DiffMode;
   /** 競合の解決を頼む AI の CLI（最後に選んだもの） */
   agent_cli: AgentCli;
+  /** リポジトリを閉じても残す起動プリセット */
+  terminal_presets: RepoTerminalPresets[];
   /** 区画の並び。なければ区画 1 つ */
   layout: SavedLayout | null;
 }

@@ -5,6 +5,7 @@
 </script>
 
 <script lang="ts">
+  import { tr } from "./i18n.svelte";
   import { onMount, tick } from "svelte";
   import FileIcon from "./FileIcon.svelte";
   import { listFiles } from "./files";
@@ -124,22 +125,24 @@
 </script>
 
 <div class="backdrop" role="presentation" onpointerdown={(e) => e.target === e.currentTarget && onclose()}>
-  <div class="box" role="dialog" aria-label="ファイルを開く">
+  <div class="box" role="dialog" aria-label={tr("ファイルを開く")}>
     <input
       bind:this={input}
       bind:value={query}
       onkeydown={onKey}
-      placeholder="ファイル名で絞り込み（例: user_ctrl、app/models/user.rb:120、/ から始めると絶対パス）"
+      placeholder={tr("ファイル名で絞り込み（例: user_ctrl、app/models/user.rb:120、/ から始めると絶対パス）")}
       spellcheck="false"
       autocomplete="off"
     />
     {#if error}<p class="error">{error}</p>{/if}
     <ul bind:this={list}>
       {#if files === null}
-        <li class="none">読み込み中…</li>
+        <li class="none">{tr("読み込み中…")}</li>
       {:else if results.length === 0 && !error}
         <li class="none">
-          {parsed.text.startsWith("/") ? "Enter で絶対パスのファイルを開きます" : "一致するファイルはありません"}
+          {parsed.text.startsWith("/")
+            ? tr("Enter で絶対パスのファイルを開きます")
+            : tr("一致するファイルはありません")}
         </li>
       {/if}
       {#each results as f, i (f)}
@@ -154,7 +157,9 @@
       {/each}
     </ul>
     <p class="foot">
-      {files ? `${files.length} 件` : ""} ・ ↑↓ で選び Enter で開く ・ Esc で閉じる ・ <code>:行番号</code> でその行へ
+      {files ? tr("{0} 件", files.length) : ""}
+      {tr("・ ↑↓ で選び Enter で開く ・ Esc で閉じる ・")} <code>{tr(":行番号")}</code>
+      {tr("でその行へ")}
     </p>
   </div>
 </div>

@@ -10,6 +10,8 @@ pub enum WslError {
     InvalidCwd(String),
     /// ディストリビューション名に使えない文字がある
     InvalidDistro(String),
+    /// 起動プリセットに空文字列や制御文字がある
+    InvalidStartupCommand,
 }
 
 impl fmt::Display for WslError {
@@ -17,6 +19,7 @@ impl fmt::Display for WslError {
         match self {
             Self::InvalidCwd(p) => write!(f, "作業ディレクトリは ~ か / で始まる WSL のパスにしてください: {p:?}"),
             Self::InvalidDistro(d) => write!(f, "ディストリビューション名が正しくありません: {d:?}"),
+            Self::InvalidStartupCommand => write!(f, "起動コマンドは改行や制御文字を含まない 1 行にしてください"),
         }
     }
 }
@@ -36,6 +39,19 @@ pub const BROWSER_ENV: &str = "BROWSER=rundll32.exe url.dll,FileProtocolHandler"
 pub fn shell_args(distro: Option<&str>, cwd: &str) -> Result<Vec<String>, WslError> {
     let mut args = distro_args(distro)?;
     args.extend(["--cd", check_cwd(cwd)?, "-e", "env", BROWSER_ENV, "bash", "-li"].map(String::from));
+    Ok(args)
+}
+
+/// 起動プリセットはプロンプトを出す前に実行する。コマンドは Bash に独立した引数で渡し、
+/// 完了時や Ctrl+C で中断したときは同じ端末でシェルを開く
+pub fn startup_shell_args(distro: Option<&str>, cwd: &str, command: &str) -> Result<Vec<String>, WslError> {
+    if command.trim().is_empty() || command.chars().any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')) {
+        return Err(WslError::InvalidStartupCommand);
+    }
+    let mut args = shell_args(distro, cwd)?;
+    args.extend(
+        ["-c", r#"trap 'exec bash -li' INT; builtin eval -- "$1"; exec bash -li"#, "meguri", command].map(String::from),
+    );
     Ok(args)
 }
 
@@ -93,6 +109,36 @@ mod tests {
             shell_args(Some("Ubuntu-24.04"), "/home/me/repo with space").unwrap(),
             ["-d", "Ubuntu-24.04", "--cd", "/home/me/repo with space", "-e", "env", BROWSER_ENV, "bash", "-li"]
         );
+    }
+
+    #[test]
+    fn プリセットはシェルに独立した引数として渡す() {
+        let command = r#"printf '%s\n' "文字と空白" | cat"#;
+        assert_eq!(
+            startup_shell_args(Some("Ubuntu"), "/home/me/repo with space", command).unwrap(),
+            [
+                "-d",
+                "Ubuntu",
+                "--cd",
+                "/home/me/repo with space",
+                "-e",
+                "env",
+                BROWSER_ENV,
+                "bash",
+                "-li",
+                "-c",
+                r#"trap 'exec bash -li' INT; builtin eval -- "$1"; exec bash -li"#,
+                "meguri",
+                command,
+            ]
+        );
+    }
+
+    #[test]
+    fn プリセットは空や制御文字を受け付けない() {
+        for command in ["", "   ", "claude\ncodex", "claude\x1b", "claude\u{2028}codex"] {
+            assert_eq!(startup_shell_args(None, "~", command), Err(WslError::InvalidStartupCommand));
+        }
     }
 
     #[test]

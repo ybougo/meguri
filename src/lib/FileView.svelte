@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from "./i18n.svelte";
   import { EditorState, type Extension, type Text } from "@codemirror/state";
   import { EditorView } from "@codemirror/view";
   import { onMount } from "svelte";
@@ -87,7 +88,7 @@
         if (line) revealLine(view, line);
       } else {
         setDoc(f.text);
-        note = `読み直しました ${new Date().toLocaleTimeString()}`;
+        note = tr("読み直しました {0}", new Date().toLocaleTimeString());
       }
       mtime = f.mtime;
       external = false;
@@ -111,7 +112,7 @@
       external = false;
       conflict = false;
       error = "";
-      note = `保存しました ${new Date().toLocaleTimeString()}`;
+      note = tr("保存しました {0}", new Date().toLocaleTimeString());
     } catch (e) {
       if (String(e).includes(CONFLICT)) conflict = true;
       else error = String(e);
@@ -127,7 +128,7 @@
   async function check() {
     if (document.visibilityState !== "visible" || !view || saving) return;
     const m = await fileMtime(distro, path).catch(() => null);
-    if (m === null) error = "ファイルが見つかりません（消えたか、名前が変わりました）";
+    if (m === null) error = tr("ファイルが見つかりません（消えたか、名前が変わりました）");
     else if (mtime !== null && m !== mtime) {
       if (dirty) external = true;
       else void autoLoad();
@@ -157,28 +158,33 @@
 <div class="file">
   <div class="bar">
     <span class="path" title={path}>{label}</span>
-    {#if dirty}<span class="dirty" title="保存していない変更があります（Ctrl+S で保存）">●</span>{/if}
-    {#if readOnly}<span class="note">UTF-8 として読めない部分があるので編集できません</span>{/if}
+    {#if dirty}<span class="dirty" title={tr("保存していない変更があります（Ctrl+S で保存）")}>●</span>{/if}
+    {#if readOnly}<span class="note">{tr("UTF-8 として読めない部分があるので編集できません")}</span>{/if}
     {#if note && !readOnly}<span class="note">{note}</span>{/if}
     <span class="spacer"></span>
-    {#if !readOnly}<button title="保存（Ctrl+S）" disabled={!dirty} onclick={() => save()}>保存</button>{/if}
-    {#if ondiff}<button title="HEAD との差分を開く" onclick={ondiff}>差分</button>{/if}
-    <button title="パスをコピー" onclick={() => oncopy(path, "パス")}>コピー</button>
-    <button title={dirty ? "読み直す（保存していない変更は捨てます）" : "読み直す"} onclick={() => load("manual")}>
+    {#if !readOnly}<button title={tr("保存（Ctrl+S）")} disabled={!dirty} onclick={() => save()}>
+        {tr("保存")}
+      </button>{/if}
+    {#if ondiff}<button title={tr("HEAD との差分を開く")} onclick={ondiff}>{tr("差分")}</button>{/if}
+    <button title={tr("パスをコピー")} onclick={() => oncopy(path, tr("パス"))}>{tr("コピー")}</button>
+    <button
+      title={dirty ? tr("読み直す（保存していない変更は捨てます）") : tr("読み直す")}
+      onclick={() => load("manual")}
+    >
       ↻
     </button>
   </div>
   {#if conflict}
     <p class="warn">
-      開いた後にほかで書き換えられたので、保存していません。
-      <button onclick={() => save(true)}>上書きする</button>
-      <button onclick={() => load("manual")}>読み直す（この変更は捨てる）</button>
+      {tr("開いた後にほかで書き換えられたので、保存していません。")}
+      <button onclick={() => save(true)}>{tr("上書きする")}</button>
+      <button onclick={() => load("manual")}>{tr("読み直す（この変更は捨てる）")}</button>
     </p>
   {:else if external}
     <p class="warn">
-      ほかで書き換えられました（このタブには保存していない変更があります）。
-      <button onclick={() => load("manual")}>読み直す（この変更は捨てる）</button>
-      <button onclick={() => (external = false)}>このまま編集する</button>
+      {tr("ほかで書き換えられました（このタブには保存していない変更があります）。")}
+      <button onclick={() => load("manual")}>{tr("読み直す（この変更は捨てる）")}</button>
+      <button onclick={() => (external = false)}>{tr("このまま編集する")}</button>
     </p>
   {/if}
   {#if error}<p class="error">{error}</p>{/if}

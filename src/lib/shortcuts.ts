@@ -6,6 +6,7 @@ export type Shortcut =
   | "prevTerminal"
   | "nextWorktree"
   | "prevWorktree"
+  | "nextBlockedTerminal"
   | "openFolder"
   | "toggleSidebar"
   | "splitRight"
@@ -39,6 +40,8 @@ export function matchShortcut(e: KeyboardEvent): Shortcut | null {
       return "showFiles";
     case "g":
       return "showChanges";
+    case "m":
+      return "nextBlockedTerminal";
     case "ArrowRight":
       return "nextPane";
     case "ArrowLeft":

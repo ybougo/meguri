@@ -5,10 +5,12 @@
   interface Props {
     x: number;
     y: number;
+    anchor?: HTMLElement;
+    above?: boolean;
     items: MenuItem[];
     onclose: () => void;
   }
-  let { x, y, items, onclose }: Props = $props();
+  let { x, y, anchor, above = false, items, onclose }: Props = $props();
 
   let el: HTMLDivElement;
   let left = $state(0);
@@ -19,24 +21,29 @@
     top = y;
     // 画面からはみ出さないように寄せる
     void tick().then(() => {
+      if (!el?.isConnected) return;
       const r = el.getBoundingClientRect();
       left = Math.max(4, Math.min(x, window.innerWidth - r.width - 4));
-      top = Math.max(4, Math.min(y, window.innerHeight - r.height - 4));
+      top = Math.max(4, Math.min(above ? y - r.height : y, window.innerHeight - r.height - 4));
       el.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
     });
     const outside = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (!el.contains(target) && !anchor?.contains(target)) onclose();
+    };
+    const wheel = (e: WheelEvent) => {
       if (!el.contains(e.target as Node)) onclose();
     };
     const close = () => onclose();
     window.addEventListener("mousedown", outside, true);
     window.addEventListener("blur", close);
     window.addEventListener("resize", close);
-    window.addEventListener("wheel", close, { passive: true });
+    window.addEventListener("wheel", wheel, { passive: true });
     return () => {
       window.removeEventListener("mousedown", outside, true);
       window.removeEventListener("blur", close);
       window.removeEventListener("resize", close);
-      window.removeEventListener("wheel", close);
+      window.removeEventListener("wheel", wheel);
     };
   });
 
@@ -46,6 +53,7 @@
     if (e.key === "Escape") {
       e.preventDefault();
       onclose();
+      anchor?.focus();
     } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       const d = e.key === "ArrowDown" ? 1 : -1;
@@ -74,7 +82,13 @@
     {#if item === "separator"}
       <div class="sep" role="separator"></div>
     {:else}
-      <button role="menuitem" class:danger={item.danger} disabled={item.disabled} onclick={() => run(item.action)}>
+      <button
+        role="menuitem"
+        class:danger={item.danger}
+        disabled={item.disabled}
+        title={item.hint ? `${item.label}（${item.hint}）` : item.label}
+        onclick={() => run(item.action)}
+      >
         <span class="label">{item.label}</span>
         {#if item.hint}<span class="hint">{item.hint}</span>{/if}
       </button>
@@ -88,6 +102,8 @@
     z-index: 100;
     min-width: 200px;
     max-width: 360px;
+    max-height: calc(100vh - 8px);
+    overflow-y: auto;
     padding: 4px;
     border: 1px solid var(--border);
     border-radius: 8px;

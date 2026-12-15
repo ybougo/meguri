@@ -1,3 +1,4 @@
+import { tr } from "./i18n.svelte";
 /**
  * ターミナルの中で動くプログラム（エージェントの CLI など）が知らせる状態（OSC 7501 Program Status Protocol）。
  *
@@ -96,19 +97,19 @@ export function statusLabel(s: AgentStatus): string {
   switch (s.state) {
     case "blocked":
       return s.kind === "permission"
-        ? "承認待ち"
+        ? tr("承認待ち")
         : s.kind === "question"
-          ? "質問への回答待ち"
+          ? tr("質問への回答待ち")
           : s.kind === "auth"
-            ? "サインイン待ち"
-            : "入力待ち";
+            ? tr("サインイン待ち")
+            : tr("入力待ち");
     case "error":
-      return "エラーで停止";
+      return tr("エラーで停止");
     case "done":
-      return "完了（未確認）";
+      return tr("完了（未確認）");
     case "working":
-      return "作業中";
+      return tr("作業中");
     case "idle":
-      return "指示待ち";
+      return tr("指示待ち");
   }
 }

@@ -1,0 +1,97 @@
+# Meguri
+
+[English](README.md)
+
+複数のリポジトリ・ブランチ・worktree を巡りながら開発するための Windows 向けデスクトップアプリです。
+
+リポジトリをタブに、ブランチや worktree を左の一覧に並べ、選んだ場所のターミナル（中は WSL のシェル）で作業します。Claude Code・Codex CLI・Copilot CLI などのコーディングエージェントを worktree ごとに動かしておき、行き来しながら様子を見る使い方を想定しています。ターミナルの中で何を動かすかには関知しません。
+
+名前は「巡り」から。
+
+## できること
+
+- **リポジトリのタブ**: WSL 上のフォルダ（`\\wsl.localhost\...`）を開く。worktree のフォルダを開いても、同じリポジトリのタブにまとまる
+- **左の一覧**: branch モードと worktree モードを切り替える
+  - ブランチごとに、上流との差（↑ ahead / ↓ behind）、直前のコミット、未コミットの変更の数を表示
+  - 手元にないリモートのブランチも一覧に出し、ダブルクリックで追跡ブランチを作って切り替える
+  - ブランチ名で絞り込み、Enter で切り替え（GitHub からコピーしたブランチ名を貼り付ける使い方を想定）
+- **ターミナル**: worktree ごとに複数持てる。別の worktree に切り替えても裏で動き続ける。見ていない間に出力があったタブには印が付く
+- **起動プリセット**: ターミナルの `+` を押して、シェル・Claude Code・Codex CLI・GitHub Copilot CLI を開く。リポジトリごとに `npm run dev` などのコマンドも登録できる
+- **画面の分割**: VS Code のエディタのように、右側を何個でも縦横に分けて、複数のリポジトリ・worktree を同時に出せる。ターミナルのタブ、リポジトリのタブ、左の一覧の項目を区画の端にドラッグして分割、真ん中に落とすとその区画に出す。境目はドラッグで大きさを変えられ、並びは次の起動に引き継ぐ
+- **ファイルと差分**: Claude が触ったファイルを区画のタブで開いて確かめ、そのまま直して Ctrl+S で保存できる（エージェントが書き換えたら自動で読み直し、ぶつかったら上書きせずに知らせる）。開き方は、ファイル名で絞り込んで開く（Ctrl+P。区画の見出しの 🔍 でも）、左の一覧のファイルの木（Ctrl+Shift+E）、変更の一覧（Ctrl+Shift+G）から HEAD との差分を開く（左右に並べる・1 列。ファイルごとに変更を破棄できる）。一覧のクリックは仮のタブ、ダブルクリックで確定（VS Code と同じ）。Ruby・erb・YAML・AsciiDoc・Markdown などを色分けする
+- **エージェントの状態の印**: ターミナルの中の CLI が [OSC 7501](https://www.superlogical.com/rex/docs/build/program-status) で知らせる状態を、タブと左の一覧に出す（承認待ち・エラー・完了・作業中）。Claude Code と Codex CLI が対応している。対応していない CLI では「新しい出力」の印だけになる
+- **対応待ちへの移動**: ステータスバーの「対応待ち」から、開いている全リポジトリの承認待ち・入力待ちターミナルを選べる
+- **git の操作**（右クリックメニュー・ダブルクリック）
+  - 定期的な `git fetch`（既定 5 分）と手動の fetch
+  - `pull`（早送りのみ）、上流への `reset`（実行前に消えるものを確認）、ブランチの切り替え
+  - ブランチ名・コミットのハッシュ・件名・パスのコピー
+  - GitKraken（WSL 側に入っている場合）で開く
+- コミット・push・マージなどはターミナルで行います。アプリからは上の操作しかしません
+
+## 表示言語
+
+既定の表示言語は英語です。上段右端のメニューで「日本語」と「English」を切り替えられます。選んだ言語は次回起動時にも使われます。
+
+## キー操作
+
+| キー                      | 動作                            |
+| ------------------------- | ------------------------------- |
+| Ctrl+Shift+T              | ターミナルを追加                |
+| Ctrl+Shift+W              | ターミナルを閉じる              |
+| Ctrl+Tab / Ctrl+Shift+Tab | ターミナルを切り替え            |
+| Ctrl+Shift+↑ / ↓          | worktree を切り替え             |
+| Ctrl+Shift+M              | 次の対応待ちターミナルに移る    |
+| Ctrl+Shift+O              | フォルダを開く                  |
+| Ctrl+Shift+B              | 左の一覧を隠す・出す            |
+| Ctrl+Shift+D              | 右に分割                        |
+| Ctrl+Shift+← / →          | 区画のフォーカスを移す          |
+| Ctrl+P                    | ファイルを指定して開く          |
+| Ctrl+Shift+E / G          | 左の一覧をファイル / 変更にする |
+| Ctrl+S                    | ファイルを保存                  |
+| Ctrl+C                    | 選択があればコピー、なければ ^C |
+| Ctrl+V / Ctrl+Shift+V     | 貼り付け                        |
+
+## 動作環境
+
+- Windows 10 / 11（WebView2）
+- WSL2 と、その中の git・bash
+
+git とシェルはすべて WSL 側で動きます。アプリは `wsl.exe` を子プロセスとして起動するだけで、常駐するプロセスは持ちません。
+
+## ビルド
+
+配布しているバイナリはまだありません。WSL2（Linux）から Windows 用の exe をクロスビルドします。生成される exe はコード署名されていません。Windows 11 の Smart App Control は、評価できない未署名の exe の実行をブロックする場合があります。 [Microsoft の Smart App Control の説明](https://learn.microsoft.com/ja-jp/windows/apps/develop/smart-app-control/overview)
+
+必要なもの: Node.js 24、Rust 1.90 以上（rustup）、`apt-get download` が使える Debian / Ubuntu 系の環境
+
+```sh
+npm ci
+scripts/build-windows.sh                  # target/x86_64-pc-windows-msvc/release/meguri.exe
+scripts/build-windows.sh --copy /mnt/c/Users/<you>/Apps/meguri   # ビルド後に Windows 側へコピー
+```
+
+sudo は不要です。初回は Microsoft CRT と Windows SDK を [xwin](https://github.com/Jake-Shadle/xwin) でダウンロードします（Microsoft のライセンスに同意したものとみなされます）。ツール類は `~/.cache/meguri-xbuild`（`MEGURI_XBUILD_DIR` で変更可）に置きます。
+
+## 開発
+
+```sh
+npm run lint     # prettier・eslint・svelte-check・cargo fmt・clippy
+npm test         # meguri-core のテスト（Linux で動く）
+npm run format
+```
+
+| ディレクトリ          | 中身                                                                    |
+| --------------------- | ----------------------------------------------------------------------- |
+| `crates/meguri-core/` | OS に依存しない処理（`wsl.exe` の引数の組み立て、git の出力の解析）     |
+| `src-tauri/`          | Tauri 2 アプリ（ConPTY によるターミナル、`wsl.exe` の起動、設定、ログ） |
+| `src/`                | Svelte 5 の画面（xterm.js、タブ、左の一覧）                             |
+
+## データの保存先と通信
+
+- 設定: `%APPDATA%\dev.meguri.app\settings.json`（開いているリポジトリ、fetch の間隔など）
+- ログ: `%LOCALAPPDATA%\dev.meguri.app\logs\meguri.log`（1 MB で切り替え）。ターミナルとクリップボードの内容は書きません
+- アプリ自身が行う通信は、各リポジトリの remote への `git fetch` / `git pull` だけです。TCP で待ち受けることもありません。ターミナルの中で動かす CLI の通信は、それぞれの CLI の仕様に従います
+
+## ライセンス
+
+[MIT](LICENSE)

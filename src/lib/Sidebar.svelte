@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from "./i18n.svelte";
   import { tick } from "svelte";
   import ContextMenu from "./ContextMenu.svelte";
   import type { Branch, Commit, RemoteBranch, Stash, Upstream, Worktree } from "./git";
@@ -107,10 +108,10 @@
   }
 
   function fetchTitle(): string {
-    if (repo.fetching) return "fetch 中…";
+    if (repo.fetching) return tr("fetch 中…");
     const last = repo.fetchedAt
-      ? `最後の fetch: ${relativeTime(repo.fetchedAt / 1000, now)}`
-      : "まだ fetch していません";
+      ? tr("最後の fetch: {0}", relativeTime(repo.fetchedAt / 1000, now))
+      : tr("まだ fetch していません");
     return `git fetch（${last}）`;
   }
 
@@ -130,12 +131,17 @@
     }
   }
 
-  function copyItems(name: string | null, c: Commit | null, nameLabel = "ブランチ名"): MenuItem[] {
+  function copyItems(name: string | null, c: Commit | null, nameLabel = tr("ブランチ名")): MenuItem[] {
     const items: MenuItem[] = [];
-    if (name) items.push({ label: `${nameLabel}をコピー`, hint: name, action: () => repos.copy(name, nameLabel) });
+    if (name)
+      items.push({ label: tr("{0}をコピー", nameLabel), hint: name, action: () => repos.copy(name, nameLabel) });
     if (c) {
-      items.push({ label: "ハッシュをコピー", hint: c.hash, action: () => repos.copy(c.hash, "ハッシュ") });
-      items.push({ label: "コミット名をコピー", hint: c.subject, action: () => repos.copy(c.subject, "コミット名") });
+      items.push({ label: tr("ハッシュをコピー"), hint: c.hash, action: () => repos.copy(c.hash, tr("ハッシュ")) });
+      items.push({
+        label: tr("コミット名をコピー"),
+        hint: c.subject,
+        action: () => repos.copy(c.subject, tr("コミット名")),
+      });
     }
     return items;
   }
@@ -146,13 +152,13 @@
     if (!up) return [];
     return [
       {
-        label: up.behind > 0 ? `pull（${up.behind} 個取り込む）` : "pull",
+        label: up.behind > 0 ? tr("pull（{0} 個取り込む）", up.behind) : "pull",
         hint: "git pull --ff-only",
         disabled: !!repo.busy,
         action: () => pull(path),
       },
       {
-        label: `reset（${up.name} に合わせる）`,
+        label: tr("reset（{0} に合わせる）", up.name),
         hint: "git reset --hard",
         danger: true,
         disabled: !!repo.busy,
@@ -173,13 +179,13 @@
     const latest = stashesOf(w)[0];
     return [
       {
-        label: w.dirty > 0 ? `stash（変更 ${w.dirty} 件）` : "stash",
+        label: w.dirty > 0 ? tr("stash（変更 {0} 件）", w.dirty) : "stash",
         hint: "git stash -u",
         disabled: !!repo.busy || w.dirty === 0,
         action: () => void stash(path),
       },
       {
-        label: latest ? `stash pop（${relativeTime(latest.time, now)}の stash）` : "stash pop",
+        label: latest ? tr("stash pop（{0}の stash）", relativeTime(latest.time, now)) : "stash pop",
         hint: "git stash pop",
         disabled: !!repo.busy || !latest,
         action: () => latest && void stashPop(path, latest),
@@ -192,7 +198,7 @@
     if (!repos.hasGitKraken) return [];
     return [
       "separator",
-      { label: "GitKraken で開く", hint: baseName(path), action: () => repos.openGitKraken(repo.id, path) },
+      { label: tr("GitKraken で開く"), hint: baseName(path), action: () => repos.openGitKraken(repo.id, path) },
     ];
   }
 
@@ -209,7 +215,7 @@
   function remoteMenu(rb: RemoteBranch): MenuItem[] {
     return [
       ...copyItems(rb.branch, rb.commit),
-      { label: "remote 名つきでコピー", hint: rb.name, action: () => repos.copy(rb.name, "ブランチ名") },
+      { label: tr("remote 名つきでコピー"), hint: rb.name, action: () => repos.copy(rb.name, tr("ブランチ名")) },
       ...gitKrakenItem(repo.selected),
     ];
   }
@@ -220,7 +226,7 @@
       ...(w ? syncItems(it.path, branchLabel(it), w) : []),
       ...(w && !it.missing ? stashItems(it.path, w) : []),
       ...copyItems(w?.branch ?? null, w?.commit ?? null),
-      { label: "パスをコピー", hint: it.path, action: () => repos.copy(it.path, "パス") },
+      { label: tr("パスをコピー"), hint: it.path, action: () => repos.copy(it.path, tr("パス")) },
       ...(w && !it.missing ? gitKrakenItem(it.path) : []),
     ];
   }
@@ -239,11 +245,12 @@
 
   function reset(path: string, label: string, up: Upstream, dirty: number) {
     const lost = [
-      dirty > 0 ? `・未コミットの変更（${dirty} 件。untracked のファイルは残ります）` : "",
-      up.ahead > 0 ? `・push していないコミット ${up.ahead} 個` : "",
+      dirty > 0 ? tr("・未コミットの変更（{0} 件。untracked のファイルは残ります）", dirty) : "",
+      up.ahead > 0 ? tr("・push していないコミット {0} 個", up.ahead) : "",
     ].filter(Boolean);
-    const detail = lost.length > 0 ? `\n\n次のものが消えます:\n${lost.join("\n")}` : "";
-    if (!confirm(`「${label}」を ${up.name} に合わせます（git reset --hard）。${detail}\n\nよろしいですか？`)) return;
+    const detail = lost.length > 0 ? tr("\n\n次のものが消えます:\n{0}", lost.join("\n")) : "";
+    if (!confirm(tr("「{0}」を {1} に合わせます（git reset --hard）。{2}\n\nよろしいですか？", label, up.name, detail)))
+      return;
     void repos.runOp(repo.id, path, { op: "reset_to_upstream" }, "reset");
   }
 
@@ -308,13 +315,13 @@
 </script>
 
 {#snippet paneDot()}
-  <span class="pane-dot" title="ほかの区画に出しています"></span>
+  <span class="pane-dot" title={tr("ほかの区画に出しています")}></span>
 {/snippet}
 
 {#snippet upstreamCounts(up: Upstream | null)}
   {#if up}
-    {#if up.ahead > 0}<span class="ahead" title={`${up.name} より ${up.ahead} 先行`}>↑{up.ahead}</span>{/if}
-    {#if up.behind > 0}<span class="behind" title={`${up.name} に新しいコミットが ${up.behind} 個`}>
+    {#if up.ahead > 0}<span class="ahead" title={tr("{0} より {1} 先行", up.name, up.ahead)}>↑{up.ahead}</span>{/if}
+    {#if up.behind > 0}<span class="behind" title={tr("{0} に新しいコミットが {1} 個", up.name, up.behind)}>
         ↓{up.behind}
       </span>{/if}
   {/if}
@@ -324,10 +331,10 @@
   <span class="sub">
     <button
       class="hash"
-      title="ハッシュをコピー"
+      title={tr("ハッシュをコピー")}
       onclick={(e) => {
         e.stopPropagation();
-        void repos.copy(c.hash, "ハッシュ");
+        void repos.copy(c.hash, tr("ハッシュ"));
       }}
     >
       {c.hash}
@@ -379,19 +386,19 @@
           class:on={mode === "files"}
           role="tab"
           aria-selected={mode === "files"}
-          title="ファイル（Ctrl+Shift+E）"
+          title={tr("ファイル（Ctrl+Shift+E）")}
           onclick={() => onmode("files")}
         >
-          ファイル
+          {tr("ファイル")}
         </button>
         <button
           class:on={mode === "changes"}
           role="tab"
           aria-selected={mode === "changes"}
-          title="変更（Ctrl+Shift+G）"
+          title={tr("変更（Ctrl+Shift+G）")}
           onclick={() => onmode("changes")}
         >
-          変更{#if current && current.dirty > 0}<span class="badge">{current.dirty}</span>{/if}
+          {tr("変更")}{#if current && current.dirty > 0}<span class="badge">{current.dirty}</span>{/if}
         </button>
       </div>
       <span class="spacer"></span>
@@ -406,24 +413,24 @@
           aria-selected={mode !== "files"}
           onclick={() => onmode("worktree")}
         >
-          フォルダ
+          {tr("フォルダ")}
         </button>
         <button
           class:on={mode === "files"}
           role="tab"
           aria-selected={mode === "files"}
-          title="ファイル（Ctrl+Shift+E）"
+          title={tr("ファイル（Ctrl+Shift+E）")}
           onclick={() => onmode("files")}
         >
-          ファイル
+          {tr("ファイル")}
         </button>
       </div>
       <span class="spacer"></span>
     {/if}
-    <button class="icon" title="左の一覧を隠す（Ctrl+Shift+B）" onclick={onhide}>«</button>
+    <button class="icon" title={tr("左の一覧を隠す（Ctrl+Shift+B）")} onclick={onhide}>«</button>
   </header>
   {#if repo.error}<p class="error" title={repo.error}>{repo.error}</p>{/if}
-  {#if repo.fetchError}<p class="error" title={repo.fetchError}>fetch に失敗: {repo.fetchError}</p>{/if}
+  {#if repo.fetchError}<p class="error" title={repo.fetchError}>{tr("fetch に失敗:")} {repo.fetchError}</p>{/if}
 
   {#if mode === "files"}
     <FileTree
@@ -461,7 +468,7 @@
         bind:value={filter}
         onpaste={onPaste}
         onkeydown={(e) => e.key === "Escape" && (filter = "")}
-        placeholder="ブランチ名で絞り込み・Enter で切り替え"
+        placeholder={tr("ブランチ名で絞り込み・Enter で切り替え")}
         spellcheck="false"
         autocomplete="off"
       />
@@ -469,8 +476,8 @@
         <button
           type="button"
           class="clear"
-          title="消す（Esc）"
-          aria-label="入力を消す"
+          title={tr("消す（Esc）")}
+          aria-label={tr("入力を消す")}
           onclick={() => {
             filter = "";
             filterInput?.focus();
@@ -500,10 +507,10 @@
               if (b.worktree) drag.start(e, { kind: "worktree", repoId: repo.id, path: b.worktree }, b.name);
             }}
             title={isCurrent
-              ? `${b.name}（右クリックで pull・reset・コピー）`
+              ? tr("{0}（右クリックで pull・reset・コピー）", b.name)
               : elsewhere
-                ? `${b.name}（${elsewhere} で使用中。ダブルクリックでその worktree に移る）`
-                : `${b.name}（ダブルクリックで切り替え）`}
+                ? tr("{0}（{1} で使用中。ダブルクリックでその worktree に移る）", b.name, elsewhere)
+                : tr("{0}（ダブルクリックで切り替え）", b.name)}
             ondblclick={() => primary?.()}
             oncontextmenu={(e) => openMenu(e, branchMenu(b))}
             onkeydown={(e) => onItemKey(e, primary, () => branchMenu(b))}
@@ -514,20 +521,21 @@
               {#if isCurrent}<span class="tag current">current</span>{/if}
               {#if elsewhere}<span class="tag" title={elsewhere}>wt: {baseName(elsewhere)}</span>{/if}
               {#if b.upstream}
-                <span class="tag link" title={`${b.upstream.name} を追跡しています`}>
+                <span class="tag link" title={tr("{0} を追跡しています", b.upstream.name)}>
                   ⇄ {upstreamLabel(b.name, b.upstream.name)}
                 </span>
               {:else if b.upstream_gone}
-                <span class="tag" title="追跡していた remote のブランチが消えています">gone</span>
+                <span class="tag" title={tr("追跡していた remote のブランチが消えています")}>gone</span>
               {:else}
-                <span class="tag" title="remote のブランチを追跡していません（push していない）">local only</span>
+                <span class="tag" title={tr("remote のブランチを追跡していません（push していない）")}>local only</span>
               {/if}
               <span class="spacer"></span>
               {#if isCurrent && current && current.dirty > 0}<span
                   class="dirty"
-                  title="未コミットの変更（untracked を含む）"
+                  title={tr("未コミットの変更（untracked を含む）")}
                 >
-                  変更 {current.dirty}
+                  {tr("変更")}
+                  {current.dirty}
                 </span>{/if}
               {@render upstreamCounts(b.upstream)}
               {#if inPane}{@render paneDot()}{/if}
@@ -536,7 +544,7 @@
           </div>
         </li>
       {:else}
-        {#if !filter}<li class="none">ブランチがありません</li>{/if}
+        {#if !filter}<li class="none">{tr("ブランチがありません")}</li>{/if}
       {/each}
 
       {#if remoteMatches.length > 0}
@@ -555,7 +563,7 @@
               class="item"
               role="button"
               tabindex="0"
-              title={`${rb.name}（ダブルクリックで追跡ブランチを作って切り替え）`}
+              title={tr("{0}（ダブルクリックで追跡ブランチを作って切り替え）", rb.name)}
               ondblclick={go}
               oncontextmenu={(e) => openMenu(e, remoteMenu(rb))}
               onkeydown={(e) => onItemKey(e, go, () => remoteMenu(rb))}
@@ -570,7 +578,7 @@
         {#if shownRemotes.length > 0 && remotes.length < remoteMatches.length}
           <li>
             <button class="more" onclick={() => (showAllRemotes = true)}>
-              さらに表示（残り {remoteMatches.length - remotes.length}）
+              {tr("さらに表示（残り {0}）", remoteMatches.length - remotes.length)}
             </button>
           </li>
         {/if}
@@ -578,7 +586,10 @@
 
       {#if filter.trim() && branches.length === 0 && remoteMatches.length === 0}
         <li class="none">
-          「{filter.trim()}」に一致するブランチはありません。Enter で切り替えを試します（未取得なら fetch します）
+          {tr(
+            "「{0}」に一致するブランチはありません。Enter で切り替えを試します（未取得なら fetch します）",
+            filter.trim(),
+          )}
         </li>
       {/if}
     </ul>
@@ -595,7 +606,7 @@
             class:missing={it.missing || w?.prunable}
             role="button"
             tabindex="0"
-            title={`${it.path}（ドラッグで区画に出す）`}
+            title={tr("{0}（ドラッグで区画に出す）", it.path)}
             onpointerdown={(e) => drag.start(e, { kind: "worktree", repoId: repo.id, path: it.path }, branchLabel(it))}
             onclick={select}
             oncontextmenu={(e) => openMenu(e, worktreeMenu(it))}
@@ -607,23 +618,24 @@
               {#if w?.is_main}<span class="tag">main</span>{/if}
               {#if w?.locked}<span class="tag" title="locked">🔒</span>{/if}
               <span class="spacer"></span>
-              {#if w && w.dirty > 0}<span class="dirty" title="未コミットの変更（untracked を含む）">
-                  変更 {w.dirty}
+              {#if w && w.dirty > 0}<span class="dirty" title={tr("未コミットの変更（untracked を含む）")}>
+                  {tr("変更")}
+                  {w.dirty}
                 </span>{/if}
               {@render upstreamCounts(w?.upstream ?? null)}
-              {#if terms.running > 0}<span class="terms" title={`ターミナル ${terms.running} 個`}>
+              {#if terms.running > 0}<span class="terms" title={tr("ターミナル {0} 個", terms.running)}>
                   &gt;_ {terms.running}
                 </span>{/if}
               {#if it.path !== repo.selected && repos.isShown(repo.id, it.path)}{@render paneDot()}{/if}
             </span>
             {#if it.missing}
-              <span class="sub">一覧から消えました（ターミナルは開いたまま）</span>
+              <span class="sub">{tr("一覧から消えました（ターミナルは開いたまま）")}</span>
             {:else if w?.prunable}
-              <span class="sub">作業ツリーが見つかりません</span>
+              <span class="sub">{tr("作業ツリーが見つかりません")}</span>
             {:else if w?.commit}
               {@render commitLine(w.commit)}
             {:else if w}
-              <span class="sub">コミットがありません</span>
+              <span class="sub">{tr("コミットがありません")}</span>
             {:else}
               <span class="sub path">{it.path}</span>
             {/if}

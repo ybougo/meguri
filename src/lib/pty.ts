@@ -7,6 +7,8 @@ export interface OpenRequest {
   cwd: string;
   cols: number;
   rows: number;
+  /** プロンプトを出す前にシェルが実行するプリセット */
+  startupCommand?: string | null;
 }
 
 export interface PtyHandle {

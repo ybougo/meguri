@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from "./i18n.svelte";
   import { onMount, untrack } from "svelte";
   import FileIcon from "./FileIcon.svelte";
   import { coalesce } from "./poll.svelte";
@@ -67,14 +68,14 @@
   /** 最後に出した一覧（取り直したときに変わったかを見る） */
   let lastJson = "";
 
-  const KIND: Record<Change["kind"], string> = {
-    M: "変更",
-    A: "追加",
-    D: "削除",
-    R: "名前の変更",
+  const KIND: Record<Change["kind"], string> = $derived({
+    M: tr("変更"),
+    A: tr("追加"),
+    D: tr("削除"),
+    R: tr("名前の変更"),
     U: "untracked",
     C: "conflict",
-  };
+  });
 
   /** 一覧を取り直す（5 秒ごとの取り直しと重なっても 1 本ずつ。worktree が途中で変わったら読み直す） */
   const load = coalesce(async () => {
@@ -123,14 +124,14 @@
   function menuFor(c: Change): MenuItem[] {
     const abs = joinPath(root, c.path);
     return [
-      { label: "差分を開く", action: () => ondiff(c, false) },
-      { label: "ファイルを開く", action: () => onopen(abs), disabled: c.kind === "D" },
+      { label: tr("差分を開く"), action: () => ondiff(c, false) },
+      { label: tr("ファイルを開く"), action: () => onopen(abs), disabled: c.kind === "D" },
       "separator",
-      { label: "パスをコピー", action: () => oncopy(abs, "パス") },
-      { label: "相対パスをコピー", action: () => oncopy(c.path, "相対パス") },
+      { label: tr("パスをコピー"), action: () => oncopy(abs, tr("パス")) },
+      { label: tr("相対パスをコピー"), action: () => oncopy(c.path, tr("相対パス")) },
       "separator",
       {
-        label: c.kind === "U" ? "削除…" : "変更を破棄…",
+        label: c.kind === "U" ? tr("削除…") : tr("変更を破棄…"),
         hint: c.kind === "U" ? "git clean" : c.kind === "A" ? "git rm -f" : "git restore",
         danger: true,
         disabled: discardQuestion(c) === null,
@@ -150,12 +151,12 @@
 
 <div class="changes">
   <div class="head">
-    <span class="title">変更 {changes ? changes.length : ""}</span>
-    <span class="hint">HEAD との差（untracked を含む）</span>
+    <span class="title">{tr("変更")} {changes ? changes.length : ""}</span>
+    <span class="hint">{tr("HEAD との差（untracked を含む）")}</span>
     {#if onstash}
       <button
         class="text"
-        title="変更をすべて stash する（git stash -u。untracked のファイルも）"
+        title={tr("変更をすべて stash する（git stash -u。untracked のファイルも）")}
         disabled={busy || !changes || changes.length === 0}
         onclick={() => onstash && void runStash(onstash)}
       >
@@ -163,25 +164,27 @@
       </button>
       <button
         class="text"
-        title={onpop ? `stash を pop する（git stash pop）: ${popTitle}` : "このブランチの stash はありません"}
+        title={onpop
+          ? tr("stash を pop する（git stash pop）: {0}", popTitle)
+          : tr("このブランチの stash はありません")}
         disabled={busy || !onpop}
         onclick={() => onpop && void runStash(onpop)}
       >
         pop
       </button>
     {/if}
-    <button class="icon" title="読み直す" onclick={() => load()}>↻</button>
+    <button class="icon" title={tr("読み直す")} onclick={() => load()}>↻</button>
   </div>
   {#if conflicts.length > 0}
     <div class="conflict">
-      <span class="conflict-label">conflict {conflicts.length} 件</span>
-      <div class="clis" role="radiogroup" aria-label="頼む AI">
+      <span class="conflict-label">{tr("conflict {0} 件", conflicts.length)}</span>
+      <div class="clis" role="radiogroup" aria-label={tr("頼む AI")}>
         {#each AGENT_CLIS as cli (cli)}
           <button
             role="radio"
             aria-checked={cli === agentCli}
             class:on={cli === agentCli}
-            title={`${cli} に頼む（選んだものを覚えておきます）`}
+            title={tr("{0} に頼む（選んだものを覚えておきます）", cli)}
             onclick={() => onagentcli(cli)}
           >
             {cli}
@@ -190,10 +193,10 @@
       </div>
       <button
         class="ask"
-        title={`新しいターミナルで ${agentCli} を起動し、conflict しているファイルの解決を頼みます`}
+        title={tr("新しいターミナルで {0} を起動し、conflict しているファイルの解決を頼みます", agentCli)}
         onclick={() => onask(conflicts)}
       >
-        AI に解決を頼む
+        {tr("AI に解決を頼む")}
       </button>
     </div>
   {/if}
@@ -201,9 +204,9 @@
   {#if error}<p class="error" title={error}>{error}</p>{/if}
   <ul>
     {#if changes === null}
-      <li class="none">読み込み中…</li>
+      <li class="none">{tr("読み込み中…")}</li>
     {:else if changes.length === 0}
-      <li class="none">変更はありません</li>
+      <li class="none">{tr("変更はありません")}</li>
     {/if}
     {#each changes ?? [] as c (c.path)}
       {@const [name, dir] = split(c.path)}
@@ -213,7 +216,13 @@
           class:active={c.path === activePath}
           role="button"
           tabindex="0"
-          title={`${c.orig ? `${c.orig} → ` : ""}${c.path}（${KIND[c.kind]}${c.staged ? "・git add 済み" : ""}）。クリックで差分`}
+          title={tr(
+            "{0}{1}（{2}{3}）。クリックで差分",
+            c.orig ? `${c.orig} → ` : "",
+            c.path,
+            KIND[c.kind],
+            c.staged ? tr("・git add 済み") : "",
+          )}
           onclick={() => ondiff(c, true)}
           ondblclick={() => ondiff(c, false)}
           onkeydown={(e) => e.key === "Enter" && ondiff(c, false)}

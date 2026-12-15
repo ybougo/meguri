@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getLanguage, setLanguage, tr } from "./lib/i18n.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
   import { pickDirectory, wslHome, type WslHome } from "./lib/folders";
@@ -8,6 +9,7 @@
     currentWorktree,
     termLabel,
     termsMark,
+    worktreeLabel,
     type DocTab,
     type Pane,
     type Repo,
@@ -21,11 +23,23 @@
   import FileIcon from "./lib/FileIcon.svelte";
   import { joinPath, relPath } from "./lib/files";
   import { gitKrakenAvailable } from "./lib/git";
-  import { loadSettings, saveSettings, type DiffMode, type SidebarMode } from "./lib/settings";
+  import {
+    isTerminalCommand,
+    loadSettings,
+    saveSettings,
+    type DiffMode,
+    type RepoTerminalPresets,
+    type SidebarMode,
+    type TerminalPreset,
+  } from "./lib/settings";
   import { matchShortcut } from "./lib/shortcuts";
   import { AGENT_CLIS, type AgentCli } from "./lib/agent";
+  import { statusLabel } from "./lib/agentStatus";
+  import ContextMenu from "./lib/ContextMenu.svelte";
+  import type { MenuItem } from "./lib/menu";
   import PaneSlot from "./lib/PaneSlot.svelte";
   import Terminal from "./lib/Terminal.svelte";
+  import TerminalPresets from "./lib/TerminalPresets.svelte";
   import Sidebar from "./lib/Sidebar.svelte";
   import StatusBar from "./lib/StatusBar.svelte";
   import StatusMark from "./lib/StatusMark.svelte";
@@ -44,23 +58,35 @@
   let diffMode: DiffMode = "split";
   /** 競合の解決を頼む AI の CLI（最後に選んだもの） */
   let agentCli = $state<AgentCli>("claude");
-  let loaded = false;
+  let terminalPresets = $state<RepoTerminalPresets[]>([]);
+  let loaded = $state(false);
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  let saving = Promise.resolve();
 
   /** 開いているリポジトリを保存する（連続した変更はまとめる） */
-  function scheduleSave() {
+  function scheduleSave(immediate = false) {
     if (!loaded) return;
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
-      saveSettings({
-        ...repos.entries(),
-        fetch_interval_min: fetchIntervalMin,
-        sidebar_mode: sidebarMode,
-        sidebar_hidden: sidebarHidden,
-        diff_mode: diffMode,
-        agent_cli: agentCli,
-      }).catch((e) => (error = `設定を保存できません: ${e}`));
-    }, 500);
+    const save = () => {
+      saving = saving
+        .then(() =>
+          saveSettings({
+            ...repos.entries(),
+            language: getLanguage(),
+            fetch_interval_min: fetchIntervalMin,
+            sidebar_mode: sidebarMode,
+            sidebar_hidden: sidebarHidden,
+            diff_mode: diffMode,
+            agent_cli: agentCli,
+            terminal_presets: terminalPresets,
+          }),
+        )
+        .catch((e) => {
+          error = tr("設定を保存できません: {0}", e);
+        });
+    };
+    if (immediate) save();
+    else saveTimer = setTimeout(save, 500);
   }
   repos.onchange = scheduleSave;
 
@@ -77,12 +103,14 @@
       }
       const settings = await loadSettings().catch(() => null);
       if (settings) {
+        setLanguage(settings.language);
         fetchIntervalMin = settings.fetch_interval_min;
         sidebarMode = (["worktree", "files", "changes"] as const).find((m) => m === settings.sidebar_mode) ?? "branch";
         sidebarHidden = settings.sidebar_hidden === true;
         diffMode = settings.diff_mode === "unified" ? "unified" : "split";
         setDiffMode(diffMode);
         agentCli = AGENT_CLIS.find((c) => c === settings.agent_cli) ?? "claude";
+        terminalPresets = settings.terminal_presets ?? [];
         await repos.restore(settings.repos, settings.active, settings.layout ?? null);
       } else {
         // 初めての起動はホームを開く
@@ -132,13 +160,13 @@
   /** ターミナルのリンクを既定のブラウザで開く。http・https 以外は開かずにコピーする */
   async function openUrl(uri: string) {
     if (!/^https?:\/\//i.test(uri)) {
-      await repos.copy(uri, "http・https 以外のリンクは開かないので、リンク");
+      await repos.copy(uri, tr("http・https 以外のリンクは開かないので、リンク"));
       return;
     }
     try {
       await invoke("open_url", { url: uri });
     } catch (e) {
-      repos.notifyError("ブラウザで開けません", e);
+      repos.notifyError(tr("ブラウザで開けません"), e);
     }
   }
 
@@ -149,7 +177,7 @@
 
   /** ファイル・差分のタブを閉じる。保存していない変更があれば確認する */
   function closeDoc(d: DocTab) {
-    if (d.dirty && !confirm(`「${baseName(d.path)}」に保存していない変更があります。閉じますか？`)) return;
+    if (d.dirty && !confirm(tr("「{0}」に保存していない変更があります。閉じますか？", baseName(d.path)))) return;
     repos.closeDoc(d.id);
   }
 
@@ -158,7 +186,7 @@
     const dirty = repos.dirtyDocs(p.id);
     if (
       dirty.length > 0 &&
-      !confirm(`保存していない変更のあるファイルが ${dirty.length} 個あります。区画を閉じますか？`)
+      !confirm(tr("保存していない変更のあるファイルが {0} 個あります。区画を閉じますか？", dirty.length))
     ) {
       return;
     }
@@ -168,9 +196,80 @@
   /** ファイルを指定して開く（Ctrl+P・Ctrl+Shift+P） */
   let quickOpen = $state(false);
 
+  const builtinPresets: TerminalPreset[] = [
+    { name: "Claude Code", command: "claude" },
+    { name: "Codex CLI", command: "codex" },
+    { name: "GitHub Copilot CLI", command: "copilot" },
+  ];
+  let presetEditor = $state<Repo | null>(null);
+  let panelMenu = $state<
+    | { kind: "blocked"; anchor: HTMLElement; x: number; y: number }
+    | { kind: "presets"; paneId: number; anchor: HTMLElement; x: number; y: number; items: MenuItem[] }
+    | null
+  >(null);
+  const blockedTerminals = $derived(repos.blockedTerminals);
+  const menuItems = $derived.by(() => {
+    if (!panelMenu) return [];
+    if (panelMenu.kind === "presets") return panelMenu.items;
+    return blockedTerminals.map(({ repo, group, term }) => ({
+      label: `${baseName(repo.path)} › ${worktreeLabel(repo, group.path)} › ${termLabel(term)}`,
+      hint: term.status ? statusLabel(term.status) : undefined,
+      action: () => repos.jumpToBlockedTerminal(term.id),
+    }));
+  });
+  $effect(() => {
+    if (panelMenu?.kind === "blocked" && blockedTerminals.length === 0) panelMenu = null;
+  });
+
+  function toggleBlockedMenu(anchor: HTMLElement) {
+    const rect = anchor.getBoundingClientRect();
+    panelMenu = panelMenu?.kind === "blocked" ? null : { kind: "blocked", anchor, x: rect.left, y: rect.top - 4 };
+  }
+
+  function presetsFor(repo: Repo): RepoTerminalPresets | undefined {
+    return terminalPresets.find(
+      (entry) => entry.path === repo.path && (entry.distro ?? home?.distro) === (repo.distro ?? home?.distro),
+    );
+  }
+
+  function savePresets(repo: Repo, presets: TerminalPreset[]) {
+    const previous = presetsFor(repo);
+    terminalPresets = terminalPresets.filter((entry) => entry !== previous);
+    if (presets.length > 0)
+      terminalPresets.push({ distro: repo.distro ?? home?.distro ?? null, path: repo.path, presets });
+    scheduleSave(true);
+  }
+
+  function togglePresetMenu(anchor: HTMLElement, pane: Pane) {
+    if (panelMenu?.anchor === anchor) {
+      panelMenu = null;
+      return;
+    }
+    const repo = repos.find(pane.repoId);
+    if (!repo) return;
+    const { id, path } = pane;
+    const launch = (preset?: TerminalPreset) => {
+      const current = repos.pane(id);
+      if (current?.repoId !== repo.id || current.path !== path) return;
+      repos.addTerminal(id, preset?.command, preset?.name);
+      repos.focusPane(id);
+    };
+    const custom = presetsFor(repo)?.presets ?? [];
+    const items: MenuItem[] = [
+      { label: tr("シェル"), action: () => launch() },
+      ...[...builtinPresets, ...custom]
+        .filter((preset) => isTerminalCommand(preset.command))
+        .map((preset) => ({ label: preset.name, action: () => launch(preset) })),
+      "separator",
+      { label: tr("リポジトリのプリセットを編集…"), action: () => (presetEditor = repo) },
+    ];
+    const rect = anchor.getBoundingClientRect();
+    panelMenu = { kind: "presets", paneId: id, anchor, x: rect.left, y: rect.bottom + 4, items };
+  }
+
   function closeRepo(r: Repo) {
     const running = r.groups.flatMap((g) => g.terms).filter((t) => !t.exited).length;
-    if (running > 0 && !confirm(`「${baseName(r.path)}」のターミナル ${running} 個を閉じますか？`)) return;
+    if (running > 0 && !confirm(tr("「{0}」のターミナル {1} 個を閉じますか？", baseName(r.path), running))) return;
     repos.closeRepo(r.id);
   }
 
@@ -186,9 +285,11 @@
       e.preventDefault();
       return;
     }
+    if (presetEditor) return;
     const action = matchShortcut(e);
     if (!action) return;
     e.preventDefault();
+    panelMenu = null;
     const pane = repos.focusedPane;
     switch (action) {
       case "newTerminal":
@@ -230,6 +331,9 @@
         break;
       case "prevWorktree":
         repos.cycleWorktree(-1);
+        break;
+      case "nextBlockedTerminal":
+        repos.nextBlockedTerminal();
         break;
       case "openFolder":
         void openFolder();
@@ -368,7 +472,7 @@
         class="tab"
         class:active={r.id === repos.activeId}
         class:shown={r.id !== repos.activeId && repos.panes.some((p) => p.repoId === r.id)}
-        title={`${r.distro ?? home?.distro ?? ""}:${r.path}（ドラッグで区画に出す）`}
+        title={tr("{0}:{1}（ドラッグで区画に出す）", r.distro ?? home?.distro ?? "", r.path)}
         role="tab"
         tabindex="-1"
         aria-selected={r.id === repos.activeId}
@@ -382,7 +486,7 @@
         {#if r.error || r.fetchError}<span class="warn" title={r.error || r.fetchError}>⚠</span>{/if}
         <button
           class="close"
-          title="閉じる"
+          title={tr("閉じる")}
           onclick={(e) => {
             e.stopPropagation();
             closeRepo(r);
@@ -392,13 +496,27 @@
         </button>
       </div>
     {/each}
-    <button class="add" title="フォルダを開く（Ctrl+Shift+O）" onclick={openFolder}>+</button>
+    <button class="add" title={tr("フォルダを開く（Ctrl+Shift+O）")} onclick={openFolder}>+</button>
     {#if error}<span class="error" title={error}>{error}</span>{/if}
+    <select
+      class="language"
+      aria-label={tr("表示言語")}
+      title={tr("表示言語")}
+      value={getLanguage()}
+      disabled={!loaded}
+      onchange={(e) => {
+        setLanguage(e.currentTarget.value === "en" ? "en" : "ja");
+        scheduleSave(true);
+      }}
+    >
+      <option value="ja" lang="ja">日本語</option>
+      <option value="en" lang="en">English</option>
+    </select>
   </nav>
 
   <div class="body" class:no-repo={!activeRepo} class:rail={activeRepo && sidebarHidden}>
     {#if activeRepo && sidebarHidden}
-      <button class="rail-bar" title="左の一覧を出す（Ctrl+Shift+B）" onclick={() => setSidebarHidden(false)}>
+      <button class="rail-bar" title={tr("左の一覧を出す（Ctrl+Shift+B）")} onclick={() => setSidebarHidden(false)}>
         <span class="rail-icon">»</span>
         <span class="rail-label">{railLabel}</span>
       </button>
@@ -421,7 +539,7 @@
       {#if repos.layout}
         <LayoutView node={repos.layout} pane={paneView} onresized={scheduleSave} />
       {:else}
-        <div class="empty"><button onclick={openFolder}>フォルダを開く</button></div>
+        <div class="empty"><button onclick={openFolder}>{tr("フォルダを開く")}</button></div>
       {/if}
       <div class="screens">
         <!-- すべてのターミナルをここに置き、画面に出すものだけを区画の位置に重ねる（裏でも動き続ける） -->
@@ -435,13 +553,15 @@
                   distro={r.distro}
                   active={rect != null}
                   focused={rect != null && t.pane === repos.focusedPaneId}
+                  focusRequest={t.focusRequest}
                   ontitle={(title) => repos.setTitle(r.id, g.path, t.id, title)}
                   onunread={() => repos.markUnread(r.id, g.path, t.id)}
-                  onlink={(uri) => repos.copy(uri, "リンク")}
+                  onlink={(uri) => repos.copy(uri, tr("リンク"))}
                   onopenurl={openUrl}
                   onstatus={(s) => repos.setStatus(r.id, g.path, t.id, s)}
                   onexit={() => repos.markExited(r.id, g.path, t.id)}
-                  command={t.command}
+                  command={t.presetName === null ? t.command : null}
+                  startupCommand={t.presetName === null ? null : t.command}
                 />
               </PaneSlot>
             {/each}
@@ -486,7 +606,37 @@
       </div>
     </section>
   </div>
-  <StatusBar {repos} repo={activeRepo} defaultDistro={home?.distro ?? null} {now} />
+  <StatusBar
+    {repos}
+    repo={activeRepo}
+    defaultDistro={home?.distro ?? null}
+    {now}
+    blockedCount={blockedTerminals.length}
+    blockedMenuOpen={panelMenu?.kind === "blocked"}
+    onblocked={toggleBlockedMenu}
+  />
+  {#if panelMenu && menuItems.length > 0}
+    {#key panelMenu?.anchor}
+      <ContextMenu
+        x={panelMenu?.x ?? 0}
+        y={panelMenu?.y ?? 0}
+        anchor={panelMenu?.anchor}
+        above={panelMenu?.kind === "blocked"}
+        items={menuItems}
+        onclose={() => (panelMenu = null)}
+      />
+    {/key}
+  {/if}
+  {#if presetEditor}
+    {@const repo = presetEditor}
+    <TerminalPresets
+      repoName={baseName(repo.path)}
+      repoPath={repo.path}
+      presets={presetsFor(repo)?.presets ?? []}
+      onsave={(presets) => savePresets(repo, presets)}
+      onclose={() => (presetEditor = null)}
+    />
+  {/if}
   {#if quickOpen && repos.focusedPane}
     {@const fp = repos.focusedPane}
     <QuickOpen
@@ -533,7 +683,7 @@
               class="tab"
               class:active={p.activeDocId == null && t.id === p.activeTermId}
               class:exited={t.exited}
-              title={`${termLabel(t)}（ドラッグで区画を分割・移動）`}
+              title={tr("{0}（ドラッグで区画を分割・移動）", termLabel(t))}
               role="tab"
               tabindex="-1"
               aria-selected={p.activeDocId == null && t.id === p.activeTermId}
@@ -546,7 +696,7 @@
               <span class="label">{termLabel(t)}</span>
               <button
                 class="close"
-                title="閉じる（Ctrl+Shift+W）"
+                title={tr("閉じる（Ctrl+Shift+W）")}
                 onclick={(e) => {
                   e.stopPropagation();
                   closeTerminal(t);
@@ -561,7 +711,7 @@
               class="tab doc"
               class:active={d.id === p.activeDocId}
               class:preview={d.preview}
-              title={`${d.kind === "diff" ? `${d.path} の差分（HEAD ↔ 作業中）` : d.path}${d.preview ? "（仮のタブ。ダブルクリックで確定）" : ""}`}
+              title={`${d.kind === "diff" ? tr("{0} の差分（HEAD ↔ 作業中）", d.path) : d.path}${d.preview ? tr("（仮のタブ。ダブルクリックで確定）") : ""}`}
               role="tab"
               tabindex="-1"
               aria-selected={d.id === p.activeDocId}
@@ -572,11 +722,11 @@
             >
               <FileIcon name={d.path} />
               <span class="label">{baseName(d.path)}</span>
-              {#if d.kind === "diff"}<span class="doc-icon" title="差分">±</span>{/if}
-              {#if d.dirty}<span class="doc-dirty" title="保存していない変更があります">●</span>{/if}
+              {#if d.kind === "diff"}<span class="doc-icon" title={tr("差分")}>±</span>{/if}
+              {#if d.dirty}<span class="doc-dirty" title={tr("保存していない変更があります")}>●</span>{/if}
               <button
                 class="close"
-                title="閉じる（Ctrl+Shift+W）"
+                title={tr("閉じる（Ctrl+Shift+W）")}
                 onclick={(e) => {
                   e.stopPropagation();
                   closeDoc(d);
@@ -586,27 +736,36 @@
               </button>
             </div>
           {/each}
-          <button class="add" title="ターミナルを追加（Ctrl+Shift+T）" onclick={() => repos.addTerminal(p.id)}>
+          <button
+            class="add terminal-launch"
+            title={tr("起動プリセット")}
+            aria-label={tr("起動プリセット")}
+            aria-haspopup="menu"
+            aria-expanded={panelMenu?.kind === "presets" && panelMenu.paneId === p.id}
+            onclick={(e) => togglePresetMenu(e.currentTarget, p)}
+          >
             +
           </button>
         </nav>
         {#if multi}<span class="pane-label" title={paneTitle(p)}>{paneLabel(p)}</span>{/if}
         <div class="pane-tools">
-          <button title="ファイルを開く（Ctrl+P）" onclick={() => (quickOpen = true)}>🔍</button>
+          <button title={tr("ファイルを開く（Ctrl+P）")} onclick={() => (quickOpen = true)}>🔍</button>
           <button
-            title="右に分割（Ctrl+Shift+D）。Alt を押しながらで下に分割"
+            title={tr("右に分割（Ctrl+Shift+D）。Alt を押しながらで下に分割")}
             onclick={(e) => repos.splitPane(p.id, e.altKey ? "bottom" : "right")}
           >
             ◫
           </button>
           {#if multi}
-            <button title="区画を閉じる（中のターミナルは裏で動き続けます）" onclick={() => closePane(p)}> × </button>
+            <button title={tr("区画を閉じる（中のターミナルは裏で動き続けます）")} onclick={() => closePane(p)}>
+              ×
+            </button>
           {/if}
         </div>
       </div>
       <div class="pane-body" use:trackBody={p.id}>
         {#if terms.length === 0 && p.activeDocId == null}
-          <div class="empty"><button onclick={() => repos.addTerminal(p.id)}>ターミナルを開く</button></div>
+          <div class="empty"><button onclick={() => repos.addTerminal(p.id)}>{tr("ターミナルを開く")}</button></div>
         {/if}
       </div>
     </div>
@@ -875,13 +1034,33 @@
   .add:hover {
     color: var(--text);
   }
+  .terminal-launch {
+    flex: none;
+    min-width: 28px;
+    min-height: 24px;
+  }
+  .terminal-launch:hover,
+  .terminal-launch[aria-expanded="true"] {
+    background: var(--panel-2);
+    color: var(--text);
+  }
   .error {
     align-self: center;
-    margin-left: auto;
     overflow: hidden;
     color: #e03131;
     font-size: 12px;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .language {
+    flex: none;
+    align-self: center;
+    margin: 0 2px 3px auto;
+    padding: 1px 4px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--panel);
+    color: var(--text);
+    font: 12px var(--font);
   }
 </style>

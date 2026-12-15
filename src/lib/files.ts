@@ -1,3 +1,4 @@
+import { tr } from "./i18n.svelte";
 import { invoke } from "@tauri-apps/api/core";
 
 /** ファイルの中身と最終更新（ミリ秒） */
@@ -82,13 +83,16 @@ export function discardQuestion(change: Change): string | null {
   switch (change.kind) {
     case "M":
     case "D":
-      return `「${name}」の変更を破棄して HEAD の内容に戻しますか？\ngit add したものも含めて消え、元に戻せません。`;
+      return tr(
+        "「{0}」の変更を破棄して HEAD の内容に戻しますか？\ngit add したものも含めて消え、元に戻せません。",
+        name,
+      );
     case "R":
-      return `「${name}」の名前の変更を破棄して元に戻しますか？\n新しい名前のファイルは消え、元に戻せません。`;
+      return tr("「{0}」の名前の変更を破棄して元に戻しますか？\n新しい名前のファイルは消え、元に戻せません。", name);
     case "A":
-      return `追加した「${name}」を破棄しますか？\nファイルが消え（git rm -f）、元に戻せません。`;
+      return tr("追加した「{0}」を破棄しますか？\nファイルが消え（git rm -f）、元に戻せません。", name);
     case "U":
-      return `untracked の「${name}」を削除しますか？\n元に戻せません。`;
+      return tr("untracked の「{0}」を削除しますか？\n元に戻せません。", name);
     case "C":
       return null;
   }

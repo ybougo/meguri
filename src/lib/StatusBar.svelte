@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from "./i18n.svelte";
   import { currentWorktree, type Repo, type Repos } from "./repos.svelte";
   import { relativeTime } from "./time";
 
@@ -7,8 +8,11 @@
     repo: Repo | null;
     defaultDistro: string | null;
     now: number;
+    blockedCount: number;
+    blockedMenuOpen: boolean;
+    onblocked: (anchor: HTMLElement) => void;
   }
-  let { repos, repo, defaultDistro, now }: Props = $props();
+  let { repos, repo, defaultDistro, now, blockedCount, blockedMenuOpen, onblocked }: Props = $props();
 
   const wt = $derived(repo ? currentWorktree(repo) : null);
   const branch = $derived(wt?.branch ?? (wt?.head ? wt.head.slice(0, 7) : null));
@@ -18,21 +22,36 @@
   {#if repo && wt}
     <button
       class="item branch"
-      title={wt.branch ? "ブランチ名をコピー" : "コミットのハッシュをコピー（detached）"}
-      onclick={() => branch && repos.copy(branch, wt.branch ? "ブランチ名" : "ハッシュ")}
+      title={wt.branch ? tr("ブランチ名をコピー") : tr("コミットのハッシュをコピー（detached）")}
+      onclick={() => branch && repos.copy(branch, wt.branch ? tr("ブランチ名") : tr("ハッシュ"))}
     >
       ⎇ {branch}{wt.detached ? "（detached）" : ""}
     </button>
     {#if wt.upstream}
-      <span class="item" title={`${wt.upstream.name} との差（↑ push していない / ↓ 取り込んでいない）`}>
+      <span class="item" title={tr("{0} との差（↑ push していない / ↓ 取り込んでいない）", wt.upstream.name)}>
         ↑{wt.upstream.ahead} ↓{wt.upstream.behind}
       </span>
     {:else if wt.branch}
-      <span class="item muted">上流なし</span>
+      <span class="item muted">{tr("上流なし")}</span>
     {/if}
-    {#if wt.dirty > 0}<span class="item" title="未コミットの変更（untracked を含む）">変更 {wt.dirty}</span>{/if}
+    {#if wt.dirty > 0}<span class="item" title={tr("未コミットの変更（untracked を含む）")}>
+        {tr("変更")}
+        {wt.dirty}
+      </span>{/if}
   {:else if repo}
-    <span class="item muted">git の管理外</span>
+    <span class="item muted">{tr("git の管理外")}</span>
+  {/if}
+  {#if blockedCount > 0}
+    <button
+      class="item blocked"
+      title={tr("対応待ちのターミナル（Ctrl+Shift+M で次へ）")}
+      aria-haspopup="menu"
+      aria-expanded={blockedMenuOpen}
+      onclick={(e) => onblocked(e.currentTarget)}
+    >
+      {tr("対応待ち")}
+      {blockedCount}
+    </button>
   {/if}
 
   <span class="spacer"></span>
@@ -40,14 +59,16 @@
   {#if repos.notice}
     <span class="item notice" class:error={repos.notice.error} title={repos.notice.detail}>{repos.notice.text}</span>
   {/if}
-  {#if repo?.busy}<span class="item">{repo.busy}中…</span>{/if}
+  {#if repo?.busy}<span class="item">{tr("{0}中…", repo.busy)}</span>{/if}
   {#if repo?.fetching}
-    <span class="item">fetch 中…</span>
+    <span class="item">{tr("fetch 中…")}</span>
   {:else if repo?.fetchedAt}
-    <span class="item muted" title="最後に fetch した時刻">fetch: {relativeTime(repo.fetchedAt / 1000, now)}</span>
+    <span class="item muted" title={tr("最後に fetch した時刻")}>
+      fetch: {relativeTime(repo.fetchedAt / 1000, now)}
+    </span>
   {/if}
   {#if repo}
-    <button class="item path" title="パスをコピー" onclick={() => repos.copy(repo.selected, "パス")}>
+    <button class="item path" title={tr("パスをコピー")} onclick={() => repos.copy(repo.selected, tr("パス"))}>
       {repo.selected}
     </button>
     <span class="item muted">{repo.distro ?? defaultDistro ?? "WSL"}</span>
@@ -74,20 +95,33 @@
     line-height: 22px;
   }
   .branch,
-  .path {
+  .path,
+  .blocked {
     border: none;
     border-radius: 0;
     background: transparent;
     color: inherit;
     font-size: 12px;
   }
-  .branch {
+  .branch,
+  .blocked {
     color: var(--text);
   }
   .branch:hover,
-  .path:hover {
+  .path:hover,
+  .blocked:hover,
+  .blocked[aria-expanded="true"] {
     background: var(--sidebar-hover);
     color: var(--text);
+  }
+  .blocked::before {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-right: 5px;
+    border-radius: 50%;
+    background: #e8890c;
+    content: "";
   }
   .path {
     flex: 0 1 auto;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tr } from "./i18n.svelte";
   import { statusLabel, type AgentStatus } from "./agentStatus";
 
   interface Props {
@@ -18,7 +19,7 @@
     {#if shown.state === "blocked"}!{:else if shown.state === "error"}×{:else if shown.state === "done"}✓{/if}
   </span>
 {:else if unread}
-  <span class="mark unread" title="新しい出力" aria-label="新しい出力"></span>
+  <span class="mark unread" title={tr("新しい出力")} aria-label={tr("新しい出力")}></span>
 {/if}
 
 <style>

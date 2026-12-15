@@ -18,6 +18,7 @@
 </script>
 
 <script lang="ts">
+  import { tr } from "./i18n.svelte";
   import { onMount, untrack } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
   import FileIcon from "./FileIcon.svelte";
@@ -97,9 +98,12 @@
 
   function menuFor(path: string, dir: boolean): MenuItem[] {
     return [
-      ...(dir ? [] : [{ label: "開く", action: () => onopen(path, false) }, "separator" as const]),
-      { label: "パスをコピー", action: () => oncopy(path, "パス") },
-      { label: "相対パスをコピー", action: () => oncopy(path.slice(root.replace(/\/+$/, "").length + 1), "相対パス") },
+      ...(dir ? [] : [{ label: tr("開く"), action: () => onopen(path, false) }, "separator" as const]),
+      { label: tr("パスをコピー"), action: () => oncopy(path, tr("パス")) },
+      {
+        label: tr("相対パスをコピー"),
+        action: () => oncopy(path.slice(root.replace(/\/+$/, "").length + 1), tr("相対パス")),
+      },
     ];
   }
 </script>
@@ -107,7 +111,7 @@
 {#snippet tree(dir: string, depth: number)}
   {@const list = entries.get(dir)}
   {#if list === "loading" || list === undefined}
-    <li class="none" style:padding-left="{depth * 14 + 22}px">読み込み中…</li>
+    <li class="none" style:padding-left="{depth * 14 + 22}px">{tr("読み込み中…")}</li>
   {:else if "error" in list}
     <li class="none error" style:padding-left="{depth * 14 + 22}px" title={list.error}>{list.error}</li>
   {:else}
@@ -137,14 +141,14 @@
         {@render tree(path, depth + 1)}
       {/if}
     {/each}
-    {#if list.length === 0}<li class="none" style:padding-left="{depth * 14 + 22}px">（空）</li>{/if}
+    {#if list.length === 0}<li class="none" style:padding-left="{depth * 14 + 22}px">{tr("（空）")}</li>{/if}
   {/if}
 {/snippet}
 
 <div class="files">
   <div class="head">
     <span class="root" title={root}>{root}</span>
-    <button class="icon" title="読み直す" onclick={() => refresh()}>↻</button>
+    <button class="icon" title={tr("読み直す")} onclick={() => refresh()}>↻</button>
   </div>
   <ul role="tree">
     {@render tree(root, 0)}

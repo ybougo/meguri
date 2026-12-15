@@ -1,3 +1,4 @@
+import { tr } from "./i18n.svelte";
 import { mostUrgent, type AgentStatus } from "./agentStatus";
 import { gitDiscard, type Change } from "./files";
 import { writeText } from "./clipboard";
@@ -35,8 +36,10 @@ export interface TermTab {
   id: number;
   /** シェルが設定したタイトル（OSC 0/2）。未設定なら空 */
   title: string;
+  /** プリセットから開いたタブに出す名前 */
+  presetName: string | null;
   /** 既定の名前（ターミナル 1、2…） */
-  fallback: string;
+  sequence: number;
   exited: boolean;
   /** 見ていない間に出力があった */
   unread: boolean;
@@ -44,7 +47,9 @@ export interface TermTab {
   status: AgentStatus | null;
   /** 出している区画。どの区画にもなければ null（裏で動き続けている） */
   pane: number | null;
-  /** 起動してプロンプトが出たら一度だけ打ち込むコマンド（AI に頼むとき）。なければ null */
+  /** 表に出ているターミナルにもキー入力を戻せるよう、対応待ちに移るたびに更新する */
+  focusRequest: number;
+  /** 起動時に実行するコマンド。なければ null */
   command: string | null;
 }
 
@@ -156,7 +161,12 @@ export function baseName(path: string): string {
 }
 
 export function termLabel(t: TermTab): string {
-  return t.title || t.fallback;
+  return t.presetName ?? (t.title || tr("ターミナル {0}", t.sequence));
+}
+
+export function worktreeLabel(repo: Repo, path: string): string {
+  const worktree = repo.status?.kind === "repo" ? repo.status.worktrees.find((w) => w.path === path) : null;
+  return worktree?.branch ?? (worktree?.head ? worktree.head.slice(0, 7) : baseName(path));
 }
 
 export function worktreeItems(repo: Repo): WorktreeItem[] {
@@ -202,6 +212,17 @@ export class Repos {
 
   get focusedPane(): Pane | null {
     return this.panes.find((p) => p.id === this.focusedPaneId) ?? null;
+  }
+
+  /** 対応を待っているターミナルをリポジトリ・worktree・タブの順に並べる */
+  get blockedTerminals() {
+    return this.list.flatMap((repo) =>
+      repo.groups.flatMap((group) =>
+        group.terms
+          .filter((term) => !term.exited && term.status?.state === "blocked")
+          .map((term) => ({ repo, group, term })),
+      ),
+    );
   }
 
   find(repoId: number): Repo | undefined {
@@ -332,7 +353,7 @@ export class Repos {
   async discard(repoId: number, worktree: string, change: Change): Promise<string | null> {
     try {
       await gitDiscard(this.find(repoId)?.distro ?? null, worktree, change);
-      this.notify(`${change.kind === "U" ? "削除しました" : "変更を破棄しました"}: ${change.path}`);
+      this.notify(`${change.kind === "U" ? tr("削除しました") : tr("変更を破棄しました")}: ${change.path}`);
       for (const pane of [...this.panes]) {
         for (const d of [...pane.docs]) {
           if (d.kind === "diff" && d.worktree === worktree && d.path === change.path) this.closeDoc(d.id);
@@ -341,8 +362,8 @@ export class Repos {
       void this.refresh(repoId);
       return null;
     } catch (e) {
-      this.notifyError("破棄できません", e);
-      return `破棄できません: ${errorLine(e)}`;
+      this.notifyError(tr("破棄できません"), e);
+      return tr("破棄できません: {0}", errorLine(e));
     }
   }
 
@@ -571,7 +592,7 @@ export class Repos {
     } catch (e) {
       error = String(e);
     }
-    if (status?.kind === "no_dir") throw new Error(`フォルダが見つかりません: ${loc.path}`);
+    if (status?.kind === "no_dir") throw new Error(tr("フォルダが見つかりません: {0}", loc.path));
 
     if (status?.kind === "repo") {
       const common = status.common_dir;
@@ -711,7 +732,7 @@ export class Repos {
   }
 
   /** 区画にターミナルを開く（区画の worktree で） */
-  addTerminal(paneId: number | null, command: string | null = null) {
+  addTerminal(paneId: number | null, command: string | null = null, presetName: string | null = null) {
     const pane = this.pane(paneId);
     const repo = pane && this.find(pane.repoId);
     if (!pane || !repo) return;
@@ -725,11 +746,13 @@ export class Repos {
     group.terms.push({
       id,
       title: "",
-      fallback: `ターミナル ${group.seq}`,
+      presetName,
+      sequence: group.seq,
       exited: false,
       unread: false,
       status: null,
       pane: pane.id,
+      focusRequest: 0,
       command,
     });
     group.activeTermId = id;
@@ -748,6 +771,29 @@ export class Repos {
     found.term.unread = false;
     this.focusPane(pane.id);
     this.onchange();
+  }
+
+  /** 対応待ちのターミナルに移る。裏にあるときは、その worktree を表示して引き取る */
+  jumpToBlockedTerminal(termId: number) {
+    const found = this.termById(termId);
+    if (!found || found.term.exited || found.term.status?.state !== "blocked") return;
+    const { repo, group, term } = found;
+    if (term.pane === null) {
+      this.selectWorktree(repo.id, group.path);
+      term.pane = this.focusedPaneId;
+    }
+    this.selectTerminal(term.id);
+    term.focusRequest += 1;
+  }
+
+  /** 今のターミナルの次に並ぶ対応待ちへ移る。末尾から先頭へ戻る */
+  nextBlockedTerminal() {
+    const blocked = this.blockedTerminals;
+    if (blocked.length === 0) return;
+    const pane = this.focusedPane;
+    const current = pane?.activeDocId == null ? pane?.activeTermId : null;
+    const i = blocked.findIndex(({ term }) => term.id === current);
+    this.jumpToBlockedTerminal(blocked[(i + 1) % blocked.length].term.id);
   }
 
   /** ターミナルを閉じる（シェルも止まる）。区画が空になり、ほかに区画があれば区画も閉じる */
@@ -927,7 +973,7 @@ export class Repos {
         try {
           const status = await repoStatus(repo.distro, repo.path);
           this.setRepoStatus(repo, status);
-          repo.error = status.kind === "no_dir" ? `フォルダが見つかりません: ${repo.path}` : "";
+          repo.error = status.kind === "no_dir" ? tr("フォルダが見つかりません: {0}", repo.path) : "";
         } catch (e) {
           repo.error = String(e);
         }
@@ -1003,7 +1049,7 @@ export class Repos {
     }
     this.addTerminal(pane.id, command);
     this.focusPane(pane.id);
-    this.notify(`${cli} に conflict の解決を頼みました（${files.length} 件）`);
+    this.notify(tr("{0} に conflict の解決を頼みました（{1} 件）", cli, files.length));
   }
 
   /** worktree で git の操作をして、結果を知らせる */
@@ -1014,10 +1060,10 @@ export class Repos {
     let ok = false;
     try {
       const out = await repoOp(repo.distro, path, op);
-      this.notify(out ? `${label}: ${out}` : `${label}しました`);
+      this.notify(out ? `${label}: ${out}` : tr("{0}しました", label));
       ok = true;
     } catch (e) {
-      this.notifyError(`${label}に失敗`, e);
+      this.notifyError(tr("{0}に失敗", label), e);
     } finally {
       repo.busy = "";
     }
@@ -1037,11 +1083,11 @@ export class Repos {
     if (known?.worktree) {
       if (known.worktree !== repo.selected) {
         this.selectWorktree(repoId, known.worktree);
-        this.notify(`「${branch}」は別の worktree で使っているので、そちらに移りました`);
+        this.notify(tr("「{0}」は別の worktree で使っているので、そちらに移りました", branch));
       }
       return;
     }
-    await this.runOp(repoId, repo.selected, { op: "switch", branch }, `「${branch}」に切り替え`);
+    await this.runOp(repoId, repo.selected, { op: "switch", branch }, tr("「{0}」に切り替え", branch));
   }
 
   /** リモートのブランチから追跡ブランチを作って切り替える（`git switch --track origin/x`） */
@@ -1052,7 +1098,7 @@ export class Repos {
       repoId,
       repo.selected,
       { op: "track", remote_branch: remoteBranch },
-      `「${remoteBranch}」に切り替え`,
+      tr("「{0}」に切り替え", remoteBranch),
     );
   }
 
@@ -1061,18 +1107,18 @@ export class Repos {
     if (!repo) return;
     try {
       await openInGitKraken(repo.distro, path);
-      this.notify(`GitKraken で開きます: ${path}`);
+      this.notify(tr("GitKraken で開きます: {0}", path));
     } catch (e) {
-      this.notifyError("GitKraken を開けません", e);
+      this.notifyError(tr("GitKraken を開けません"), e);
     }
   }
 
   async copy(text: string, what: string) {
     try {
       await writeText(text);
-      this.notify(`${what}をコピーしました: ${text}`);
+      this.notify(tr("{0}をコピーしました: {1}", what, text));
     } catch (e) {
-      this.notifyError("コピーできません", e);
+      this.notifyError(tr("コピーできません"), e);
     }
   }
 

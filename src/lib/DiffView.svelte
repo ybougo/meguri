@@ -11,6 +11,7 @@
 </script>
 
 <script lang="ts">
+  import { tr } from "./i18n.svelte";
   import { goToNextChunk, goToPreviousChunk, MergeView, unifiedMergeView } from "@codemirror/merge";
   import { EditorState, Prec } from "@codemirror/state";
   import { EditorView } from "@codemirror/view";
@@ -125,6 +126,7 @@
       const [h, w] = await Promise.all([
         gitHeadText(gitDistro, worktree, orig ?? path),
         readTextFile(distro, file).catch((e) => {
+          // Rust 側のエラーを判定するため、画面の表示言語に合わせて変えない
           if (String(e).includes("開けません")) return null;
           throw e;
         }),
@@ -183,16 +185,20 @@
       {/if}{path}
     </span>
     <span class="note">
-      {added ? "新規ファイル（HEAD にない）" : deleted ? "削除したファイル（HEAD の内容）" : "HEAD ↔ 作業中のファイル"}
+      {added
+        ? tr("新規ファイル（HEAD にない）")
+        : deleted
+          ? tr("削除したファイル（HEAD の内容）")
+          : tr("HEAD ↔ 作業中のファイル")}
     </span>
     <span class="spacer"></span>
     {#if !added && !deleted}
-      <button title="前の変更" onclick={() => jump(false)}>↑</button>
-      <button title="次の変更" onclick={() => jump(true)}>↓</button>
+      <button title={tr("前の変更")} onclick={() => jump(false)}>↑</button>
+      <button title={tr("次の変更")} onclick={() => jump(true)}>↓</button>
     {/if}
     <div class="modes" role="tablist" class:hidden={added || deleted}>
       <button class:on={mode === "split"} role="tab" aria-selected={mode === "split"} onclick={() => setMode("split")}>
-        左右
+        {tr("左右")}
       </button>
       <button
         class:on={mode === "unified"}
@@ -200,21 +206,21 @@
         aria-selected={mode === "unified"}
         onclick={() => setMode("unified")}
       >
-        1 列
+        {tr("1 列")}
       </button>
     </div>
-    {#if !deleted}<button title="ファイルを開く（編集できます）" onclick={onopen}>開く</button>{/if}
+    {#if !deleted}<button title={tr("ファイルを開く（編集できます）")} onclick={onopen}>{tr("開く")}</button>{/if}
     <button
       class="danger"
       title={question
-        ? "変更を破棄して HEAD の内容に戻す（元に戻せません）"
-        : "conflict しているファイルは破棄できません"}
+        ? tr("変更を破棄して HEAD の内容に戻す（元に戻せません）")
+        : tr("conflict しているファイルは破棄できません")}
       disabled={!question || discarding}
       onclick={discard}
     >
-      {status === "U" ? "削除" : "破棄"}
+      {status === "U" ? tr("削除") : tr("破棄")}
     </button>
-    <button title="読み直す" onclick={() => load()}>↻</button>
+    <button title={tr("読み直す")} onclick={() => load()}>↻</button>
   </div>
   {#if error}<p class="error">{error}</p>{/if}
   <div class="editor" class:split={mode === "split"} bind:this={host}></div>

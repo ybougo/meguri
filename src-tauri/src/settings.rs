@@ -12,6 +12,8 @@ pub struct Settings {
     pub repos: Vec<RepoEntry>,
     /// 最後に表示していたリポジトリ（repos の添字）
     pub active: Option<usize>,
+    /// 画面の言語（"ja"・"en"）
+    pub language: String,
     /// 自動 fetch の間隔（分）。0 なら自動では fetch しない
     pub fetch_interval_min: u32,
     /// 左の一覧の表示（"branch"・"worktree"・"files"・"changes"）
@@ -22,6 +24,8 @@ pub struct Settings {
     pub diff_mode: String,
     /// 競合の解決を頼む AI の CLI（"claude"・"codex"。最後に選んだもの）
     pub agent_cli: String,
+    /// リポジトリを閉じても残す起動プリセット
+    pub terminal_presets: Vec<RepoTerminalPresets>,
     /// 区画の並び（画面側の形のまま保存する。読めなければ区画 1 つで開く）
     pub layout: Option<serde_json::Value>,
 }
@@ -31,11 +35,13 @@ impl Default for Settings {
         Self {
             repos: Vec::new(),
             active: None,
+            language: "en".into(),
             fetch_interval_min: 5,
             sidebar_mode: "branch".into(),
             sidebar_hidden: false,
             diff_mode: "split".into(),
             agent_cli: "claude".into(),
+            terminal_presets: Vec::new(),
             layout: None,
         }
     }
@@ -50,6 +56,19 @@ pub struct RepoEntry {
     /// 最後に選んでいた worktree のパス
     #[serde(default)]
     pub selected: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RepoTerminalPresets {
+    pub distro: Option<String>,
+    pub path: String,
+    pub presets: Vec<TerminalPreset>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TerminalPreset {
+    pub name: String,
+    pub command: String,
 }
 
 fn settings_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {

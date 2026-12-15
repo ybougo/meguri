@@ -37,6 +37,7 @@ impl Ptys {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct OpenRequest {
     /// WSL のディストリビューション。None なら既定
     distro: Option<String>,
@@ -44,6 +45,8 @@ pub struct OpenRequest {
     cwd: String,
     cols: u16,
     rows: u16,
+    /// プロンプトを出す前にシェルが実行するプリセット
+    startup_command: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -67,7 +70,12 @@ pub fn pty_open(
     on_output: Channel<InvokeResponseBody>,
     on_exit: Channel<ExitInfo>,
 ) -> Result<u32, String> {
-    let args = meguri_core::wsl::shell_args(req.distro.as_deref(), &req.cwd).map_err(|e| e.to_string())?;
+    let distro = req.distro.as_deref();
+    let args = match req.startup_command.as_deref() {
+        Some(command) => meguri_core::wsl::startup_shell_args(distro, &req.cwd, command),
+        None => meguri_core::wsl::shell_args(distro, &req.cwd),
+    }
+    .map_err(|e| e.to_string())?;
     let pair = native_pty_system().openpty(size(req.cols, req.rows)).map_err(|e| format!("PTY を作れません: {e}"))?;
 
     let mut cmd = CommandBuilder::new(meguri_core::wsl::PROGRAM);
@@ -86,7 +94,8 @@ pub fn pty_open(
 
     let id = ptys.next_id.fetch_add(1, Ordering::Relaxed) + 1;
     ptys.sessions.lock().map_err(|e| e.to_string())?.insert(id, Session { master: pair.master, writer, killer });
-    log::write(&app, &format!("pty {id}: 起動 ({} {})", meguri_core::wsl::PROGRAM, args.join(" ")));
+    // 起動プリセットのコマンドはログに書かない
+    log::write(&app, &format!("pty {id}: 起動 (distro {distro:?}, cwd {:?})", req.cwd));
 
     let (tx, rx) = mpsc::channel::<Vec<u8>>();
     let reader_thread = std::thread::spawn(move || {
