@@ -3,7 +3,7 @@
   import { EditorView } from "@codemirror/view";
   import { onMount } from "svelte";
   import { revealLine, viewerExtensions } from "./editor";
-  import { pollWhileActive } from "./poll.svelte";
+  import { coalesce, pollWhileActive } from "./poll.svelte";
   import { CONFLICT, fileMtime, readTextFile, writeTextFile } from "./files";
 
   interface Props {
@@ -56,11 +56,21 @@
     saved = view.state.doc;
   }
 
-  async function load(initial = false) {
+  /**
+   * 読む。initial は開いたとき、manual は利用者が読み直しを選んだとき（保存していない変更は捨てる）、
+   * auto はほかで書き換えられたのに気づいたとき（読んでいる間に編集・保存されていたら上書きせずに知らせる）
+   */
+  async function load(how: "initial" | "manual" | "auto") {
+    const before = view?.state.doc;
     try {
       const f = await readTextFile(distro, path);
+      if (how === "auto" && view && view.state.doc !== before) {
+        // mtime は古いままにしておく（保存しようとすると、書き換えられていたことに気づける）
+        external = true;
+        return;
+      }
       error = "";
-      if (initial) {
+      if (how === "initial") {
         readOnly = f.lossy;
         extensions = [
           ...viewerExtensions(path, {
@@ -110,6 +120,9 @@
     }
   }
 
+  /** ほかで書き換えられたのに気づいたときの読み直し（2 秒ごとの確認と重なっても 1 本ずつ） */
+  const autoLoad = coalesce(() => load("auto"));
+
   /** ほかで（ターミナルのエージェントが）書き換えたら読み直す。保存していない変更があるときは知らせるだけ */
   async function check() {
     if (document.visibilityState !== "visible" || !view || saving) return;
@@ -117,12 +130,12 @@
     if (m === null) error = "ファイルが見つかりません（消えたか、名前が変わりました）";
     else if (mtime !== null && m !== mtime) {
       if (dirty) external = true;
-      else void load();
+      else void autoLoad();
     }
   }
 
   onMount(() => {
-    void load(true);
+    void load("initial");
     return () => {
       view?.destroy();
       view = null;
@@ -151,18 +164,20 @@
     {#if !readOnly}<button title="保存（Ctrl+S）" disabled={!dirty} onclick={() => save()}>保存</button>{/if}
     {#if ondiff}<button title="HEAD との差分を開く" onclick={ondiff}>差分</button>{/if}
     <button title="パスをコピー" onclick={() => oncopy(path, "パス")}>コピー</button>
-    <button title={dirty ? "読み直す（保存していない変更は捨てます）" : "読み直す"} onclick={() => load()}>↻</button>
+    <button title={dirty ? "読み直す（保存していない変更は捨てます）" : "読み直す"} onclick={() => load("manual")}>
+      ↻
+    </button>
   </div>
   {#if conflict}
     <p class="warn">
       開いた後にほかで書き換えられたので、保存していません。
       <button onclick={() => save(true)}>上書きする</button>
-      <button onclick={() => load()}>読み直す（この変更は捨てる）</button>
+      <button onclick={() => load("manual")}>読み直す（この変更は捨てる）</button>
     </p>
   {:else if external}
     <p class="warn">
       ほかで書き換えられました（このタブには保存していない変更があります）。
-      <button onclick={() => load()}>読み直す（この変更は捨てる）</button>
+      <button onclick={() => load("manual")}>読み直す（この変更は捨てる）</button>
       <button onclick={() => (external = false)}>このまま編集する</button>
     </p>
   {/if}

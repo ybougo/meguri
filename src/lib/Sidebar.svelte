@@ -382,7 +382,7 @@
       activePath={activeDoc?.kind === "diff" ? activeDoc.path : null}
       ondiff={(c, preview) => repos.openDiff(c, preview)}
       onopen={(path) => repos.openFile(path)}
-      ondiscard={async (c) => void (await repos.discard(repo.id, repo.selected, c))}
+      ondiscard={(c) => repos.discard(repo.id, repo.selected, c)}
       oncopy={(text, what) => repos.copy(text, what)}
       onmenu={openMenu}
     />

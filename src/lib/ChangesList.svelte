@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import FileIcon from "./FileIcon.svelte";
+  import { coalesce } from "./poll.svelte";
   import { discardQuestion, gitChanges, joinPath, type Change } from "./files";
   import type { MenuItem } from "./menu";
 
@@ -14,8 +15,8 @@
     /** 差分を開く。preview なら仮のタブ（1 回のクリック）、そうでなければ確定（ダブルクリック） */
     ondiff: (change: Change, preview: boolean) => void;
     onopen: (path: string) => void;
-    /** 変更を破棄する（確認は済んでいる）。終わったら一覧を取り直す */
-    ondiscard: (change: Change) => Promise<void>;
+    /** 変更を破棄する（確認は済んでいる）。成功したら null、失敗したら理由の 1 行。終わったら一覧を取り直す */
+    ondiscard: (change: Change) => Promise<string | null>;
     oncopy: (text: string, what: string) => void;
     onmenu: (e: MouseEvent | KeyboardEvent, items: MenuItem[]) => void;
   }
@@ -23,7 +24,8 @@
 
   let changes = $state<Change[] | null>(null);
   let error = $state("");
-  let loading = false;
+  /** 破棄に失敗した理由（次に破棄するか、worktree が変わるまで出す） */
+  let failure = $state("");
   /** 最後に出した一覧（取り直したときに変わったかを見る） */
   let lastJson = "";
 
@@ -36,9 +38,8 @@
     C: "競合",
   };
 
-  async function load() {
-    if (loading) return;
-    loading = true;
+  /** 一覧を取り直す（5 秒ごとの取り直しと重なっても 1 本ずつ。worktree が途中で変わったら読み直す） */
+  const load = coalesce(async () => {
     const at = root;
     try {
       const list = await gitChanges(gitDistro, at);
@@ -52,16 +53,15 @@
       error = "";
     } catch (e) {
       error = String(e);
-    } finally {
-      loading = false;
     }
-  }
+  });
 
   // worktree が変わったら読み直す（root 以外に依存しないよう untrack する）
   $effect(() => {
     void root;
     untrack(() => {
       changes = null;
+      failure = "";
       void load();
     });
   });
@@ -104,7 +104,8 @@
   async function discard(c: Change) {
     const q = discardQuestion(c);
     if (!q || !confirm(q)) return;
-    await ondiscard(c);
+    failure = "";
+    failure = (await ondiscard(c)) ?? "";
     await load();
   }
 </script>
@@ -115,6 +116,7 @@
     <span class="hint">HEAD との差（未追跡を含む）</span>
     <button class="icon" title="読み直す" onclick={() => load()}>↻</button>
   </div>
+  {#if failure}<p class="error" title={failure}>{failure}</p>{/if}
   {#if error}<p class="error" title={error}>{error}</p>{/if}
   <ul>
     {#if changes === null}

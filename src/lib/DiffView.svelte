@@ -16,7 +16,7 @@
   import { EditorView } from "@codemirror/view";
   import { onMount } from "svelte";
   import { viewerExtensions } from "./editor";
-  import { pollWhileActive } from "./poll.svelte";
+  import { coalesce, pollWhileActive } from "./poll.svelte";
   import { discardQuestion, fileMtime, gitHeadText, joinPath, readTextFile, type Change } from "./files";
 
   interface Props {
@@ -108,7 +108,8 @@
     if (s) s.scrollTop = top;
   }
 
-  async function load() {
+  /** HEAD と作業中のファイルを読み直す（2 秒ごとの確認と重なっても 1 本ずつ） */
+  const load = coalesce(async () => {
     try {
       const file = joinPath(worktree, path);
       const [h, w] = await Promise.all([
@@ -127,7 +128,7 @@
     } catch (e) {
       error = String(e);
     }
-  }
+  });
 
   function setMode(next: DiffMode) {
     mode = next;

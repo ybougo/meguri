@@ -18,6 +18,7 @@ import {
   type Zone,
 } from "./layout";
 import type { RepoEntry } from "./settings";
+import { coalesce } from "./poll.svelte";
 
 /** worktree の中の 1 つのターミナル */
 export interface TermTab {
@@ -104,7 +105,6 @@ export interface Repo {
   /** 最後に fetch を試みた時刻（ms） */
   fetchedAt: number | null;
   fetching: boolean;
-  refreshing: boolean;
   /** 実行中の操作（pull など）。なければ空 */
   busy: string;
   /** 選んでいる worktree のパス */
@@ -133,6 +133,10 @@ let nextId = 1;
 
 /** リポジトリごとの、最後に入れ替えた状態の JSON（画面の描き直しには使わない） */
 const statusJson = new WeakMap<Repo, string>();
+
+/** リポジトリ（ID）ごとの状態の取り直し（画面の描き直しには使わない） */
+// eslint-disable-next-line svelte/prefer-svelte-reactivity
+const refreshers = new Map<number, () => Promise<void>>();
 
 export function baseName(path: string): string {
   if (path === "~" || path === "/") return path;
@@ -527,7 +531,6 @@ export class Repos {
       fetchError: "",
       fetchedAt: null,
       fetching: false,
-      refreshing: false,
       busy: "",
       selected,
       groups: [],
@@ -898,20 +901,27 @@ export class Repos {
     repo.status = status;
   }
 
-  /** worktree の一覧と状態を取り直す */
-  async refresh(repoId: number) {
-    const repo = this.find(repoId);
-    if (!repo || repo.refreshing) return;
-    repo.refreshing = true;
-    try {
-      const status = await repoStatus(repo.distro, repo.path);
-      this.setRepoStatus(repo, status);
-      repo.error = status.kind === "no_dir" ? `フォルダが見つかりません: ${repo.path}` : "";
-    } catch (e) {
-      repo.error = String(e);
-    } finally {
-      repo.refreshing = false;
+  /**
+   * worktree の一覧と状態を取り直す。リポジトリごとに 1 本ずつ動かし、取り直している間に頼まれたら（pull の後など）
+   * 終わった後にもう一度取り直す
+   */
+  refresh(repoId: number): Promise<void> {
+    let run = refreshers.get(repoId);
+    if (!run) {
+      run = coalesce(async () => {
+        const repo = this.find(repoId);
+        if (!repo) return;
+        try {
+          const status = await repoStatus(repo.distro, repo.path);
+          this.setRepoStatus(repo, status);
+          repo.error = status.kind === "no_dir" ? `フォルダが見つかりません: ${repo.path}` : "";
+        } catch (e) {
+          repo.error = String(e);
+        }
+      });
+      refreshers.set(repoId, run);
     }
+    return run();
   }
 
   /** git fetch。失敗しても次の周期まで再試行しない */
