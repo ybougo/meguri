@@ -3,7 +3,9 @@
   import { EditorState, Text, type Extension } from "@codemirror/state";
   import { EditorView } from "@codemirror/view";
   import { onMount, untrack } from "svelte";
-  import { revealLine, viewerExtensions } from "./editor";
+  import { revealLine, selectedLines, viewerExtensions } from "./editor";
+  import AgentNote from "./AgentNote.svelte";
+  import { lineNote, type AgentTargets, type LineRef } from "./agent";
   import { setOriginal } from "./changeGutter";
   import { coalesce, pollWhileActive } from "./poll.svelte";
   import { CONFLICT, fileMtime, gitHeadText, readTextFile, writeTextFile, type HeadRef } from "./files";
@@ -28,8 +30,40 @@
     head: HeadRef | null;
     /** 開いたときにファイルがなかった（消したファイル・名前を変える前のパスなら、差分に切り替えられる） */
     onmissing?: () => void;
+    /** この worktree の、指示の送り先の候補 */
+    agentTargets: () => AgentTargets;
+    /** 指示に書くパス（送り先の worktree からの相対パス） */
+    notePath: string;
+    /** 選んだ行への指示を送る（dest は送り先） */
+    onagent: (text: string, dest: string) => void;
   }
-  let { distro, path, label, line, oncopy, ondirty, ondiff, active, head, onmissing }: Props = $props();
+  let {
+    distro,
+    path,
+    label,
+    line,
+    oncopy,
+    ondirty,
+    ondiff,
+    active,
+    head,
+    onmissing,
+    agentTargets,
+    notePath,
+    onagent,
+  }: Props = $props();
+
+  /** 選んでいる行。選んでいなければ null */
+  let selection = $state<LineRef | null>(null);
+  /** 指示を書いている行 */
+  let noting = $state<LineRef | null>(null);
+
+  function sendNote(comment: string, dest: string) {
+    if (!noting) return;
+    // 保存していない編集があると、行番号と中身がファイルと違うことがあるので、中身も添える
+    onagent(lineNote({ ...noting, unsaved: dirty }, comment), dest);
+    noting = null;
+  }
 
   let host: HTMLDivElement;
   let view: EditorView | null = null;
@@ -117,6 +151,10 @@
           }),
           EditorView.updateListener.of((u) => {
             if (u.docChanged && saved) setDirty(!u.state.doc.eq(saved));
+            if (u.selectionSet || u.docChanged) {
+              const lines = selectedLines(u.state);
+              selection = lines && { path: notePath, side: "work", ...lines };
+            }
           }),
         ];
         view = new EditorView({ parent: host, state: EditorState.create({ doc: f.text, extensions }) });
@@ -195,23 +233,40 @@
 </script>
 
 <div class="file">
-  <div class="bar">
-    <span class="path" title={path}>{label}</span>
-    {#if dirty}<span class="dirty" title={tr("保存していない変更があります（Ctrl+S で保存）")}>●</span>{/if}
-    {#if readOnly}<span class="note">{tr("UTF-8 として読めない部分があるので編集できません")}</span>{/if}
-    {#if note && !readOnly}<span class="note">{note}</span>{/if}
-    <span class="spacer"></span>
-    {#if !readOnly}<button title={tr("保存（Ctrl+S）")} disabled={!dirty} onclick={() => save()}>
-        {tr("保存")}
-      </button>{/if}
-    {#if ondiff}<button title={tr("HEAD との差分を開く")} onclick={ondiff}>{tr("差分")}</button>{/if}
-    <button title={tr("パスをコピー")} onclick={() => oncopy(path, tr("パス"))}>{tr("コピー")}</button>
-    <button
-      title={dirty ? tr("読み直す（保存していない変更は捨てます）") : tr("読み直す")}
-      onclick={() => load("manual")}
-    >
-      ↻
-    </button>
+  <div class="head">
+    <div class="bar">
+      <span class="path" title={path}>{label}</span>
+      {#if dirty}<span class="dirty" title={tr("保存していない変更があります（Ctrl+S で保存）")}>●</span>{/if}
+      {#if readOnly}<span class="note">{tr("UTF-8 として読めない部分があるので編集できません")}</span>{/if}
+      {#if note && !readOnly}<span class="note">{note}</span>{/if}
+      <span class="spacer"></span>
+      {#if !readOnly}<button title={tr("保存（Ctrl+S）")} disabled={!dirty} onclick={() => save()}>
+          {tr("保存")}
+        </button>{/if}
+      <button
+        title={selection
+          ? tr("選んだ行についてエージェントに指示する")
+          : tr("行を選ぶと、その行についてエージェントに指示できます")}
+        disabled={!selection}
+        onclick={() => (noting = selection)}
+      >
+        {tr("エージェントへ")}
+      </button>
+      {#if ondiff}<button title={tr("HEAD との差分を開く")} onclick={ondiff}>{tr("差分")}</button>{/if}
+      <button title={tr("パスをコピー")} onclick={() => oncopy(path, tr("パス"))}>{tr("コピー")}</button>
+      <button
+        title={dirty ? tr("読み直す（保存していない変更は捨てます）") : tr("読み直す")}
+        onclick={() => load("manual")}
+      >
+        ↻
+      </button>
+    </div>
+    {#if noting}<AgentNote
+        target={noting}
+        targets={agentTargets()}
+        onsend={sendNote}
+        oncancel={() => (noting = null)}
+      />{/if}
   </div>
   {#if conflict}
     <p class="warn">

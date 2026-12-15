@@ -102,6 +102,20 @@ export function viewerExtensions(path: string, opts: EditorOptions = { readOnly:
   ];
 }
 
+/**
+ * 選んでいる行（1 から）と中身。何も選んでいなければ null。
+ * 選んだ範囲が行の頭で終わるとき（行をまるごと選んだとき）は、その行は含めない
+ */
+export function selectedLines(state: EditorState): { from: number; to: number; text: string } | null {
+  const sel = state.selection.main;
+  if (sel.empty) return null;
+  const doc = state.doc;
+  const first = doc.lineAt(sel.from);
+  let last = doc.lineAt(sel.to);
+  if (last.from === sel.to && last.number > first.number) last = doc.line(last.number - 1);
+  return { from: first.number, to: last.number, text: doc.sliceString(first.from, last.to) };
+}
+
 /** 中身を差し替える（スクロールの位置は残す） */
 export function replaceDoc(view: EditorView, text: string) {
   const top = view.scrollDOM.scrollTop;

@@ -20,6 +20,9 @@
     focused: boolean;
     /** 同じタブからもキー入力を戻せるよう、対応待ちに移るたびに更新される */
     focusRequest: number;
+    /** 入力欄に貼る文。貼ったら onpasted を呼ぶ */
+    pasteRequest?: { id: number; text: string } | null;
+    onpasted?: () => void;
     ontitle?: (title: string) => void;
     /** 裏に回っている間に出力があった */
     onunread?: () => void;
@@ -41,6 +44,8 @@
     active,
     focused,
     focusRequest,
+    pasteRequest = null,
+    onpasted,
     ontitle,
     onunread,
     onlink,
@@ -380,6 +385,15 @@
       cancelAnimationFrame(frame);
       disableWebgl();
     };
+  });
+
+  // 差分からの指示を入力欄に貼る（括弧付き貼り付けに対応したプログラムには、改行を含めて 1 つの入力として渡る）
+  $effect(() => {
+    const request = pasteRequest;
+    const t = term;
+    if (!request || !t) return;
+    t.paste(request.text);
+    onpasted?.();
   });
 
   // ほかのウィンドウから Meguri に戻ったら、フォーカスしている区画の終わった知らせを見たことにする

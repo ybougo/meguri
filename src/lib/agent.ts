@@ -1,12 +1,20 @@
 import { tr } from "./i18n.svelte";
 /**
  * ターミナルで動かす AI の CLI に作業を頼む（新しいターミナルを開き、依頼文を引数にして起動する）。
- * どちらも `<cli> "依頼文"` で対話の画面を開き、依頼文を最初の入力として受け取る。
+ * Claude Code と Codex CLI は `<cli> "依頼文"`、Copilot CLI は `copilot -i "依頼文"` で対話の画面を開き、
+ * 依頼文を最初の入力として受け取る（Copilot CLI は引数をサブコマンドとして読むので -i が要る）。
  */
 
-export type AgentCli = "claude" | "codex";
+export type AgentCli = "claude" | "codex" | "copilot";
 
-export const AGENT_CLIS: AgentCli[] = ["claude", "codex"];
+export const AGENT_CLIS: AgentCli[] = ["claude", "codex", "copilot"];
+
+/** タブに出す名前（起動プリセットと同じ） */
+export const AGENT_NAMES: Record<AgentCli, string> = {
+  claude: "Claude Code",
+  codex: "Codex CLI",
+  copilot: "GitHub Copilot CLI",
+};
 
 /** 依頼文に並べるファイルの数（多いときは残りを数だけ書く） */
 const MAX_FILES = 20;
@@ -14,11 +22,12 @@ const MAX_FILES = 20;
 /**
  * シェルに打ち込むコマンド。依頼文は 1 行にして単一引用符で囲む（中の `'` は `'\''` にする）。
  * 打ち込んだ文字は端末とシェルが読むので、引用符の中でも制御文字は効く（Ctrl+C で行を捨てる、CR で実行するなど）。
- * 依頼文にはファイル名やコミットの件名が入り、そこには制御文字を含められるため、改行も含めてすべて空白にする
+ * 依頼文にはファイル名やコミットの件名が入り、そこには制御文字を含められるため、改行も含めてすべて空白にする。
+ * 行・段落の区切り（U+2028・U+2029）も、シェルの引数として渡すときに拒まれるので空白にする
  */
 export function agentCommand(cli: AgentCli, prompt: string): string {
-  const line = prompt.replace(/\s*\p{Cc}[\s\p{Cc}]*/gu, " ").trim();
-  return `${cli} '${line.replaceAll("'", `'\\''`)}'`;
+  const line = prompt.replace(/\s*[\p{Cc}\u2028\u2029][\s\p{Cc}\u2028\u2029]*/gu, " ").trim();
+  return `${cli === "copilot" ? "copilot -i" : cli} '${line.replaceAll("'", `'\\''`)}'`;
 }
 
 /** conflict したファイルの並び（多ければ残りは数だけ） */
@@ -55,4 +64,53 @@ export function conflictPrompt(files: string[], stash: { hash: string; subject: 
     tr("（エディタが開いて止まらないよう GIT_EDITOR=true を付け、メッセージは git が用意したものを使う。") +
     tr("rebase の途中でまた conflict したら、同じように直して続ける）。終わったら、どう直したかを短く教えてください。")
   );
+}
+
+/** 指示の送り先の候補。value は `term:<ターミナルの id>`（入力欄に貼る）か `new:<CLI>`（新しく起動して渡す） */
+export interface AgentTargets {
+  options: { value: string; label: string }[];
+  /** 最初に選んでおく送り先 */
+  initial: string;
+}
+
+/** 差分・ファイルで選んだ行。side は HEAD の側か作業中のファイルの側か（行番号はその側のもの） */
+export interface LineRef {
+  /** worktree からのパス */
+  path: string;
+  side: "head" | "work";
+  /** 1 から。from ≦ to */
+  from: number;
+  to: number;
+  /** 選んだ行の中身（HEAD の側・保存していない編集を含むときだけ文に入れる。エージェントがファイルから読めないため） */
+  text: string;
+  /** ファイルの表示で、保存していない編集がある（行番号と中身がファイルと違うことがある） */
+  unsaved?: boolean;
+}
+
+/** 行の場所の書き方（`src/a.ts:10-12`）。画面にも文にも使う */
+export function lineLabel(ref: LineRef): string {
+  const lines = ref.from === ref.to ? `${ref.from}` : `${ref.from}-${ref.to}`;
+  const label = `${ref.path}:${lines}`;
+  return ref.side === "head" ? tr("{0}（HEAD）", label) : label;
+}
+
+/**
+ * エージェントの入力欄に貼る、選んだ行への指示。ファイル名・行番号・HEAD の中身には制御文字を含められ、
+ * 貼った文は端末が読むので、改行とタブのほかの制御文字は空白にする
+ */
+export function lineNote(ref: LineRef, comment: string): string {
+  const clean = (s: string) => s.replace(/[^\P{Cc}\n\t]/gu, " ");
+  const where =
+    ref.side === "head"
+      ? tr("{0} の HEAD での {1} 行目（作業中のファイルでは消した・書き換えた行）", ref.path, rangeText(ref))
+      : ref.unsaved
+        ? tr("{0} の {1} 行目（まだ保存していない編集を含む。中身は下のとおり）", ref.path, rangeText(ref))
+        : tr("{0} の {1} 行目", ref.path, rangeText(ref));
+  const body = tr("{0}について: {1}", where, comment.trim());
+  const quote = ref.side === "head" || ref.unsaved;
+  return clean(quote ? `${body}\n\n\`\`\`\n${ref.text}\n\`\`\`` : body);
+}
+
+function rangeText(ref: LineRef): string {
+  return ref.from === ref.to ? `${ref.from}` : tr("{0}〜{1}", ref.from, ref.to);
 }

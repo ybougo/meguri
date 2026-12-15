@@ -37,7 +37,7 @@
   import ConfirmDialog from "./lib/ConfirmDialog.svelte";
   import { askConfirm, confirmRequest } from "./lib/confirm.svelte";
   import { PresetCommandCache } from "./lib/pty";
-  import { AGENT_CLIS, type AgentCli } from "./lib/agent";
+  import { AGENT_CLIS, agentCommand, type AgentCli, type AgentTargets } from "./lib/agent";
   import { statusLabel } from "./lib/agentStatus";
   import ContextMenu from "./lib/ContextMenu.svelte";
   import { menuPosition, type MenuItem } from "./lib/menu";
@@ -201,6 +201,46 @@
       if (!(await askConfirm(message, { ok: tr("閉じる"), danger: true }))) return;
     }
     repos.closeDoc(d.id);
+  }
+
+  /**
+   * ファイルのある worktree（指示の送り先）。区画の worktree を切り替えてもファイルのタブは残るので、区画の worktree ではなく
+   * ファイルのパスで決める。git の worktree の外なら区画の worktree
+   */
+  function fileWorktree(d: DocTab, p: Pane): string {
+    return headOf(d.repoId, d.path)?.worktree ?? p.path;
+  }
+
+  /**
+   * 差分・ファイルからの指示の送り先の候補。worktree の動いているターミナル（エージェントが動いていないものはシェルと
+   * 添える）と、新しくエージェントを起動して渡すもの。最初は、エージェントが動いているターミナルがあればそれ、
+   * なければ最後に使った CLI を新しく起動する（シェルにそのまま貼ると、コマンドとして読まれてしまうため）
+   */
+  function agentTargets(repoId: number, worktree: string): AgentTargets {
+    const { terms, preferred } = repos.agentTargets(repoId, worktree);
+    return {
+      options: [
+        ...terms.map((t) => ({
+          value: `term:${t.id}`,
+          label: t.agent ? tr("{0} に貼る", termLabel(t)) : tr("{0} に貼る（シェル）", termLabel(t)),
+        })),
+        ...AGENT_CLIS.map((cli) => ({ value: `new:${cli}`, label: tr("新しく {0} を起動して渡す", cli) })),
+      ],
+      initial: preferred ? `term:${preferred.id}` : `new:${agentCli}`,
+    };
+  }
+
+  /** 指示を送る。新しく起動したときは、その CLI を次からの既定にする */
+  function sendToAgent(repoId: number, worktree: string, text: string, dest: string) {
+    if (dest.startsWith("term:")) {
+      repos.pasteToTerminal(Number(dest.slice(5)), text);
+      return;
+    }
+    const cli = AGENT_CLIS.find((c) => `new:${c}` === dest);
+    if (!cli) return;
+    agentCli = cli;
+    scheduleSave();
+    repos.startAgent(repoId, worktree, cli, agentCommand(cli, text));
   }
 
   /** ターミナルをまとめて閉じる。動いているものが 2 個以上なら確認する（中のエージェントも止まるため） */
@@ -767,6 +807,8 @@
                   active={rect != null}
                   focused={rect != null && t.pane === repos.focusedPaneId}
                   focusRequest={t.focusRequest}
+                  pasteRequest={t.paste}
+                  onpasted={() => (t.paste = null)}
                   ontitle={(title) => repos.setTitle(r.id, g.path, t.id, title)}
                   onunread={() => repos.markUnread(r.id, g.path, t.id)}
                   onlink={(uri) => repos.copy(uri, tr("リンク"))}
@@ -793,6 +835,9 @@
                   line={d.line}
                   head={headOf(d.repoId, d.path)}
                   onmissing={() => void openMissing(d.id, headOf(d.repoId, d.path))}
+                  agentTargets={() => agentTargets(d.repoId, fileWorktree(d, p))}
+                  notePath={relPath(fileWorktree(d, p), d.path)}
+                  onagent={(text, dest) => sendToAgent(d.repoId, fileWorktree(d, p), text, dest)}
                   active={rect != null}
                   oncopy={(text, what) => repos.copy(text, what)}
                   ondirty={(dirty) => repos.setDocDirty(d.id, dirty)}
@@ -809,6 +854,8 @@
                   onopen={() => repos.openFile(joinPath(d.worktree, d.path))}
                   ondiscard={() =>
                     repos.discard(d.repoId, d.worktree, { path: d.path, orig: d.orig, kind: d.status, staged: false })}
+                  agentTargets={() => agentTargets(d.repoId, d.worktree)}
+                  onagent={(text, dest) => sendToAgent(d.repoId, d.worktree, text, dest)}
                   onmode={(mode) => {
                     diffMode = mode;
                     scheduleSave();

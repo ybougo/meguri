@@ -29,8 +29,11 @@ import {
   type Zone,
 } from "./layout";
 import type { RepoEntry } from "./settings";
-import { agentCommand, conflictPrompt, type AgentCli } from "./agent";
+import { AGENT_NAMES, agentCommand, conflictPrompt, type AgentCli } from "./agent";
 import { coalesce } from "./poll.svelte";
+
+/** エージェントの CLI を起動するコマンド（プリセット・conflict の解決の依頼） */
+const AGENT_COMMAND = /^(claude|codex|copilot)(\s|$)/;
 
 /** 見ていないときに知らせる状態（こちらが何かするのを待っている・終わった） */
 const ALERT_STATES = new Set<AgentStatus["state"]>(["blocked", "error", "done"]);
@@ -55,6 +58,13 @@ export interface TermTab {
   focusRequest: number;
   /** 起動時に実行するコマンド。なければ null */
   command: string | null;
+  /**
+   * エージェントが動いているとみなす（状態を知らせてきた、またはエージェントの CLI を起動するコマンドで開いた）。
+   * シェルが終わったら外す。シェルに戻っただけでは分からないので、送り先を選ぶときの目安にだけ使う
+   */
+  agent: boolean;
+  /** 入力欄に貼る文（差分からエージェントへの指示）。貼ったら null に戻す */
+  paste: { id: number; text: string } | null;
 }
 
 /** 区画のファイル・差分のタブ */
@@ -799,6 +809,8 @@ export class Repos {
       pane: pane.id,
       focusRequest: 0,
       command,
+      agent: AGENT_COMMAND.test(command ?? ""),
+      paste: null,
     });
     group.activeTermId = id;
     pane.activeTermId = id;
@@ -827,6 +839,37 @@ export class Repos {
       this.selectWorktree(repo.id, group.path);
       term.pane = this.focusedPaneId;
     }
+    this.selectTerminal(term.id);
+    term.focusRequest += 1;
+  }
+
+  /**
+   * 指示の送り先にできる、worktree の動いているターミナル。preferred はエージェントが動いているもののうち最後に選んだもの
+   * （なければ null。新しくエージェントを起動して渡す）
+   */
+  agentTargets(repoId: number, worktree: string): { terms: TermTab[]; preferred: TermTab | null } {
+    const repo = this.find(repoId);
+    const group = repo && this.group(repo, worktree);
+    const terms = group?.terms.filter((t) => !t.exited) ?? [];
+    const agents = terms.filter((t) => t.agent);
+    const preferred =
+      agents.find((t) => t.id === group?.activeTermId) ?? agents.find((t) => t.pane !== null) ?? agents[0] ?? null;
+    return { terms, preferred };
+  }
+
+  /** ターミナルの入力欄に文を貼り、そのターミナルに移る（Enter は押さない。確かめてから利用者が送る） */
+  pasteToTerminal(termId: number, text: string) {
+    const found = this.termById(termId);
+    if (!found || found.term.exited) {
+      this.notify(tr("送り先のターミナルが閉じています"), true);
+      return;
+    }
+    const { repo, group, term } = found;
+    if (term.pane === null) {
+      this.selectWorktree(repo.id, group.path);
+      term.pane = this.focusedPaneId;
+    }
+    term.paste = { id: nextId++, text };
     this.selectTerminal(term.id);
     term.focusRequest += 1;
   }
@@ -984,13 +1027,17 @@ export class Repos {
     if (!t) return;
     const before = t.status?.state;
     t.status = status;
+    if (status) t.agent = true;
     // 入力待ち・エラー・完了に変わったら、見ていなければ知らせる（同じ状態のままなら知らせ直さない）
     if (status && ALERT_STATES.has(status.state) && status.state !== before) alertUnseen();
   }
 
   markExited(repoId: number, path: string, termId: number) {
     const t = this.findTerm(repoId, path, termId);
-    if (t) t.exited = true;
+    if (t) {
+      t.exited = true;
+      t.agent = false;
+    }
   }
 
   markUnread(repoId: number, path: string, termId: number) {
@@ -1094,6 +1141,19 @@ export class Repos {
     const kept = repo.status?.kind === "repo" && popped && repo.status.stashes.some((s) => s.hash === popped.hash);
     const command = agentCommand(cli, conflictPrompt(files, kept ? popped : null));
 
+    this.startAgent(repoId, path, cli, command);
+    this.notify(tr("{0} に conflict の解決を頼みました（{1} 件）", cli, files.length));
+  }
+
+  /**
+   * worktree の新しいターミナルでコマンド（依頼文を渡してエージェントを起動する）を動かす。その worktree を出している
+   * 区画にターミナルがあればそこに、なければ下に区画を足して開く。
+   * 起動プリセットと同じく、プロンプトを出す前にシェルの引数として実行する（シェルに打ち込むと、エージェントが
+   * 画面を描くまでの間、長いコマンドが見えてしまう）。タブには CLI の名前を出す
+   */
+  startAgent(repoId: number, path: string, cli: AgentCli, command: string) {
+    const focused = this.focusedPane;
+    if (!this.find(repoId) || !focused || !this.layout) return;
     const showing = this.panes.filter((p) => p.repoId === repoId && p.path === path);
     let pane =
       [focused, ...showing].find((p) => showing.includes(p) && this.termsIn(p).length > 0) ??
@@ -1103,9 +1163,8 @@ export class Repos {
       this.layout = insertPane(this.layout, focused.id, "bottom", pane.id);
       this.show(pane, repoId, path, "never");
     }
-    this.addTerminal(pane.id, command);
+    this.addTerminal(pane.id, command, AGENT_NAMES[cli]);
     this.focusPane(pane.id);
-    this.notify(tr("{0} に conflict の解決を頼みました（{1} 件）", cli, files.length));
   }
 
   /** worktree で git の操作をして、結果を知らせる */

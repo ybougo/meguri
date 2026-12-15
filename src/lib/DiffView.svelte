@@ -17,7 +17,9 @@
   import { EditorState, Prec } from "@codemirror/state";
   import { EditorView } from "@codemirror/view";
   import { onMount } from "svelte";
-  import { viewerExtensions } from "./editor";
+  import { selectedLines, viewerExtensions } from "./editor";
+  import AgentNote from "./AgentNote.svelte";
+  import { lineNote, type AgentTargets, type LineRef } from "./agent";
   import { wholeLineChanges } from "./diffLines";
   import { coalesce, pollWhileActive } from "./poll.svelte";
   import { discardQuestion, fileMtime, gitHeadText, joinPath, readTextFile, type Change } from "./files";
@@ -41,8 +43,45 @@
     active: boolean;
     /** 表示の形を切り替えた（保存する） */
     onmode: (mode: DiffMode) => void;
+    /** この worktree の、指示の送り先の候補 */
+    agentTargets: () => AgentTargets;
+    /** 選んだ行への指示を送る（dest は送り先） */
+    onagent: (text: string, dest: string) => void;
   }
-  let { distro, gitDistro, worktree, path, orig, status, onopen, ondiscard, active, onmode }: Props = $props();
+  let {
+    distro,
+    gitDistro,
+    worktree,
+    path,
+    orig,
+    status,
+    onopen,
+    ondiscard,
+    active,
+    onmode,
+    agentTargets,
+    onagent,
+  }: Props = $props();
+
+  /** 最後に選んだ行（HEAD の側・作業中の側のどちらか）。選んでいなければ null */
+  let selection = $state<LineRef | null>(null);
+  /** 指示を書いている行 */
+  let noting = $state<LineRef | null>(null);
+
+  /** 選んだ行を覚える。HEAD の側は名前を変える前のパス */
+  function track(side: LineRef["side"]) {
+    return EditorView.updateListener.of((u) => {
+      if (!u.selectionSet) return;
+      const lines = selectedLines(u.state);
+      selection = lines && { path: side === "head" ? (orig ?? path) : path, side, ...lines };
+    });
+  }
+
+  function sendNote(comment: string, dest: string) {
+    if (!noting) return;
+    onagent(lineNote(noting, comment), dest);
+    noting = null;
+  }
 
   const question = $derived(discardQuestion({ path, orig, kind: status, staged: false }));
   let discarding = $state(false);
@@ -88,17 +127,18 @@
     unified?.destroy();
     merge = null;
     unified = null;
+    selection = null;
     const ext = viewerExtensions(path, { readOnly: true, diff: true });
     if (added || deleted) {
       // 新規・削除のファイルは全部の行が変わっているので、変更の背景を付けずに中身だけを出す
       unified = new EditorView({
         parent: host,
-        state: EditorState.create({ doc: added ? work : head, extensions: ext }),
+        state: EditorState.create({ doc: added ? work : head, extensions: [...ext, track(added ? "work" : "head")] }),
       });
     } else if (mode === "split") {
       merge = new MergeView({
-        a: { doc: head, extensions: [...ext, fitHeight, wholeLineChanges] },
-        b: { doc: work, extensions: [...ext, fitHeight, wholeLineChanges] },
+        a: { doc: head, extensions: [...ext, fitHeight, wholeLineChanges, track("head")] },
+        b: { doc: work, extensions: [...ext, fitHeight, wholeLineChanges, track("work")] },
         parent: host,
         gutter: false,
         highlightChanges: true,
@@ -113,6 +153,7 @@
             ...ext,
             unifiedMergeView({ original: head, mergeControls: false, gutter: false, collapseUnchanged: collapse }),
             wholeLineChanges,
+            track("work"),
           ],
         }),
       });
@@ -182,48 +223,70 @@
 </script>
 
 <div class="diff">
-  <div class="bar">
-    <span class="path" title={joinPath(worktree, path)}>
-      {#if orig}{orig} →
-      {/if}{path}
-    </span>
-    <span class="note">
-      {added
-        ? tr("新規ファイル（HEAD にない）")
-        : deleted
-          ? tr("削除したファイル（HEAD の内容）")
-          : tr("HEAD ↔ 作業中のファイル")}
-    </span>
-    <span class="spacer"></span>
-    {#if !added && !deleted}
-      <button title={tr("前の変更")} onclick={() => jump(false)}>↑</button>
-      <button title={tr("次の変更")} onclick={() => jump(true)}>↓</button>
-    {/if}
-    <div class="modes" role="tablist" class:hidden={added || deleted}>
-      <button class:on={mode === "split"} role="tab" aria-selected={mode === "split"} onclick={() => setMode("split")}>
-        {tr("左右")}
-      </button>
+  <div class="head">
+    <div class="bar">
+      <span class="path" title={joinPath(worktree, path)}>
+        {#if orig}{orig} →
+        {/if}{path}
+      </span>
+      <span class="note">
+        {added
+          ? tr("新規ファイル（HEAD にない）")
+          : deleted
+            ? tr("削除したファイル（HEAD の内容）")
+            : tr("HEAD ↔ 作業中のファイル")}
+      </span>
+      <span class="spacer"></span>
+      {#if !added && !deleted}
+        <button title={tr("前の変更")} onclick={() => jump(false)}>↑</button>
+        <button title={tr("次の変更")} onclick={() => jump(true)}>↓</button>
+      {/if}
+      <div class="modes" role="tablist" class:hidden={added || deleted}>
+        <button
+          class:on={mode === "split"}
+          role="tab"
+          aria-selected={mode === "split"}
+          onclick={() => setMode("split")}
+        >
+          {tr("左右")}
+        </button>
+        <button
+          class:on={mode === "unified"}
+          role="tab"
+          aria-selected={mode === "unified"}
+          onclick={() => setMode("unified")}
+        >
+          {tr("1 列")}
+        </button>
+      </div>
       <button
-        class:on={mode === "unified"}
-        role="tab"
-        aria-selected={mode === "unified"}
-        onclick={() => setMode("unified")}
+        title={selection
+          ? tr("選んだ行についてエージェントに指示する")
+          : tr("行を選ぶと、その行についてエージェントに指示できます")}
+        disabled={!selection}
+        onclick={() => (noting = selection)}
       >
-        {tr("1 列")}
+        {tr("エージェントへ")}
       </button>
+      {#if !deleted}<button title={tr("ファイルを開く（編集できます）")} onclick={onopen}>{tr("開く")}</button>{/if}
+      <button
+        class="danger"
+        title={question
+          ? tr("変更を破棄して HEAD の内容に戻す（元に戻せません）")
+          : tr("conflict しているファイルは破棄できません")}
+        disabled={!question || discarding}
+        onclick={discard}
+      >
+        {status === "U" ? tr("削除") : tr("破棄")}
+      </button>
+      <button title={tr("読み直す")} onclick={() => load()}>↻</button>
     </div>
-    {#if !deleted}<button title={tr("ファイルを開く（編集できます）")} onclick={onopen}>{tr("開く")}</button>{/if}
-    <button
-      class="danger"
-      title={question
-        ? tr("変更を破棄して HEAD の内容に戻す（元に戻せません）")
-        : tr("conflict しているファイルは破棄できません")}
-      disabled={!question || discarding}
-      onclick={discard}
-    >
-      {status === "U" ? tr("削除") : tr("破棄")}
-    </button>
-    <button title={tr("読み直す")} onclick={() => load()}>↻</button>
+    {#if noting}<AgentNote
+        target={noting}
+        targets={agentTargets()}
+        onsend={sendNote}
+        oncancel={() => (noting = null)}
+      />{/if}
   </div>
   {#if error}<p class="error">{error}</p>{/if}
   <div class="editor" class:split={mode === "split"} bind:this={host}></div>

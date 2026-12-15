@@ -78,6 +78,30 @@ export const english = {
   "削除したファイル（HEAD の内容）": "Deleted file (content from HEAD)",
   "HEAD ↔ 作業中のファイル": "HEAD ↔ working file",
   前の変更: "Previous change",
+  送り先のターミナルが閉じています: "The destination terminal has closed",
+  "{0} に貼る": "Paste into {0}",
+  "{0} に貼る（シェル）": "Paste into {0} (shell)",
+  "新しく {0} を起動して渡す": "Start {0} with it",
+  送り先: "Destination",
+  "新しいターミナルでエージェントを起動し、この指示を渡します":
+    "Start the agent in a new terminal with this instruction",
+  "入力欄に貼ります（Enter は押しません）": "Paste into its input (without pressing Enter)",
+  起動して渡す: "Start",
+  "{0}（HEAD）": "{0} (HEAD)",
+  "{0} の HEAD での {1} 行目（作業中のファイルでは消した・書き換えた行）":
+    "{0} at HEAD, line {1} (removed or rewritten in the working tree)",
+  "{0} の {1} 行目": "{0}, line {1}",
+  "{0} の {1} 行目（まだ保存していない編集を含む。中身は下のとおり）":
+    "{0}, line {1} (includes unsaved edits; the content is below)",
+  "{0}〜{1}": "{0}-{1}",
+  "{0}について: {1}": "About {0}: {1}",
+  "エージェントへの指示（Enter で送る・Shift+Enter で改行・Esc でやめる）":
+    "Instruction for the agent (Enter to send, Shift+Enter for a new line, Esc to cancel)",
+  貼る: "Paste",
+  やめる: "Cancel",
+  選んだ行についてエージェントに指示する: "Give the agent an instruction about the selected lines",
+  "行を選ぶと、その行についてエージェントに指示できます": "Select lines to give the agent an instruction about them",
+  エージェントへ: "To agent",
   "HEAD から: -{0} +{1}": "From HEAD: -{0} +{1}",
   元に戻す: "Revert",
   "この変更を HEAD の内容に戻す（保存するまでファイルは変わりません）":
