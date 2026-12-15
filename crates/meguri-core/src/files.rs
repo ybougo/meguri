@@ -4,7 +4,7 @@
 //! ここでは、読む場所の検査、バイナリの判定、ファイルの一覧（`git ls-files`）の引数と出力の読み取りを行う。
 
 use crate::git;
-use crate::wsl::WslError;
+use crate::wsl::{self, WslError};
 
 /// 表示するファイルの大きさの上限
 pub const MAX_BYTES: u64 = 2 * 1024 * 1024;
@@ -40,13 +40,8 @@ pub fn check_path(path: &str) -> Result<&str, PathError> {
     if ok { Ok(path) } else { Err(PathError::InvalidPath(path.into())) }
 }
 
-/// ディストリビューション名を検査する（英数字と `-` `_` `.`。`.` と `..` は不可）
 pub fn check_distro(distro: &str) -> Result<&str, PathError> {
-    let ok = !distro.is_empty()
-        && distro != "."
-        && distro != ".."
-        && distro.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
-    if ok { Ok(distro) } else { Err(PathError::InvalidDistro(distro.into())) }
+    if wsl::is_valid_distro(distro) { Ok(distro) } else { Err(PathError::InvalidDistro(distro.into())) }
 }
 
 /// UNC のパス（Windows から WSL のファイルを読むとき）

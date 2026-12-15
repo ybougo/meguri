@@ -33,9 +33,7 @@
     /** 中のプログラムが知らせた状態（OSC 7501）が変わった */
     onstatus?: (status: AgentStatus | null) => void;
     onexit?: (code: number | null) => void;
-    /** 起動してプロンプトが出たら一度だけ打ち込むコマンド（Enter も押す） */
-    command?: string | null;
-    /** プロンプトを出す前にシェルが実行するプリセット */
+    /** プロンプトを出す前にシェルが実行するコマンド（起動プリセット・エージェントへの依頼） */
     startupCommand?: string | null;
   }
   let {
@@ -52,7 +50,6 @@
     onopenurl,
     onstatus,
     onexit,
-    command = null,
     startupCommand = null,
   }: Props = $props();
 
@@ -214,7 +211,6 @@
      */
     let early = "";
 
-    /** 選択している文字をコピーして選択を外す */
     function copySelection() {
       const text = t.getSelection();
       if (text) void writeText(text);
@@ -281,28 +277,11 @@
     host.addEventListener("mousedown", onLinkDown, true);
     host.addEventListener("mouseup", onLinkUp, true);
 
-    // 起動時に打ち込むコマンドは、シェルが出力して少し止まったら（プロンプトが出たら）送る。起動直後の ConPTY は
-    // カーソル位置の問い合わせの答えを待っているので、出力が来る前には送らない
-    let pendingCommand = command ?? "";
-    let gotOutput = false;
-    let commandTimer: ReturnType<typeof setTimeout> | undefined;
-    const sendCommandSoon = () => {
-      if (!pendingCommand || !pty || !gotOutput) return;
-      clearTimeout(commandTimer);
-      commandTimer = setTimeout(() => {
-        if (!pty || !pendingCommand) return;
-        pty.write(`${pendingCommand}\r`);
-        pendingCommand = "";
-      }, 300);
-    };
-
     openPty(
       { distro, cwd, cols: t.cols, rows: t.rows, startupCommand },
       (data) => {
         t.write(data);
         if (!active) onunread?.();
-        gotOutput = true;
-        sendCommandSoon();
       },
       (code) => {
         t.write(tr("\r\n\u001b[2m[シェルが終了しました（終了コード {0}）]\u001b[0m\r\n", code ?? tr("不明")));
@@ -323,7 +302,6 @@
         early = "";
         // 起動を待つ間にウィンドウの大きさが変わっていたら合わせる
         handle.resize(t.cols, t.rows);
-        sendCommandSoon();
       })
       .catch((e) => t.write(tr("\u001b[31mシェルを起動できません: {0}\u001b[0m\r\n", e)));
 
@@ -359,7 +337,6 @@
 
     return () => {
       disposed = true;
-      clearTimeout(commandTimer);
       host.removeEventListener("contextmenu", onContextMenu);
       host.removeEventListener("mousedown", onLinkDown, true);
       host.removeEventListener("mouseup", onLinkUp, true);
@@ -375,7 +352,6 @@
     };
   });
 
-  // 画面に出たら WebGL で描き、大きさを合わせる
   $effect(() => {
     const t = term;
     if (!active || !t) return;

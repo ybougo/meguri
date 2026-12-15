@@ -96,12 +96,18 @@ pub fn parse_distro_and_home(stdout: &str) -> Option<(String, String)> {
     (!distro.is_empty() && home.starts_with('/')).then(|| (distro.into(), home.into()))
 }
 
+/// ディストリビューション名に使える形か（英数字と `-` `_` `.`。`.` と `..` は不可）
+pub(crate) fn is_valid_distro(distro: &str) -> bool {
+    !distro.is_empty()
+        && distro != "."
+        && distro != ".."
+        && distro.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
 fn distro_args(distro: Option<&str>) -> Result<Vec<String>, WslError> {
     match distro.map(str::trim) {
         None | Some("") => Ok(Vec::new()),
-        Some(d) if d.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) => {
-            Ok(vec!["-d".into(), d.into()])
-        }
+        Some(d) if is_valid_distro(d) => Ok(vec!["-d".into(), d.into()]),
         Some(d) => Err(WslError::InvalidDistro(d.into())),
     }
 }
@@ -225,6 +231,8 @@ mod tests {
 
     #[test]
     fn ディストリビューション名に記号を含めない() {
-        assert!(matches!(shell_args(Some("Ubuntu --exec rm"), "~"), Err(WslError::InvalidDistro(_))));
+        for d in ["Ubuntu --exec rm", ".", ".."] {
+            assert!(matches!(shell_args(Some(d), "~"), Err(WslError::InvalidDistro(_))), "{d:?}");
+        }
     }
 }

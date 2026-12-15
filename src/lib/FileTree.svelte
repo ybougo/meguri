@@ -23,7 +23,7 @@
   import { SvelteMap } from "svelte/reactivity";
   import FileIcon from "./FileIcon.svelte";
   import { coalesce } from "./poll.svelte";
-  import { gitChanges, joinPath, listDir, type Change, type DirEntry } from "./files";
+  import { changeKindLabel, gitChanges, joinPath, listDir, relPath, type Change, type DirEntry } from "./files";
   import type { MenuItem } from "./menu";
 
   interface Props {
@@ -114,18 +114,9 @@
   });
 
   function markOf(path: string): Change["kind"] | undefined {
-    const base = root.replace(/\/+$/, "") + "/";
-    return path.startsWith(base) ? marks.get(path.slice(base.length)) : undefined;
+    const rel = relPath(root, path);
+    return rel === path ? undefined : marks.get(rel);
   }
-
-  const KIND: Record<Change["kind"], string> = $derived({
-    M: tr("変更"),
-    A: tr("追加"),
-    D: tr("削除"),
-    R: tr("名前の変更"),
-    U: "untracked",
-    C: "conflict",
-  });
 
   /** 開いているディレクトリと変更の一覧を読み直す（表示はそのままで、読めたら差し替える） */
   function refresh() {
@@ -168,7 +159,7 @@
       { label: tr("パスをコピー"), action: () => oncopy(path, tr("パス")) },
       {
         label: tr("相対パスをコピー"),
-        action: () => oncopy(path.slice(root.replace(/\/+$/, "").length + 1), tr("相対パス")),
+        action: () => oncopy(relPath(root, path), tr("相対パス")),
       },
       "separator",
       dir
@@ -197,7 +188,7 @@
           aria-selected={path === activePath}
           aria-expanded={e.dir ? expanded.has(path) : undefined}
           style:padding-left="{depth * 14 + 6}px"
-          title={mark ? `${path}（${KIND[mark]}）` : path}
+          title={mark ? `${path}（${changeKindLabel(mark)}）` : path}
           onclick={() => activate(path, e.dir)}
           ondblclick={() => !e.dir && onopen(path, false)}
           onkeydown={(ev) => ev.key === "Enter" && (e.dir ? toggle(path) : onopen(path, false))}

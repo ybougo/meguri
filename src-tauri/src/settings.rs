@@ -26,7 +26,7 @@ pub struct Settings {
     pub sidebar_width: u32,
     /// 差分の表示の形（"split"・"unified"）
     pub diff_mode: String,
-    /// 競合の解決を頼む AI の CLI（"claude"・"codex"。最後に選んだもの）
+    /// エージェントに頼むときに起動する CLI（"claude"・"codex"・"copilot"。最後に選んだもの）
     pub agent_cli: String,
     /// リポジトリを閉じても残す起動プリセット
     pub terminal_presets: Vec<RepoTerminalPresets>,

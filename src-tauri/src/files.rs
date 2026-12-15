@@ -81,11 +81,12 @@ fn mtime_any(p: &std::path::Path) -> Option<u64> {
 pub async fn read_text_file(distro: String, path: String, link_text: Option<bool>) -> Result<FileText, String> {
     crate::blocking(move || {
         let p = local_path(&distro, &path)?;
-        let link = std::fs::symlink_metadata(&p).is_ok_and(|m| is_link(&m));
+        let meta = std::fs::symlink_metadata(&p).ok();
+        let link = meta.as_ref().is_some_and(is_link);
         // reparse point の属性はリンクでないものにも付くことがあるので、たどれない・リンクと分かるものだけをリンクとして扱い、
         // `readlink` で読めなければ普通のファイルとして読む
         let followable = std::fs::metadata(&p).is_ok();
-        let symlink = std::fs::symlink_metadata(&p).is_ok_and(|m| m.file_type().is_symlink());
+        let symlink = meta.is_some_and(|m| m.file_type().is_symlink());
         if link
             && link_text == Some(true)
             && (symlink || !followable)

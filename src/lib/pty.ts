@@ -7,7 +7,7 @@ export interface OpenRequest {
   cwd: string;
   cols: number;
   rows: number;
-  /** プロンプトを出す前にシェルが実行するプリセット */
+  /** プロンプトを出す前にシェルが実行するコマンド（起動プリセット・エージェントへの依頼） */
   startupCommand?: string | null;
 }
 

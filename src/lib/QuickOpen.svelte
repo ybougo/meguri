@@ -8,7 +8,7 @@
   import { tr } from "./i18n.svelte";
   import { onMount, tick } from "svelte";
   import FileIcon from "./FileIcon.svelte";
-  import { listFiles } from "./files";
+  import { listFiles, splitPath } from "./files";
 
   interface Props {
     /** git を動かすディストリビューション（null なら既定） */
@@ -102,14 +102,15 @@
 
   onMount(() => {
     input.focus();
-    const hit = cache.get(root);
+    const key = `${gitDistro ?? ""}:${root}`;
+    const hit = cache.get(key);
     if (hit && Date.now() - hit.at < 30_000) {
       files = hit.files;
       return;
     }
     listFiles(gitDistro, root)
       .then((f) => {
-        cache.set(root, { at: Date.now(), files: f });
+        cache.set(key, { at: Date.now(), files: f });
         files = f;
       })
       .catch((e) => {
@@ -117,11 +118,6 @@
         files = [];
       });
   });
-
-  function split(path: string): [string, string] {
-    const i = path.lastIndexOf("/");
-    return i < 0 ? [path, ""] : [path.slice(i + 1), path.slice(0, i)];
-  }
 </script>
 
 <div class="backdrop" role="presentation" onpointerdown={(e) => e.target === e.currentTarget && onclose()}>
@@ -146,7 +142,7 @@
         </li>
       {/if}
       {#each results as f, i (f)}
-        {@const [name, dir] = split(f)}
+        {@const [name, dir] = splitPath(f)}
         <li>
           <button class:sel={i === index} onclick={() => pick(f)} onpointermove={() => (index = i)}>
             <FileIcon {name} />

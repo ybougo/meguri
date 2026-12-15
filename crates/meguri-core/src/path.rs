@@ -22,7 +22,7 @@ pub fn from_windows(path: &str) -> Option<WslLocation> {
     let path = path.strip_prefix("\\\\?\\").unwrap_or(&path).replace('/', "\\");
 
     for prefix in WSL_PREFIXES {
-        if path.len() >= prefix.len() && path[..prefix.len()].eq_ignore_ascii_case(prefix) {
+        if path.get(..prefix.len()).is_some_and(|head| head.eq_ignore_ascii_case(prefix)) {
             let rest = &path[prefix.len()..];
             let (distro, tail) = rest.split_once('\\').unwrap_or((rest, ""));
             if distro.is_empty() {
@@ -87,7 +87,7 @@ mod tests {
 
     #[test]
     fn それ以外は扱わない() {
-        for p in [r"\\server\share\x", r"\\wsl.localhost\", "relative", "", "C:relative"] {
+        for p in [r"\\server\share\x", r"\\wsl.localhost\", "relative", "", "C:relative", r"\\wsl.local日本"] {
             assert_eq!(from_windows(p), None, "{p:?}");
         }
     }

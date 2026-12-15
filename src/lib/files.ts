@@ -93,6 +93,29 @@ export function relPath(dir: string, path: string): string {
   return path.startsWith(base) ? path.slice(base.length) : path;
 }
 
+/** パスを [名前, ディレクトリ] に分ける */
+export function splitPath(path: string): [string, string] {
+  const i = path.lastIndexOf("/");
+  return i < 0 ? [path, ""] : [path.slice(i + 1), path.slice(0, i)];
+}
+
+export function changeKindLabel(kind: Change["kind"]): string {
+  switch (kind) {
+    case "M":
+      return tr("変更");
+    case "A":
+      return tr("追加");
+    case "D":
+      return tr("削除");
+    case "R":
+      return tr("名前の変更");
+    case "U":
+      return "untracked";
+    case "C":
+      return "conflict";
+  }
+}
+
 /** 変更を破棄して HEAD のときに戻す（元に戻せない。確認は呼ぶ側で） */
 export function gitDiscard(distro: string | null, worktree: string, change: Change): Promise<void> {
   return invoke<void>("git_discard", { distro, worktree, path: change.path, orig: change.orig, kind: change.kind });

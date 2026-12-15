@@ -123,7 +123,6 @@ export const english = {
   "UTF-8 として読めない部分があるので編集できません": "This file contains invalid UTF-8 and is read-only.",
   "保存（Ctrl+S）": "Save (Ctrl+S)",
   保存: "Save",
-  "HEAD との差分を開く": "Open diff against HEAD",
   コピー: "Copy",
   "読み直す（保存していない変更は捨てます）": "Reload and discard unsaved changes",
   "開いた後にほかで書き換えられたので、保存していません。":
@@ -272,4 +271,7 @@ export const english = {
   "{0}時間前": "{0} hr ago",
   昨日: "Yesterday",
   "{0}日前": "{0} days ago",
+  "（detached）": " (detached)",
+  手元のブランチ: "Local branches",
+  "手元に対応するブランチがない remote のブランチ": "Remote branches with no matching local branch",
 };

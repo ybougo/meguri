@@ -63,7 +63,7 @@
     onagent,
   }: Props = $props();
 
-  /** 最後に選んだ行（HEAD の側・作業中の側のどちらか）。選んでいなければ null */
+  /** 最後に選んだ行（HEAD の側・作業中の側のどちらか） */
   let selection = $state<LineRef | null>(null);
   /** 指示を書いている行 */
   let noting = $state<LineRef | null>(null);

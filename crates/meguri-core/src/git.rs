@@ -366,10 +366,13 @@ fn non_empty(s: String) -> Option<String> {
 
 fn parse_commit(log: &str) -> Option<Commit> {
     let mut parts = log.trim_end_matches('\n').splitn(3, '\x1f');
-    let hash = parts.next().filter(|h| !h.is_empty())?.to_owned();
-    let time = parts.next()?.parse().ok()?;
-    let subject = parts.next().unwrap_or("").to_owned();
-    Some(Commit { hash, time, subject })
+    commit(parts.next()?, parts.next()?, parts.next().unwrap_or(""))
+}
+
+/// ハッシュがない・日時が読めないときは None
+fn commit(hash: &str, time: &str, subject: &str) -> Option<Commit> {
+    let time = time.parse().ok().filter(|_| !hash.is_empty())?;
+    Some(Commit { hash: hash.into(), time, subject: subject.into() })
 }
 
 fn parse_upstream(name: String, counts: &str) -> Option<Upstream> {
@@ -412,11 +415,7 @@ fn parse_remote_branch(line: &str) -> Result<RemoteBranch, ParseError> {
         name: name.into(),
         remote: remote.into(),
         branch: branch.into(),
-        commit: time.parse().ok().filter(|_| !hash.is_empty()).map(|time| Commit {
-            hash: hash.into(),
-            time,
-            subject: subject.into(),
-        }),
+        commit: commit(hash, time, subject),
     })
 }
 
@@ -439,11 +438,7 @@ fn parse_branch(line: &str) -> Result<Branch, ParseError> {
         name: name.into(),
         upstream: (!upstream.is_empty() && !gone).then(|| Upstream { name: upstream.into(), ahead, behind }),
         upstream_gone: gone,
-        commit: time.parse().ok().filter(|_| !hash.is_empty()).map(|time| Commit {
-            hash: hash.into(),
-            time,
-            subject: subject.into(),
-        }),
+        commit: commit(hash, time, subject),
         worktree: non_empty(worktree.into()),
     })
 }
@@ -451,6 +446,8 @@ fn parse_branch(line: &str) -> Result<Branch, ParseError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
 
     #[test]
     fn 仕込まれたコマンドを動かさない設定を渡す() {
@@ -478,8 +475,6 @@ mod tests {
         ));
         assert!(!index_locked("error: pathspec 'x' did not match any file(s) known to git"));
     }
-    use std::path::{Path, PathBuf};
-    use std::process::Command;
 
     #[test]
     fn 出力を読む() {
@@ -735,7 +730,9 @@ SH\0cccc3333\x1f1700000200\x1fWIP on (no branch): 1234567 x\0";
         assert!(!run(GitOp::Switch { branch: "from-github".into() }).status.success());
         assert!(fetch().status.success());
         // リモートのブランチの一覧に出る（origin/HEAD のような別名は出ない）
-        let remotes: Vec<String> = status_of(&sb, "repo").2.into_iter().map(|b| b.name).collect();
+        // 並びはコミット日時の順で、同じ秒にできたコミットの前後は決まらないので、名前の順にして比べる
+        let mut remotes: Vec<String> = status_of(&sb, "repo").2.into_iter().map(|b| b.name).collect();
+        remotes.sort();
         assert_eq!(remotes, ["origin/from-github", "origin/main"]);
         // clone した側には origin/HEAD があるが、一覧には出ない
         sb.git("other", &["remote", "set-head", "origin", "main"]);

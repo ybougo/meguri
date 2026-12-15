@@ -162,6 +162,20 @@ export interface WorktreeItem {
 
 let nextId = 1;
 
+function fileDoc(repoId: number, path: string, line: number | null, preview: boolean): DocTab {
+  return { id: nextId++, kind: "file", repoId, path, line, dirty: false, preview };
+}
+
+function diffDoc(
+  repoId: number,
+  worktree: string,
+  change: Pick<Change, "path" | "orig" | "kind">,
+  preview: boolean,
+): DocTab {
+  const { path, orig, kind: status } = change;
+  return { id: nextId++, kind: "diff", repoId, worktree, path, orig, status, dirty: false, preview };
+}
+
 /** リポジトリごとの、最後に入れ替えた状態の JSON（画面の描き直しには使わない） */
 const statusJson = new WeakMap<Repo, string>();
 
@@ -178,9 +192,14 @@ export function termLabel(t: TermTab): string {
   return t.presetName ?? (t.title || tr("ターミナル {0}", t.sequence));
 }
 
+/** ブランチ名。detached なら短いハッシュ */
+export function shortRef(w: Worktree | null | undefined): string | null {
+  return w?.branch ?? w?.head?.slice(0, 7) ?? null;
+}
+
 export function worktreeLabel(repo: Repo, path: string): string {
   const worktree = repo.status?.kind === "repo" ? repo.status.worktrees.find((w) => w.path === path) : null;
-  return worktree?.branch ?? (worktree?.head ? worktree.head.slice(0, 7) : baseName(path));
+  return shortRef(worktree) ?? baseName(path);
 }
 
 export function worktreeItems(repo: Repo): WorktreeItem[] {
@@ -294,8 +313,7 @@ export class Repos {
       if (!preview) doc.preview = false;
       this.showDoc(pane, doc);
     } else {
-      const created: DocTab = { id: nextId++, kind: "file", repoId: pane.repoId, path, line, dirty: false, preview };
-      this.addDoc(pane, created);
+      this.addDoc(pane, fileDoc(pane.repoId, path, line, preview));
     }
   }
 
@@ -312,17 +330,7 @@ export class Repos {
       if (!preview) doc.preview = false;
       this.showDoc(pane, doc);
     } else {
-      this.addDoc(pane, {
-        id: nextId++,
-        kind: "diff",
-        repoId: pane.repoId,
-        worktree,
-        path: change.path,
-        orig: change.orig,
-        status: change.kind,
-        dirty: false,
-        preview,
-      });
+      this.addDoc(pane, diffDoc(pane.repoId, worktree, change, preview));
     }
   }
 
@@ -368,17 +376,7 @@ export class Repos {
       this.showDoc(pane, same);
       return;
     }
-    const diff: DocTab = {
-      id: nextId++,
-      kind: "diff",
-      repoId: doc.repoId,
-      worktree,
-      path: change.path,
-      orig: change.orig,
-      status: change.kind,
-      dirty: false,
-      preview: doc.preview,
-    };
+    const diff = diffDoc(doc.repoId, worktree, change, doc.preview);
     pane.docs[pane.docs.indexOf(doc)] = diff;
     if (pane.activeDocId === docId) pane.activeDocId = diff.id;
     this.onchange();
@@ -445,12 +443,10 @@ export class Repos {
     this.onchange();
   }
 
-  /** 区画にターミナルもファイルのタブもない */
   private isEmpty(pane: Pane): boolean {
     return this.termsIn(pane).length === 0 && pane.docs.length === 0;
   }
 
-  /** 区画の中の、保存していない変更があるファイルのタブ */
   dirtyDocs(paneId: number): DocTab[] {
     return this.pane(paneId)?.docs.filter((d) => d.dirty) ?? [];
   }
@@ -475,7 +471,7 @@ export class Repos {
     return undefined;
   }
 
-  private sameDistro(a: string | null, b: string | null): boolean {
+  sameDistro(a: string | null, b: string | null): boolean {
     return (a ?? this.defaultDistro) === (b ?? this.defaultDistro);
   }
 
@@ -561,37 +557,18 @@ export class Repos {
    */
   private restorePane(pane: Pane, saved: SavedPane) {
     const docs = Array.isArray(saved.docs) ? saved.docs : [];
-    const terms = typeof saved.terms === "number" ? Math.min(Math.max(0, saved.terms), 8) : null;
-    // 古い設定（ターミナルの数がない）や、空になってしまう区画には 1 つ開く
-    const open = terms ?? (docs.length === 0 ? 1 : 0);
+    const terms = typeof saved.terms === "number" ? Math.min(Math.max(0, saved.terms), 8) : 0;
     this.show(pane, pane.repoId, saved.path, "never");
-    for (let i = this.termsIn(pane).length; i < Math.max(open, docs.length === 0 ? 1 : 0); i++) {
-      this.addTerminal(pane.id);
-    }
+    // 古い設定（ターミナルの数がない）や、空になってしまう区画には 1 つ開く
+    const open = Math.max(terms, docs.length === 0 ? 1 : 0);
+    for (let i = this.termsIn(pane).length; i < open; i++) this.addTerminal(pane.id);
     for (const d of docs) {
       if (d?.kind === "file" && typeof d.path === "string") {
-        pane.docs.push({
-          id: nextId++,
-          kind: "file",
-          repoId: pane.repoId,
-          path: d.path,
-          line: null,
-          dirty: false,
-          preview: false,
-        });
+        pane.docs.push(fileDoc(pane.repoId, d.path, null, false));
       } else if (d?.kind === "diff" && typeof d.path === "string" && typeof d.worktree === "string") {
-        const status = (["M", "A", "D", "R", "U", "C"] as const).find((k) => k === d.status) ?? "M";
-        pane.docs.push({
-          id: nextId++,
-          kind: "diff",
-          repoId: pane.repoId,
-          worktree: d.worktree,
-          path: d.path,
-          orig: typeof d.orig === "string" ? d.orig : null,
-          status,
-          dirty: false,
-          preview: false,
-        });
+        const kind = (["M", "A", "D", "R", "U", "C"] as const).find((k) => k === d.status) ?? "M";
+        const orig = typeof d.orig === "string" ? d.orig : null;
+        pane.docs.push(diffDoc(pane.repoId, d.worktree, { path: d.path, orig, kind }, false));
       }
     }
     const active = typeof saved.activeDoc === "number" ? pane.docs[saved.activeDoc] : undefined;
@@ -830,11 +807,14 @@ export class Repos {
     this.onchange();
   }
 
-  /** 対応待ちのターミナルに移る。裏にあるときは、その worktree を表示して引き取る */
   jumpToBlockedTerminal(termId: number) {
     const found = this.termById(termId);
     if (!found || found.term.exited || found.term.status?.state !== "blocked") return;
-    const { repo, group, term } = found;
+    this.bringTerminal(found);
+  }
+
+  /** ターミナルを表に出してキー入力を渡す。裏にあるときは、その worktree を表示して引き取る */
+  private bringTerminal({ repo, group, term }: { repo: Repo; group: TermGroup; term: TermTab }) {
     if (term.pane === null) {
       this.selectWorktree(repo.id, group.path);
       term.pane = this.focusedPaneId;
@@ -864,14 +844,8 @@ export class Repos {
       this.notify(tr("送り先のターミナルが閉じています"), true);
       return;
     }
-    const { repo, group, term } = found;
-    if (term.pane === null) {
-      this.selectWorktree(repo.id, group.path);
-      term.pane = this.focusedPaneId;
-    }
-    term.paste = { id: nextId++, text };
-    this.selectTerminal(term.id);
-    term.focusRequest += 1;
+    found.term.paste = { id: nextId++, text };
+    this.bringTerminal(found);
   }
 
   /** 今のターミナルの次に並ぶ対応待ちへ移る。末尾から先頭へ戻る */
@@ -1103,10 +1077,6 @@ export class Repos {
     this.noticeTimer = setTimeout(() => (this.notice = null), error ? 20_000 : 6_000);
   }
 
-  /**
-   * 失敗を知らせる。バーには理由の 1 行（git の `fatal:` / `error:` の行、なければ最初の行）を出し、
-   * 全文はマウスを乗せたときに出す
-   */
   /** エクスプローラーで開く（フォルダ）・表示する（ファイルを選んだ状態にする） */
   reveal(repoId: number, path: string, select: boolean) {
     revealInExplorer(this.distroName(repoId), path, select).catch((e) =>
@@ -1114,6 +1084,7 @@ export class Repos {
     );
   }
 
+  /** 失敗を知らせる。バーには理由の 1 行を出し、全文はマウスを乗せたときに出す */
   notifyError(prefix: string, e: unknown) {
     this.notify(`${prefix}: ${errorLine(e)}`, true, String(e));
   }
@@ -1134,8 +1105,7 @@ export class Repos {
    */
   askToResolve(repoId: number, path: string, files: string[], cli: AgentCli) {
     const repo = this.find(repoId);
-    const focused = this.focusedPane;
-    if (!repo || !focused || !this.layout) return;
+    if (!repo) return;
     // pop の conflict なら git が stash を残している（消えていれば、もう pop の conflict ではない）
     const popped = this.popped.get(`${repoId}\0${path}`);
     const kept = repo.status?.kind === "repo" && popped && repo.status.stashes.some((s) => s.hash === popped.hash);

@@ -40,7 +40,7 @@ export interface Settings {
   sidebar_width: number;
   /** 差分の表示の形（左右に並べる・1 列） */
   diff_mode: DiffMode;
-  /** 競合の解決を頼む AI の CLI（最後に選んだもの） */
+  /** エージェントに頼むときに起動する CLI（最後に選んだもの） */
   agent_cli: AgentCli;
   /** リポジトリを閉じても残す起動プリセット */
   terminal_presets: RepoTerminalPresets[];

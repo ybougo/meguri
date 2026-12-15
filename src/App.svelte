@@ -7,7 +7,6 @@
   import {
     Repos,
     baseName,
-    currentWorktree,
     termLabel,
     termsMark,
     worktreeLabel,
@@ -37,7 +36,7 @@
   import ConfirmDialog from "./lib/ConfirmDialog.svelte";
   import { askConfirm, confirmRequest } from "./lib/confirm.svelte";
   import { PresetCommandCache } from "./lib/pty";
-  import { AGENT_CLIS, agentCommand, type AgentCli, type AgentTargets } from "./lib/agent";
+  import { AGENT_CLIS, AGENT_NAMES, agentCommand, type AgentCli, type AgentTargets } from "./lib/agent";
   import { statusLabel } from "./lib/agentStatus";
   import ContextMenu from "./lib/ContextMenu.svelte";
   import { menuPosition, type MenuItem } from "./lib/menu";
@@ -66,7 +65,7 @@
   const visibleSidebarWidth = $derived(Math.min(sidebarWidth, sidebarMax));
   /** 差分の表示の形（新しく開く差分に使う） */
   let diffMode: DiffMode = "split";
-  /** 競合の解決を頼む AI の CLI（最後に選んだもの） */
+  /** エージェントに頼むときに起動する CLI（最後に選んだもの） */
   let agentCli = $state<AgentCli>("claude");
   let terminalPresets = $state<RepoTerminalPresets[]>([]);
   let loaded = $state(false);
@@ -189,11 +188,6 @@
     }
   }
 
-  /** ターミナルを閉じる（確認は出さない） */
-  function closeTerminal(t: TermTab) {
-    repos.closeTerminal(t.id);
-  }
-
   /** ファイル・差分のタブを閉じる。保存していない変更があれば確認する */
   async function closeDoc(d: DocTab) {
     if (d.dirty) {
@@ -276,7 +270,7 @@
       const others = terms.filter((t) => t !== tab.term);
       const right = terms.slice(i + 1);
       items = [
-        { label: tr("閉じる"), action: () => closeTerminal(tab.term) },
+        { label: tr("閉じる"), action: () => repos.closeTerminal(tab.term.id) },
         {
           label: tr("その他のターミナルを閉じる"),
           action: () => void closeTerminals(others),
@@ -327,11 +321,7 @@
   /** ファイルを指定して開く（Ctrl+P・Ctrl+Shift+P） */
   let quickOpen = $state(false);
 
-  const builtinPresets: TerminalPreset[] = [
-    { name: "Claude Code", command: "claude" },
-    { name: "Codex CLI", command: "codex" },
-    { name: "GitHub Copilot CLI", command: "copilot" },
-  ];
+  const builtinPresets: TerminalPreset[] = AGENT_CLIS.map((cli) => ({ name: AGENT_NAMES[cli], command: cli }));
   const presetCommands = new PresetCommandCache();
   $effect(() => {
     if (!loaded) return;
@@ -367,15 +357,15 @@
 
   /** ファイルのある git の worktree と HEAD（worktree の中に別の worktree があれば、深いほう） */
   function headOf(repoId: number, path: string): HeadRef | null {
-    const s = repos.find(repoId)?.status;
-    if (s?.kind !== "repo") return null;
+    const repo = repos.find(repoId);
+    if (repo?.status?.kind !== "repo") return null;
     let found: HeadRef | null = null;
-    for (const w of s.worktrees) {
+    for (const w of repo.status.worktrees) {
       const base = w.path.replace(/\/+$/, "");
       if (w.bare || !w.head || !path.startsWith(base + "/")) continue;
       if (found && found.worktree.length >= base.length) continue;
       found = {
-        gitDistro: repos.find(repoId)?.distro ?? null,
+        gitDistro: repo.distro,
         worktree: base,
         path: path.slice(base.length + 1),
         commit: w.head,
@@ -397,9 +387,7 @@
   }
 
   function presetsFor(repo: Repo): RepoTerminalPresets | undefined {
-    return terminalPresets.find(
-      (entry) => entry.path === repo.path && (entry.distro ?? home?.distro) === (repo.distro ?? home?.distro),
-    );
+    return terminalPresets.find((entry) => entry.path === repo.path && repos.sameDistro(entry.distro, repo.distro));
   }
 
   function savePresets(repo: Repo, presets: TerminalPreset[]) {
@@ -504,7 +492,7 @@
         const doc = repos.activeDoc(pane);
         const t = pane && repos.termsIn(pane).find((t) => t.id === pane.activeTermId);
         if (doc) closeDoc(doc);
-        else if (t) closeTerminal(t);
+        else if (t) repos.closeTerminal(t.id);
         break;
       }
       case "quickOpen":
@@ -669,8 +657,7 @@
     const repo = repos.find(p.repoId);
     if (!repo) return baseName(p.path);
     const w = repo.status?.kind === "repo" ? repo.status.worktrees.find((w) => w.path === p.path) : undefined;
-    const where = w?.branch ?? (w?.head ? w.head.slice(0, 7) : baseName(p.path));
-    return repo.path === p.path && !w ? baseName(repo.path) : `${baseName(repo.path)} › ${where}`;
+    return repo.path === p.path && !w ? baseName(repo.path) : `${baseName(repo.path)} › ${worktreeLabel(repo, p.path)}`;
   }
 
   function paneTitle(p: Pane): string {
@@ -678,11 +665,7 @@
     return `${repo?.distro ?? home?.distro ?? ""}:${p.path}`;
   }
   /** 隠したときの帯に出すブランチ名 */
-  const railLabel = $derived.by(() => {
-    if (!activeRepo) return "";
-    const w = currentWorktree(activeRepo);
-    return w?.branch ?? (w?.head ? w.head.slice(0, 7) : baseName(activeRepo.selected));
-  });
+  const railLabel = $derived(activeRepo ? worktreeLabel(activeRepo, activeRepo.selected) : "");
 </script>
 
 <svelte:window bind:innerWidth={windowWidth} onkeydown={onKeydown} oncontextmenu={onContextMenu} />
@@ -815,8 +798,7 @@
                   onopenurl={openUrl}
                   onstatus={(s) => repos.setStatus(r.id, g.path, t.id, s)}
                   onexit={() => repos.markExited(r.id, g.path, t.id)}
-                  command={t.presetName === null ? t.command : null}
-                  startupCommand={t.presetName === null ? null : t.command}
+                  startupCommand={t.command}
                 />
               </PaneSlot>
             {/each}
@@ -961,7 +943,7 @@
               onclick={() => repos.selectTerminal(t.id)}
               onkeydown={() => {}}
               onpointerdown={(e) => drag.start(e, { kind: "term", termId: t.id }, termLabel(t))}
-              onauxclick={(e) => onAuxClick(e, () => closeTerminal(t))}
+              onauxclick={(e) => onAuxClick(e, () => repos.closeTerminal(t.id))}
               oncontextmenu={(e) => openTabMenu(e, p, { term: t })}
             >
               <StatusMark status={t.status} unread={t.unread} />
@@ -971,7 +953,7 @@
                 title={tr("閉じる（Ctrl+Shift+W）")}
                 onclick={(e) => {
                   e.stopPropagation();
-                  closeTerminal(t);
+                  repos.closeTerminal(t.id);
                 }}
               >
                 ×

@@ -34,8 +34,6 @@ export function matchShortcut(e: KeyboardEvent): Shortcut | null {
       return "toggleSidebar";
     case "d":
       return "splitRight";
-    case "p":
-      return "quickOpen";
     case "e":
       return "showFiles";
     case "g":

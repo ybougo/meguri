@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tr } from "./i18n.svelte";
-  import { currentWorktree, type Repo, type Repos } from "./repos.svelte";
+  import { currentWorktree, shortRef, type Repo, type Repos } from "./repos.svelte";
   import { relativeTime } from "./time";
 
   interface Props {
@@ -15,7 +15,7 @@
   let { repos, repo, defaultDistro, now, blockedCount, blockedMenuOpen, onblocked }: Props = $props();
 
   const wt = $derived(repo ? currentWorktree(repo) : null);
-  const branch = $derived(wt?.branch ?? (wt?.head ? wt.head.slice(0, 7) : null));
+  const branch = $derived(shortRef(wt));
 </script>
 
 <footer>
@@ -25,7 +25,7 @@
       title={wt.branch ? tr("ブランチ名をコピー") : tr("コミットのハッシュをコピー（detached）")}
       onclick={() => branch && repos.copy(branch, wt.branch ? tr("ブランチ名") : tr("ハッシュ"))}
     >
-      ⎇ {branch}{wt.detached ? "（detached）" : ""}
+      ⎇ {branch}{wt.detached ? tr("（detached）") : ""}
     </button>
     {#if wt.upstream}
       <span class="item" title={tr("{0} との差（↑ push していない / ↓ 取り込んでいない）", wt.upstream.name)}>

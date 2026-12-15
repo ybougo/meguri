@@ -5,7 +5,7 @@
   import FileIcon from "./FileIcon.svelte";
   import { coalesce } from "./poll.svelte";
   import { AGENT_CLIS, type AgentCli } from "./agent";
-  import { discardQuestion, gitChanges, joinPath, type Change } from "./files";
+  import { changeKindLabel, discardQuestion, gitChanges, joinPath, splitPath, type Change } from "./files";
   import type { MenuItem } from "./menu";
 
   interface Props {
@@ -32,7 +32,7 @@
     onpop: (() => Promise<boolean>) | null;
     /** pop する stash の説明 */
     popTitle: string;
-    /** conflict の解決を頼む AI の CLI（最後に選んだもの） */
+    /** エージェントに頼むときに起動する CLI（最後に選んだもの） */
     agentCli: AgentCli;
     onagentcli: (cli: AgentCli) => void;
     /** conflict しているファイル（リポジトリのルートからのパス）の解決を AI に頼む */
@@ -69,17 +69,7 @@
   let error = $state("");
   /** 破棄に失敗した理由（次に破棄するか、worktree が変わるまで出す） */
   let failure = $state("");
-  /** 最後に出した一覧（取り直したときに変わったかを見る） */
   let lastJson = "";
-
-  const KIND: Record<Change["kind"], string> = $derived({
-    M: tr("変更"),
-    A: tr("追加"),
-    D: tr("削除"),
-    R: tr("名前の変更"),
-    U: "untracked",
-    C: "conflict",
-  });
 
   /** 一覧を取り直す（5 秒ごとの取り直しと重なっても 1 本ずつ。worktree が途中で変わったら読み直す） */
   const load = coalesce(async () => {
@@ -119,11 +109,6 @@
       window.removeEventListener("focus", onFocus);
     };
   });
-
-  function split(path: string): [string, string] {
-    const i = path.lastIndexOf("/");
-    return i < 0 ? [path, ""] : [path.slice(i + 1), path.slice(0, i)];
-  }
 
   function menuFor(c: Change): MenuItem[] {
     const abs = joinPath(root, c.path);
@@ -214,7 +199,7 @@
       <li class="none">{tr("変更はありません")}</li>
     {/if}
     {#each changes ?? [] as c (c.path)}
-      {@const [name, dir] = split(c.path)}
+      {@const [name, dir] = splitPath(c.path)}
       <li>
         <div
           class="row"
@@ -225,7 +210,7 @@
             "{0}{1}（{2}{3}）。クリックで差分",
             c.orig ? `${c.orig} → ` : "",
             c.path,
-            KIND[c.kind],
+            changeKindLabel(c.kind),
             c.staged ? tr("・git add 済み") : "",
           )}
           onclick={() => ondiff(c, true)}
@@ -236,7 +221,7 @@
           <FileIcon {name} />
           <span class="name" class:deleted={c.kind === "D"}>{name}</span>
           <span class="dir">{dir}</span>
-          <span class="kind k{c.kind}" title={KIND[c.kind]}>{c.kind}</span>
+          <span class="kind k{c.kind}" title={changeKindLabel(c.kind)}>{c.kind}</span>
         </div>
       </li>
     {/each}

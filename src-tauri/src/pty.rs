@@ -45,7 +45,7 @@ pub struct OpenRequest {
     cwd: String,
     cols: u16,
     rows: u16,
-    /// プロンプトを出す前にシェルが実行するプリセット
+    /// プロンプトを出す前にシェルが実行するコマンド（起動プリセット・エージェントへの依頼）
     startup_command: Option<String>,
 }
 
@@ -106,7 +106,7 @@ pub fn pty_open(
 
     let id = ptys.next_id.fetch_add(1, Ordering::Relaxed) + 1;
     ptys.sessions.lock().map_err(|e| e.to_string())?.insert(id, Session { master: pair.master, writer, killer });
-    // 起動プリセットのコマンドはログに書かない
+    // 起動コマンドはログに書かない（依頼文にファイルの中身が入ることがある）
     log::write(&app, &format!("pty {id}: 起動 (distro {distro:?}, cwd {:?})", req.cwd));
 
     let (tx, rx) = mpsc::channel::<Vec<u8>>();

@@ -30,7 +30,7 @@
     onhide: () => void;
     /** 相対時刻の基準（定期的に更新する） */
     now: number;
-    /** conflict の解決を頼む AI の CLI（最後に選んだもの） */
+    /** エージェントに頼むときに起動する CLI（最後に選んだもの） */
     agentCli: AgentCli;
     onagentcli: (cli: AgentCli) => void;
   }
@@ -51,6 +51,8 @@
   /** フォーカスしている区画で出しているファイル・差分（一覧で目印を付ける） */
   const activeDoc = $derived(repos.activeDoc(repos.focusedPane));
   const items = $derived(worktreeItems(repo));
+  /** 選んでいる worktree のブランチの、いちばん新しい stash */
+  const latestStash = $derived(current ? stashesOf(current)[0] : undefined);
 
   /** ブランチモードの一覧。今いるブランチを先頭に、ほかは新しいコミットの順 */
   const branches = $derived.by(() => {
@@ -466,10 +468,8 @@
       onreveal={(path) => repos.reveal(repo.id, path, true)}
       onask={(files) => repos.askToResolve(repo.id, repo.selected, files, agentCli)}
       onstash={current ? () => stash(current.path) : null}
-      onpop={current && stashesOf(current)[0] ? () => stashPop(current.path, stashesOf(current)[0]) : null}
-      popTitle={current && stashesOf(current)[0]
-        ? `${stashesOf(current)[0].subject}（${relativeTime(stashesOf(current)[0].time, now)}）`
-        : ""}
+      onpop={current && latestStash ? () => stashPop(current.path, latestStash) : null}
+      popTitle={latestStash ? `${latestStash.subject}（${relativeTime(latestStash.time, now)}）` : ""}
       oncopy={(text, what) => repos.copy(text, what)}
       onmenu={openMenu}
     />
@@ -501,7 +501,7 @@
     </form>
     <ul>
       {#if !filter.trim()}
-        {@render section("local", branches.length, localOpen, () => (localOpen = !localOpen), "手元のブランチ")}
+        {@render section("local", branches.length, localOpen, () => (localOpen = !localOpen), tr("手元のブランチ"))}
       {/if}
       {#each shownLocals as b (b.name)}
         {@const isCurrent = b.name === current?.branch}
@@ -565,7 +565,7 @@
           remoteMatches.length,
           remoteOpen,
           onRemoteHeader,
-          "手元に対応するブランチがない remote のブランチ",
+          tr("手元に対応するブランチがない remote のブランチ"),
           true,
         )}
         {#each shownRemotes as rb (rb.name)}

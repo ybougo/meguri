@@ -22,8 +22,6 @@
     oncopy: (text: string, what: string) => void;
     /** 保存していない変更があるかが変わった */
     ondirty: (dirty: boolean) => void;
-    /** 差分を開く（worktree の中のファイルのとき） */
-    ondiff?: () => void;
     /** 画面に出ているか。出ている間だけ、ほかで書き換えられていないかを見に行く */
     active: boolean;
     /** git の worktree の中のファイルなら、変わった行に印を付けるための HEAD の場所 */
@@ -37,23 +35,9 @@
     /** 選んだ行への指示を送る（dest は送り先） */
     onagent: (text: string, dest: string) => void;
   }
-  let {
-    distro,
-    path,
-    label,
-    line,
-    oncopy,
-    ondirty,
-    ondiff,
-    active,
-    head,
-    onmissing,
-    agentTargets,
-    notePath,
-    onagent,
-  }: Props = $props();
+  let { distro, path, label, line, oncopy, ondirty, active, head, onmissing, agentTargets, notePath, onagent }: Props =
+    $props();
 
-  /** 選んでいる行。選んでいなければ null */
   let selection = $state<LineRef | null>(null);
   /** 指示を書いている行 */
   let noting = $state<LineRef | null>(null);
@@ -90,7 +74,6 @@
     view?.dispatch({ effects: setOriginal.of(real === null ? original : null) });
   }
 
-  /** HEAD の中身を読み、変わった行の印を付け直す */
   async function loadHead(ref: HeadRef | null, key: string) {
     let text: string | null = null;
     if (ref) text = await gitHeadText(ref.gitDistro, ref.worktree, ref.path).catch(() => null);
@@ -252,7 +235,6 @@
       >
         {tr("エージェントへ")}
       </button>
-      {#if ondiff}<button title={tr("HEAD との差分を開く")} onclick={ondiff}>{tr("差分")}</button>{/if}
       <button title={tr("パスをコピー")} onclick={() => oncopy(path, tr("パス"))}>{tr("コピー")}</button>
       <button
         title={dirty ? tr("読み直す（保存していない変更は捨てます）") : tr("読み直す")}
