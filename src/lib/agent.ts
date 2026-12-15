@@ -25,7 +25,7 @@ function fileList(files: string[]): string {
 /**
  * conflict の解決を頼む依頼文。stash は、アプリで pop して conflict したときに git が残した stash（なければ null）。
  * pop の conflict なら、直した後に index から外して stash を drop するところまで頼む。
- * それ以外（merge・rebase など）は git add までにして、続きは確認を取ってからにする
+ * それ以外（merge・rebase など）は、確認を取らずに --continue で最後まで進めてもらう
  */
 export function conflictPrompt(files: string[], stash: { hash: string; subject: string } | null): string {
   const fix = "conflict の印（<<<<<<< ======= >>>>>>>）を取り除き、両方の変更の意図が残るように直してください。";
@@ -40,6 +40,8 @@ export function conflictPrompt(files: string[], stash: { hash: string; subject: 
   return (
     `この worktree で conflict しています。conflict しているファイル: ${fileList(files)}。` +
     `git status で merge・rebase・cherry-pick などの途中かを確かめてから、${fix}` +
-    "直したファイルは git add してください。merge や rebase を続ける（--continue）前に、どう直したかを説明して確認を取ってください。"
+    "直したファイルは git add し、途中の操作は確認を取らずに --continue で最後まで進めてください" +
+    "（エディタが開いて止まらないよう GIT_EDITOR=true を付け、メッセージは git が用意したものを使う。" +
+    "rebase の途中でまた conflict したら、同じように直して続ける）。終わったら、どう直したかを短く教えてください。"
   );
 }
