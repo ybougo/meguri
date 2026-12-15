@@ -16,6 +16,7 @@
   import { EditorView } from "@codemirror/view";
   import { onMount } from "svelte";
   import { viewerExtensions } from "./editor";
+  import { wholeLineChanges } from "./diffLines";
   import { coalesce, pollWhileActive } from "./poll.svelte";
   import { discardQuestion, fileMtime, gitHeadText, joinPath, readTextFile, type Change } from "./files";
 
@@ -93,8 +94,8 @@
       });
     } else if (mode === "split") {
       merge = new MergeView({
-        a: { doc: head, extensions: [...ext, fitHeight] },
-        b: { doc: work, extensions: [...ext, fitHeight] },
+        a: { doc: head, extensions: [...ext, fitHeight, wholeLineChanges] },
+        b: { doc: work, extensions: [...ext, fitHeight, wholeLineChanges] },
         parent: host,
         gutter: false,
         highlightChanges: true,
@@ -108,6 +109,7 @@
           extensions: [
             ...ext,
             unifiedMergeView({ original: head, mergeControls: false, gutter: false, collapseUnchanged: collapse }),
+            wholeLineChanges,
           ],
         }),
       });
@@ -305,30 +307,37 @@
   /*
    * 変更の色。@codemirror/merge の既定は、行の背景がごく薄く、変わった文字に下線を引く。下線は文字に重なって
    * 読みにくいので引かず、行と変わった文字を背景の濃さで分ける（消した側は赤、足した側は緑）。
-   * 変わった行は地と見分けられる濃さにし、その上の色分けの文字は editor.ts で明るくしてある（コントラスト比 6 以上）。
-   * 変わった文字は背景をさらに濃くし、色分けをやめて白で書く（背景が濃いと色分けの色では読みにくい。11 以上）。
+   * 変わった行は地と見分けられる濃さにし、その上の色分けの文字は editor.ts で明るくしてある（コントラスト比 5.5 以上）。
+   * 変わった文字は背景をさらに濃くし、色分けをやめて白で書く（背景が濃いと色分けの色では読みにくい。10 以上）。
+   * ただし、まるごと足した行・消した行（diffLines.ts が cm-wholeLineChange を付ける）は行の背景だけにし、
+   * 変わった文字の強調は一部だけ変わった行に出す（GitHub と同じ）。
    * 既定の規則と詳細度が並ぶので !important で上書きする
    */
   .editor :global(.cm-merge-a .cm-changedLine),
   .editor :global(.cm-deletedChunk) {
-    background-color: rgb(248 81 73 / 9%) !important;
+    background-color: rgb(248 81 73 / 15%) !important;
   }
   .editor :global(.cm-merge-b .cm-changedLine),
   .editor :global(.cm-inlineChangedLine) {
-    background-color: rgb(63 185 80 / 7%) !important;
+    background-color: rgb(63 185 80 / 13%) !important;
   }
-  .editor :global(.cm-merge-a .cm-changedText),
-  .editor :global(.cm-deletedChunk .cm-deletedText) {
-    background: rgb(248 81 73 / 20%) !important;
+  .editor :global(.cm-merge-a .cm-line:not(.cm-wholeLineChange) .cm-changedText),
+  .editor :global(.cm-deletedChunk .cm-deletedLine:not(.cm-wholeLineChange) .cm-deletedText) {
+    background: rgb(248 81 73 / 28%) !important;
   }
-  .editor :global(.cm-merge-b .cm-changedText) {
-    background: rgb(63 185 80 / 20%) !important;
+  .editor :global(.cm-merge-b .cm-line:not(.cm-wholeLineChange) .cm-changedText) {
+    background: rgb(63 185 80 / 26%) !important;
   }
-  .editor :global(.cm-changedText),
-  .editor :global(.cm-changedText *),
-  .editor :global(.cm-deletedText),
-  .editor :global(.cm-deletedText *) {
+  .editor :global(.cm-line:not(.cm-wholeLineChange) .cm-changedText),
+  .editor :global(.cm-line:not(.cm-wholeLineChange) .cm-changedText *),
+  .editor :global(.cm-deletedLine:not(.cm-wholeLineChange) .cm-deletedText),
+  .editor :global(.cm-deletedLine:not(.cm-wholeLineChange) .cm-deletedText *) {
     color: #fff !important;
+  }
+  /* まるごと変わった行は、既定の下線も含めて文字の強調を消す */
+  .editor :global(.cm-wholeLineChange .cm-changedText),
+  .editor :global(.cm-wholeLineChange .cm-deletedText) {
+    background: none !important;
   }
   /* 左右に並べるときは、差分の全体（.cm-mergeView）が 1 つのスクロールになる */
   .editor.split :global(.cm-mergeView) {

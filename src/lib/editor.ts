@@ -39,7 +39,7 @@ const brighterText = Prec.high(
 
 /**
  * 差分の表示では、One Dark の色分けのうち暗いもの（変数・キーワード・コメントなど）を明るくする。
- * 変わった行の背景（赤・緑）の上でも、文字と背景のコントラスト比が 6 以上になる
+ * 変わった行の背景（赤・緑）の上でも、文字と背景のコントラスト比が 5.5 以上になる
  */
 const diffColors = Prec.high(
   syntaxHighlighting(
