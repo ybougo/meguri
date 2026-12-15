@@ -82,11 +82,18 @@ pub async fn read_text_file(distro: String, path: String, link_text: Option<bool
     crate::blocking(move || {
         let p = local_path(&distro, &path)?;
         let link = std::fs::symlink_metadata(&p).is_ok_and(|m| is_link(&m));
-        if link && link_text == Some(true) {
-            let target = link_query(&distro, "readlink", &path)?;
+        // reparse point の属性はリンクでないものにも付くことがあるので、たどれない・リンクと分かるものだけをリンクとして扱い、
+        // `readlink` で読めなければ普通のファイルとして読む
+        let followable = std::fs::metadata(&p).is_ok();
+        let symlink = std::fs::symlink_metadata(&p).is_ok_and(|m| m.file_type().is_symlink());
+        if link
+            && link_text == Some(true)
+            && (symlink || !followable)
+            && let Ok(target) = link_query(&distro, "readlink", &path)
+        {
             return Ok(FileText { text: target, lossy: false, mtime: mtime_any(&p).unwrap_or(0), real: None });
         }
-        if link && std::fs::metadata(&p).is_err() {
+        if link && !followable {
             let real = link_query(&distro, "realpath", &path).map_err(|e| format!("開けません: {e}"))?;
             if real == path {
                 return Err("開けません: リンクをたどれません".into());

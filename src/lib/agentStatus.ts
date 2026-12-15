@@ -41,13 +41,25 @@ export function parseReport(data: string): Report | null {
   return { state: state as Report["state"], id: pairs.get("id") ?? "", kind: pairs.get("kind") || null };
 }
 
+/**
+ * 1 つのターミナルで覚えておく記録の数の上限。id はプログラムが自由に付けられるので、消さずに送り続けられても
+ * 増え続けないよう、超えたら古いものから捨てる
+ */
+const MAX_RECORDS = 64;
+
 /** ターミナル 1 つ分の記録。1 つのプログラムが id で複数の記録（起動時の確認など）を持てる */
 export class StatusRecords {
   private records = new Map<string, AgentStatus>();
 
   apply(r: Report) {
     if (r.state !== "clear") {
+      // 入れ直して新しい順の末尾に移す（上限を超えたときに、最近の記録を残す）
+      this.records.delete(r.id);
       this.records.set(r.id, { state: r.state, kind: r.state === "blocked" ? r.kind : null });
+      for (const id of this.records.keys()) {
+        if (this.records.size <= MAX_RECORDS) break;
+        this.records.delete(id);
+      }
     } else if (r.id === "") {
       this.records.clear();
     } else {

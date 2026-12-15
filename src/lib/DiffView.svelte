@@ -184,6 +184,8 @@
       build();
     } catch (e) {
       error = String(e);
+      // 読めなかった（大きすぎる・バイナリなど）ときも今の最終更新を覚えておき、ファイルが変わるまで読み直さない
+      mtime = await fileMtime(distro, joinPath(worktree, path)).catch(() => null);
     }
   });
 
