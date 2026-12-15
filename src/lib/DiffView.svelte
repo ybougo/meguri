@@ -113,6 +113,7 @@
   let added = $state(false);
   let merge: MergeView | null = null;
   let unified: EditorView | null = null;
+  let closed = false;
 
   const collapse = { margin: 3, minSize: 4 };
   /** 左右に並べるときは、まとめて 1 つのスクロールにする（エディタは伸ばす） */
@@ -167,6 +168,7 @@
 
   /** HEAD と作業中のファイルを読み直す（2 秒ごとの確認と重なっても 1 本ずつ） */
   const load = coalesce(async () => {
+    if (closed) return;
     try {
       const file = joinPath(worktree, path);
       const [h, w] = await Promise.all([
@@ -178,6 +180,7 @@
           throw e;
         }),
       ]);
+      if (closed) return;
       head = h ?? "";
       work = w?.text ?? "";
       deleted = w === null;
@@ -186,6 +189,7 @@
       error = "";
       build();
     } catch (e) {
+      if (closed) return;
       error = String(e);
       // 読めなかった（大きすぎる・バイナリなど）ときも今の最終更新を覚えておき、ファイルが変わるまで読み直さない
       mtime = await fileMtime(distro, joinPath(worktree, path)).catch(() => null);
@@ -212,20 +216,22 @@
     if (m !== mtime) void load();
   }
 
-  // HEAD が変わったら読み直す（作業中のファイルの最終更新は変わらないので、ファイルの確認では気づけない）。
+  // HEAD のコミットか元のパスが変わったら読み直す（作業中のファイルの最終更新では気づけない）。
   // 最初の読み込みは onMount で行う
-  let shownHead: string | null | undefined;
+  let shownHead: { commit: string | null; originalPath: string | null } | undefined;
   $effect(() => {
     const commit = headCommit;
+    const originalPath = orig;
     untrack(() => {
-      if (shownHead !== undefined && commit !== shownHead) void load();
-      shownHead = commit;
+      if (shownHead && (commit !== shownHead.commit || originalPath !== shownHead.originalPath)) void load();
+      shownHead = { commit, originalPath };
     });
   });
 
   onMount(() => {
     void load();
     return () => {
+      closed = true;
       merge?.destroy();
       unified?.destroy();
     };

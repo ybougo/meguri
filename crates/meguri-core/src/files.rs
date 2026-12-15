@@ -128,6 +128,15 @@ pub fn parse_changes(stdout: &[u8]) -> Vec<Change> {
         changes.push(Change { path, orig, kind, staged: !matches!(x, ' ' | '?') });
     }
     changes.sort_by(|a, b| a.path.cmp(&b.path));
+    // index から消して作業ツリーに作り直したパスは `D ` と `??` の順で出る。HEAD と比べる一覧では 1 件にまとめる
+    changes.dedup_by(|next, prev| {
+        if next.path == prev.path && next.kind == 'U' && prev.kind == 'D' {
+            prev.kind = 'M';
+            true
+        } else {
+            false
+        }
+    });
     changes
 }
 
@@ -154,12 +163,12 @@ fn check_discard_path(path: &str) -> Result<&str, String> {
     }
 }
 
-/// 変更を破棄して HEAD のときに戻す `wsl.exe` の引数の並び（順に実行する）。競合中のファイルは破棄しない。
+/// 変更を破棄して HEAD のときに戻す `wsl.exe` の引数。conflict 中のファイルは破棄しない。
 ///
 /// - 変更・削除: `git restore --source=HEAD --staged --worktree`（git add したものも戻す）
 /// - 追加（index に入れた新しいファイル）: `git rm -f`（ファイルも消す）
 /// - 未追跡: `git clean -f`（ファイルを消す）
-/// - 名前の変更: 新しい名前を `git rm -f` し、元の名前を restore する
+/// - 名前の変更: 新旧両方のパスを 1 回の restore で戻す（HEAD にない新しいパスは消える）
 ///
 /// パスは `--literal-pathspecs` で文字どおりに扱う。git は pathspec を glob や `:(...)` の指定として読むので、
 /// そのままだと `*.log` という名前のファイルを破棄したときに、ほかの `.log` も消えてしまう
@@ -169,20 +178,24 @@ pub fn discard_args(
     path: &str,
     orig: Option<&str>,
     kind: char,
-) -> Result<Vec<Vec<String>>, String> {
+) -> Result<Vec<String>, String> {
     let path = check_discard_path(path)?;
     let git = |args: &[&str]| {
         let args: Vec<&str> = std::iter::once("--literal-pathspecs").chain(args.iter().copied()).collect();
         git::git_args(distro, worktree, &args).map_err(|e| e.to_string())
     };
-    let restore = |p: &str| git(&["restore", "--source=HEAD", "--staged", "--worktree", "--", p]);
+    let restore = |paths: &[&str]| {
+        let mut args = vec!["restore", "--source=HEAD", "--staged", "--worktree", "--"];
+        args.extend_from_slice(paths);
+        git(&args)
+    };
     match kind {
-        'M' | 'D' => Ok(vec![restore(path)?]),
-        'A' => Ok(vec![git(&["rm", "-f", "-q", "--", path])?]),
-        'U' => Ok(vec![git(&["clean", "-f", "-q", "--", path])?]),
+        'M' | 'D' => restore(&[path]),
+        'A' => git(&["rm", "-f", "-q", "--", path]),
+        'U' => git(&["clean", "-f", "-q", "--", path]),
         'R' => {
             let orig = check_discard_path(orig.ok_or("名前の変更の元のパスがありません")?)?;
-            Ok(vec![git(&["rm", "-f", "-q", "--", path])?, restore(orig)?])
+            restore(&[orig, path])
         }
         'C' => Err("conflict しているファイルは破棄できません。ターミナルで解決してください".into()),
         _ => Err(format!("変更の種類が正しくありません: {kind}")),
@@ -266,15 +279,11 @@ mod tests {
             v[git + 4..].join(" ")
         };
         let m = discard_args(None, "/r", "app/a.rb", None, 'M').unwrap();
-        assert_eq!(m.len(), 1);
-        assert_eq!(tail(&m[0]), "restore --source=HEAD --staged --worktree -- app/a.rb");
-        assert_eq!(tail(&discard_args(None, "/r", "n.rb", None, 'A').unwrap()[0]), "rm -f -q -- n.rb");
-        assert_eq!(tail(&discard_args(None, "/r", "memo.md", None, 'U').unwrap()[0]), "clean -f -q -- memo.md");
+        assert_eq!(tail(&m), "restore --source=HEAD --staged --worktree -- app/a.rb");
+        assert_eq!(tail(&discard_args(None, "/r", "n.rb", None, 'A').unwrap()), "rm -f -q -- n.rb");
+        assert_eq!(tail(&discard_args(None, "/r", "memo.md", None, 'U').unwrap()), "clean -f -q -- memo.md");
         let r = discard_args(None, "/r", "new.rb", Some("old.rb"), 'R').unwrap();
-        assert_eq!(
-            (tail(&r[0]).as_str(), tail(&r[1]).as_str()),
-            ("rm -f -q -- new.rb", "restore --source=HEAD --staged --worktree -- old.rb")
-        );
+        assert_eq!(tail(&r), "restore --source=HEAD --staged --worktree -- old.rb new.rb");
         assert!(discard_args(None, "/r", "c.rb", None, 'C').is_err());
         assert!(discard_args(None, "/r", "new.rb", None, 'R').is_err());
         for p in ["", "/etc/passwd", "../x", "-rf", "a\nb"] {
@@ -294,9 +303,9 @@ mod tests {
             std::fs::write(dir.join(name), "").unwrap();
         }
         for name in ["*.log", ":!x"] {
-            let steps = discard_args(None, dir.to_str().unwrap(), name, None, 'U').unwrap();
+            let args = discard_args(None, dir.to_str().unwrap(), name, None, 'U').unwrap();
             // `wsl.exe -e` の後ろを、そのまま WSL の中で動かすのと同じように動かす
-            let argv = &steps[0][steps[0].iter().position(|a| a == "-e").unwrap() + 1..];
+            let argv = &args[args.iter().position(|a| a == "-e").unwrap() + 1..];
             let out = std::process::Command::new(&argv[0]).args(&argv[1..]).output().unwrap();
             assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         }
@@ -316,6 +325,55 @@ mod tests {
             ("b.txt", Some("a.txt"), 'R', false)
         );
         assert_eq!((c[1].path.as_str(), c[1].kind), ("c.txt", 'M'));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn 名前の変更と同じパスに作り直したファイルを破棄する() {
+        let suffix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("meguri-restore-{}-{suffix}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let git = |args: &[&str]| {
+            let output = std::process::Command::new("git").arg("-C").arg(&dir).args(args).output().unwrap();
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            output.stdout
+        };
+        let status = || git(&["status", "--porcelain=v1", "-z", "--untracked-files=all"]);
+        git(&["init", "-q"]);
+        std::fs::write(dir.join("old.txt"), "HEAD\n").unwrap();
+        git(&["add", "old.txt"]);
+        git(&["-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "HEAD"]);
+
+        let discard = |change: &Change| {
+            let args =
+                discard_args(None, dir.to_str().unwrap(), &change.path, change.orig.as_deref(), change.kind).unwrap();
+            let argv = &args[args.iter().position(|a| a == "-e").unwrap() + 1..];
+            let output = std::process::Command::new(&argv[0]).args(&argv[1..]).output().unwrap();
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            assert!(status().is_empty());
+            assert_eq!(std::fs::read_to_string(dir.join("old.txt")).unwrap(), "HEAD\n");
+        };
+
+        git(&["rm", "--cached", "-q", "old.txt"]);
+        std::fs::write(dir.join("old.txt"), "作り直した中身\n").unwrap();
+        let changes = parse_changes(&status());
+        assert_eq!(changes, [Change { path: "old.txt".into(), orig: None, kind: 'M', staged: true }]);
+        discard(&changes[0]);
+
+        git(&["mv", "old.txt", "new.txt"]);
+        let changes = parse_changes(&status());
+        assert_eq!(changes, [Change { path: "new.txt".into(), orig: Some("old.txt".into()), kind: 'R', staged: true }]);
+        discard(&changes[0]);
+
+        std::fs::rename(dir.join("old.txt"), dir.join("new.txt")).unwrap();
+        git(&["add", "-N", "new.txt"]);
+        let changes = parse_changes(&status());
+        assert_eq!(
+            changes,
+            [Change { path: "new.txt".into(), orig: Some("old.txt".into()), kind: 'R', staged: false }]
+        );
+        discard(&changes[0]);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

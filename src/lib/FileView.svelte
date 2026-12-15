@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tr } from "./i18n.svelte";
-  import { EditorState, Text, type Extension } from "@codemirror/state";
+  import { EditorState, Text } from "@codemirror/state";
   import { EditorView } from "@codemirror/view";
   import { onMount, untrack } from "svelte";
   import { revealLine, selectedLines, viewerExtensions } from "./editor";
@@ -8,7 +8,7 @@
   import { lineNote, type AgentTargets, type LineRef } from "./agent";
   import { setOriginal } from "./changeGutter";
   import { coalesce, pollWhileActive } from "./poll.svelte";
-  import { CONFLICT, fileMtime, gitHeadText, readTextFile, writeTextFile, type HeadRef } from "./files";
+  import { CONFLICT, fileMtime, gitHeadText, readTextFile, writeTextFile, type FileText, type HeadRef } from "./files";
 
   interface Props {
     /** UNC で読むので、既定のディストリビューションでも名前を渡す */
@@ -51,7 +51,7 @@
 
   let host: HTMLDivElement;
   let view: EditorView | null = null;
-  let extensions: Extension[] = [];
+  let closed = false;
   /** 最後に読んだ・保存した中身（保存していない変更があるかの判定に使う） */
   let saved: Text | null = null;
   let mtime: number | null = null;
@@ -63,7 +63,8 @@
   let external = $state(false);
   /** 保存しようとしたら、ほかで書き換えられていた */
   let conflict = $state(false);
-  let saving = false;
+  let saving = $state(false);
+  let saveVersion = 0;
   /** HEAD の中身（HEAD にない・git の外なら null） */
   let original: Text | null = null;
   /** シンボリックリンクをたどって読んだときのリンク先（最終更新の確認と保存はこちらに対して行う） */
@@ -98,13 +99,38 @@
     ondirty(next);
   }
 
-  /** 中身を入れ替える（元に戻すの履歴も新しくする。スクロールの位置は残す） */
-  function setDoc(text: string) {
-    if (!view) return;
-    const top = view.scrollDOM.scrollTop;
-    view.setState(EditorState.create({ doc: text, extensions }));
+  /** 読み直した中身の読み取り専用設定と改行コードを反映し、元に戻す履歴を作り直す */
+  function setDoc(file: FileText) {
+    const state = EditorState.create({
+      doc: file.text,
+      extensions: [
+        ...viewerExtensions(path, {
+          readOnly: file.lossy,
+          changes: true,
+          lineSeparator: file.text.includes("\r\n") ? "\r\n" : undefined,
+          onSave: () => void save(),
+        }),
+        EditorView.updateListener.of((u) => {
+          if (u.docChanged && saved) setDirty(!u.state.doc.eq(saved));
+          if (u.selectionSet || u.docChanged) {
+            const lines = selectedLines(u.state);
+            selection = lines && { path: notePath, side: "work", ...lines };
+          }
+        }),
+      ],
+    });
+    selection = null;
+    if (view) {
+      const top = view.scrollDOM.scrollTop;
+      view.setState(state);
+      view.scrollDOM.scrollTop = top;
+      note = tr("読み直しました {0}", new Date().toLocaleTimeString());
+    } else {
+      view = new EditorView({ parent: host, state });
+      if (line) revealLine(view, line);
+    }
+    readOnly = file.lossy;
     applyOriginal();
-    view.scrollDOM.scrollTop = top;
     saved = view.state.doc;
   }
 
@@ -114,45 +140,23 @@
    */
   async function load(how: "initial" | "manual" | "auto") {
     const before = view?.state.doc;
+    const version = saveVersion;
     try {
       const f = await readTextFile(distro, path);
-      if (how === "auto" && view && view.state.doc !== before) {
-        // mtime は古いままにしておく（保存しようとすると、書き換えられていたことに気づける）
-        external = true;
+      if (closed) return;
+      if (saving || version !== saveVersion || (how === "auto" && view?.state.doc !== before)) {
+        if (how === "auto") external = true;
         return;
       }
       error = "";
       real = f.real;
-      if (how === "initial") {
-        readOnly = f.lossy;
-        extensions = [
-          ...viewerExtensions(path, {
-            readOnly: f.lossy,
-            changes: true,
-            lineSeparator: f.text.includes("\r\n") ? "\r\n" : undefined,
-            onSave: () => void save(),
-          }),
-          EditorView.updateListener.of((u) => {
-            if (u.docChanged && saved) setDirty(!u.state.doc.eq(saved));
-            if (u.selectionSet || u.docChanged) {
-              const lines = selectedLines(u.state);
-              selection = lines && { path: notePath, side: "work", ...lines };
-            }
-          }),
-        ];
-        view = new EditorView({ parent: host, state: EditorState.create({ doc: f.text, extensions }) });
-        saved = view.state.doc;
-        applyOriginal();
-        if (line) revealLine(view, line);
-      } else {
-        setDoc(f.text);
-        note = tr("読み直しました {0}", new Date().toLocaleTimeString());
-      }
+      setDoc(f);
       mtime = f.mtime;
       external = false;
       conflict = false;
       setDirty(false);
     } catch (e) {
+      if (closed || version !== saveVersion) return;
       error = String(e);
       // Rust 側のエラーを判定するため、画面の表示言語に合わせて変えない
       if (how === "initial" && error.includes("開けません")) onmissing?.();
@@ -163,10 +167,12 @@
   async function save(force = false) {
     if (!view || readOnly || saving) return;
     saving = true;
+    saveVersion++;
     const doc = view.state.doc;
     try {
       // doc.toString() は常に LF でつなぐ。sliceDoc() は設定した改行コード（CRLF のファイルは CRLF）でつなぐ
       mtime = await writeTextFile(distro, real ?? path, view.state.sliceDoc(), force ? null : mtime);
+      if (closed) return;
       saved = doc;
       setDirty(!view.state.doc.eq(doc));
       external = false;
@@ -174,6 +180,7 @@
       error = "";
       note = tr("保存しました {0}", new Date().toLocaleTimeString());
     } catch (e) {
+      if (closed) return;
       if (String(e).includes(CONFLICT)) conflict = true;
       else error = String(e);
     } finally {
@@ -181,23 +188,39 @@
     }
   }
 
-  /** ほかで書き換えられたのに気づいたときの読み直し（2 秒ごとの確認と重なっても 1 本ずつ） */
-  const autoLoad = coalesce(() => load("auto"));
-
   /** ほかで（ターミナルのエージェントが）書き換えたら読み直す。保存していない変更があるときは知らせるだけ */
   async function check() {
-    if (document.visibilityState !== "visible" || !view || saving) return;
+    if (!active || document.visibilityState !== "visible" || !view || saving) return;
+    const version = saveVersion;
     const m = await fileMtime(distro, real ?? path).catch(() => null);
+    if (closed || !active || version !== saveVersion) return;
     if (m === null) error = tr("ファイルが見つかりません（消えたか、名前が変わりました）");
     else if (mtime !== null && m !== mtime) {
       if (dirty) external = true;
-      else void autoLoad();
+      else await load("auto");
     }
   }
 
+  // 自動の確認と手動の読み直しを重ねない。手動で頼まれたときは、次の読み込みでその操作を行う
+  let requested: "initial" | "manual" | null = null;
+  const reload = coalesce(async () => {
+    const how = requested;
+    requested = null;
+    if (closed || saving) return;
+    if (how) await load(how);
+    else await check();
+  });
+
+  function reread() {
+    requested = "manual";
+    void reload();
+  }
+
   onMount(() => {
-    void load("initial");
+    requested = "initial";
+    void reload();
     return () => {
+      closed = true;
       view?.destroy();
       view = null;
     };
@@ -205,13 +228,14 @@
 
   pollWhileActive(
     () => active,
-    () => void check(),
+    () => void reload(),
     2000,
   );
 
   // 同じファイルを開き直して行が変わったら、その行に移る
   $effect(() => {
-    if (view && line) revealLine(view, line);
+    const target = line;
+    if (view && target) revealLine(view, target);
   });
 </script>
 
@@ -238,7 +262,8 @@
       <button title={tr("パスをコピー")} onclick={() => oncopy(path, tr("パス"))}>{tr("コピー")}</button>
       <button
         title={dirty ? tr("読み直す（保存していない変更は捨てます）") : tr("読み直す")}
-        onclick={() => load("manual")}
+        disabled={saving}
+        onclick={reread}
       >
         ↻
       </button>
@@ -254,12 +279,12 @@
     <p class="warn">
       {tr("開いた後にほかで書き換えられたので、保存していません。")}
       <button onclick={() => save(true)}>{tr("上書きする")}</button>
-      <button onclick={() => load("manual")}>{tr("読み直す（この変更は捨てる）")}</button>
+      <button disabled={saving} onclick={reread}>{tr("読み直す（この変更は捨てる）")}</button>
     </p>
   {:else if external}
     <p class="warn">
       {tr("ほかで書き換えられました（このタブには保存していない変更があります）。")}
-      <button onclick={() => load("manual")}>{tr("読み直す（この変更は捨てる）")}</button>
+      <button disabled={saving} onclick={reread}>{tr("読み直す（この変更は捨てる）")}</button>
       <button onclick={() => (external = false)}>{tr("このまま編集する")}</button>
     </p>
   {/if}

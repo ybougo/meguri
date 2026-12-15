@@ -282,14 +282,16 @@
     e.preventDefault();
     const name = filter.trim();
     if (!name) return;
+    // 絞り込みを消すと一覧も絞り込む前に戻るので、消す前の一覧で決める
+    const locals = branches;
+    const remoteList = remoteMatches;
     filter = "";
     const local =
-      branches.find((b) => b.name === name) ??
-      (branches.length === 1 && remoteMatches.length === 0 ? branches[0] : null);
+      locals.find((b) => b.name === name) ?? (locals.length === 1 && remoteList.length === 0 ? locals[0] : null);
     if (local) return void repos.switchBranch(repo.id, local.name);
     const remote =
-      remoteMatches.find((rb) => rb.name === name || rb.branch === name) ??
-      (branches.length === 0 && remoteMatches.length === 1 ? remoteMatches[0] : null);
+      remoteList.find((rb) => rb.name === name || rb.branch === name) ??
+      (locals.length === 0 && remoteList.length === 1 ? remoteList[0] : null);
     if (remote) return track(remote);
     void repos.switchBranch(repo.id, name);
   }

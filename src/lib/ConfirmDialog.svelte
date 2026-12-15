@@ -18,8 +18,9 @@
   });
 </script>
 
-<!-- Esc（cancel）と、閉じたときに答えていなければキャンセルにする -->
-<dialog bind:this={dialog} onclose={() => answerConfirm(false)} aria-labelledby="confirm-message">
+<!-- Esc（cancel）と、閉じたときに答えていなければキャンセルにする。close は後から届くので、その間に次の確認を
+     出していたら（開き直していたら）それは答えない -->
+<dialog bind:this={dialog} onclose={() => !dialog.open && answerConfirm(false)} aria-labelledby="confirm-message">
   {#if request}
     <p id="confirm-message">{request.message}</p>
     <footer>
