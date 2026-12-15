@@ -1,3 +1,4 @@
+mod attention;
 mod browser;
 mod clipboard;
 mod explorer;
@@ -63,6 +64,7 @@ pub fn run() {
             settings::save_settings,
             browser::open_url,
             explorer::reveal_in_explorer,
+            attention::alert_unseen,
         ])
         .build(tauri::generate_context!())
         .expect("Tauri の初期化に失敗しました");

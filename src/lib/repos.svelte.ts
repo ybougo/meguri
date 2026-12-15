@@ -2,6 +2,7 @@ import { tr } from "./i18n.svelte";
 import { mostUrgent, type AgentStatus } from "./agentStatus";
 import { gitDiscard, revealInExplorer, type Change } from "./files";
 import { writeText } from "./clipboard";
+import { alertUnseen } from "./attention";
 import type { DragSource } from "./drag.svelte";
 import type { Location } from "./folders";
 import {
@@ -30,6 +31,9 @@ import {
 import type { RepoEntry } from "./settings";
 import { agentCommand, conflictPrompt, type AgentCli } from "./agent";
 import { coalesce } from "./poll.svelte";
+
+/** 見ていないときに知らせる状態（こちらが何かするのを待っている・終わった） */
+const ALERT_STATES = new Set<AgentStatus["state"]>(["blocked", "error", "done"]);
 
 /** worktree の中の 1 つのターミナル */
 export interface TermTab {
@@ -977,7 +981,11 @@ export class Repos {
 
   setStatus(repoId: number, path: string, termId: number, status: AgentStatus | null) {
     const t = this.findTerm(repoId, path, termId);
-    if (t) t.status = status;
+    if (!t) return;
+    const before = t.status?.state;
+    t.status = status;
+    // 入力待ち・エラー・完了に変わったら、見ていなければ知らせる（同じ状態のままなら知らせ直さない）
+    if (status && ALERT_STATES.has(status.state) && status.state !== before) alertUnseen();
   }
 
   markExited(repoId: number, path: string, termId: number) {

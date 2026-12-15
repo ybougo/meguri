@@ -27,4 +27,4 @@ rfd = { version = "0.18", default-features = false }
 arboard = { version = "3", default-features = false }
 # GitKraken（WSLg）のウィンドウを前に出す。自分のウィンドウの位置・大きさを保存して戻す
 # ターミナルのリンクを既定のブラウザで開く（ShellExecute）
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

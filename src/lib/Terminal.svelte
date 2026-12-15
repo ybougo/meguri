@@ -337,8 +337,9 @@
       const report = parseReport(data);
       if (report) {
         records.apply(report);
-        // 終わった知らせは、フォーカスしている区画で出ていれば見たことにする（ほかの区画では印を残す）
-        if (focused) records.markSeen();
+        // 終わった知らせは、フォーカスしている区画で出ていて、Meguri を見ていれば見たことにする（ほかの区画では印を残す）。
+        // 見ていない（ほかのウィンドウにいる）ときは残して、知らせる（タスクバーの点滅と音）
+        if (focused && document.hasFocus()) records.markSeen();
         emitStatus();
       }
       return true;
@@ -379,6 +380,15 @@
       cancelAnimationFrame(frame);
       disableWebgl();
     };
+  });
+
+  // ほかのウィンドウから Meguri に戻ったら、フォーカスしている区画の終わった知らせを見たことにする
+  $effect(() => {
+    const onFocus = () => {
+      if (active && focused && records.markSeen()) emitStatus();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
   });
 
   // フォーカスしている区画で出ていればキー入力を受け、終わった知らせ（OSC 7501 の done）を見たことにする
