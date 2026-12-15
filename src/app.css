@@ -1,3 +1,15 @@
+/*
+ * 英数字の等幅フォント（Cascadia Mono。太さを変えられる版。SIL OFL 1.1、fonts/CascadiaMono-LICENSE.txt）。
+ * Windows には入っておらず（Windows Terminal が自分の中に持つだけ）、ないと英数字まで次の候補の BIZ UDGothic で出て
+ * 太く見えるので、アプリに同梱する。日本語の文字は持たないので、日本語は BIZ UDGothic（UD フォント）で出る
+ */
+@font-face {
+  font-family: "Cascadia Mono";
+  src: url("./fonts/CascadiaMono.woff2") format("woff2");
+  font-weight: 200 700;
+  font-display: block;
+}
+
 /* 外部フォント・外部リソースは使わない（すべてローカル） */
 :root {
   --bg: #f5f6f8;

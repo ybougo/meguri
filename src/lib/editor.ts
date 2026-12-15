@@ -37,6 +37,29 @@ const brighterText = Prec.high(
   syntaxHighlighting(HighlightStyle.define([{ tag: [tags.definition(tags.name), tags.separator], color: textColor }])),
 );
 
+/**
+ * 差分の表示では、One Dark の色分けのうち暗いもの（変数・キーワード・コメントなど）を明るくする。
+ * 変わった行の背景（赤・緑）の上でも、文字と背景のコントラスト比が 6 以上になる
+ */
+const diffColors = Prec.high(
+  syntaxHighlighting(
+    HighlightStyle.define([
+      { tag: tags.keyword, color: "#d898ea" },
+      { tag: [tags.name, tags.deleted, tags.character, tags.propertyName, tags.macroName], color: "#f2939a" },
+      { tag: [tags.function(tags.variableName), tags.labelName], color: "#6cb8f5" },
+      { tag: [tags.color, tags.constant(tags.name), tags.standard(tags.name)], color: "#d9a574" },
+      {
+        tag: [tags.operator, tags.operatorKeyword, tags.url, tags.escape, tags.regexp, tags.special(tags.string)],
+        color: "#5fc3cf",
+      },
+      { tag: [tags.meta, tags.comment], color: "#a3abbb" },
+      { tag: tags.link, color: "#a3abbb", textDecoration: "underline" },
+      { tag: tags.heading, fontWeight: "bold", color: "#f2939a" },
+      { tag: [tags.atom, tags.bool, tags.special(tags.variableName)], color: "#d9a574" },
+    ]),
+  ),
+);
+
 export interface EditorOptions {
   /** 編集させない（差分の表示、UTF-8 として読めないファイル） */
   readOnly: boolean;
@@ -69,6 +92,7 @@ export function viewerExtensions(path: string, opts: EditorOptions = { readOnly:
     oneDark,
     syntaxHighlighting(oneDarkHighlightStyle),
     brighterText,
+    opts.diff ? diffColors : [],
     look,
     languageFor(path),
   ];

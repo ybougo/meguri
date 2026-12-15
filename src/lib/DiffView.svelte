@@ -63,6 +63,8 @@
   let work = "";
   let mtime: number | null = null;
   let deleted = $state(false);
+  /** HEAD になく、作業中のファイルだけがある（新規ファイル） */
+  let added = $state(false);
   let merge: MergeView | null = null;
   let unified: EditorView | null = null;
 
@@ -83,7 +85,13 @@
     merge = null;
     unified = null;
     const ext = viewerExtensions(path, { readOnly: true, diff: true });
-    if (mode === "split") {
+    if (added || deleted) {
+      // 新規・削除のファイルは全部の行が変わっているので、変更の背景を付けずに中身だけを出す
+      unified = new EditorView({
+        parent: host,
+        state: EditorState.create({ doc: added ? work : head, extensions: ext }),
+      });
+    } else if (mode === "split") {
       merge = new MergeView({
         a: { doc: head, extensions: [...ext, fitHeight] },
         b: { doc: work, extensions: [...ext, fitHeight] },
@@ -122,6 +130,7 @@
       head = h ?? "";
       work = w?.text ?? "";
       deleted = w === null;
+      added = h === null && w !== null;
       mtime = w?.mtime ?? null;
       error = "";
       build();
@@ -171,11 +180,15 @@
       {#if orig}{orig} →
       {/if}{path}
     </span>
-    <span class="note">HEAD ↔ 作業中のファイル{deleted ? "（削除）" : ""}</span>
+    <span class="note">
+      {added ? "新規ファイル（HEAD にない）" : deleted ? "削除したファイル（HEAD の内容）" : "HEAD ↔ 作業中のファイル"}
+    </span>
     <span class="spacer"></span>
-    <button title="前の変更" onclick={() => jump(false)}>↑</button>
-    <button title="次の変更" onclick={() => jump(true)}>↓</button>
-    <div class="modes" role="tablist">
+    {#if !added && !deleted}
+      <button title="前の変更" onclick={() => jump(false)}>↑</button>
+      <button title="次の変更" onclick={() => jump(true)}>↓</button>
+    {/if}
+    <div class="modes" role="tablist" class:hidden={added || deleted}>
       <button class:on={mode === "split"} role="tab" aria-selected={mode === "split"} onclick={() => setMode("split")}>
         左右
       </button>
@@ -258,6 +271,9 @@
   button.danger:hover:not(:disabled) {
     background: #4a2326;
   }
+  .modes.hidden {
+    display: none;
+  }
   .modes {
     display: flex;
   }
@@ -289,22 +305,30 @@
   /*
    * 変更の色。@codemirror/merge の既定は、行の背景がごく薄く、変わった文字に下線を引く。下線は文字に重なって
    * 読みにくいので引かず、行と変わった文字を背景の濃さで分ける（消した側は赤、足した側は緑）。
+   * 変わった行は地と見分けられる濃さにし、その上の色分けの文字は editor.ts で明るくしてある（コントラスト比 6 以上）。
+   * 変わった文字は背景をさらに濃くし、色分けをやめて白で書く（背景が濃いと色分けの色では読みにくい。11 以上）。
    * 既定の規則と詳細度が並ぶので !important で上書きする
    */
   .editor :global(.cm-merge-a .cm-changedLine),
   .editor :global(.cm-deletedChunk) {
-    background-color: rgb(248 81 73 / 12%) !important;
+    background-color: rgb(248 81 73 / 9%) !important;
   }
   .editor :global(.cm-merge-b .cm-changedLine),
   .editor :global(.cm-inlineChangedLine) {
-    background-color: rgb(63 185 80 / 12%) !important;
+    background-color: rgb(63 185 80 / 7%) !important;
   }
   .editor :global(.cm-merge-a .cm-changedText),
   .editor :global(.cm-deletedChunk .cm-deletedText) {
-    background: rgb(248 81 73 / 32%) !important;
+    background: rgb(248 81 73 / 20%) !important;
   }
   .editor :global(.cm-merge-b .cm-changedText) {
-    background: rgb(63 185 80 / 30%) !important;
+    background: rgb(63 185 80 / 20%) !important;
+  }
+  .editor :global(.cm-changedText),
+  .editor :global(.cm-changedText *),
+  .editor :global(.cm-deletedText),
+  .editor :global(.cm-deletedText *) {
+    color: #fff !important;
   }
   /* 左右に並べるときは、差分の全体（.cm-mergeView）が 1 つのスクロールになる */
   .editor.split :global(.cm-mergeView) {
