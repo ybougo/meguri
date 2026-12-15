@@ -51,13 +51,33 @@
     startupCommand = null,
   }: Props = $props();
 
-  /** 真っ黒・真っ白を避けた落ち着いた配色（背景は app.css の --term-bg と合わせる） */
+  /**
+   * 真っ黒・真っ白を避けた、青みのある濃いグレーの地の配色（背景は app.css の --term-bg、文字は --ink-text と合わせる）。
+   * カーソルは差し色の水色にする。16 色は明るく澄んだ色にそろえる（xterm.js の既定は原色に近く、地から浮くため）。
+   * 地とのコントラスト比は、明るい黒（薄い文字に使われる）が 3.5 程度、ほかは 6 以上になる
+   */
   const THEME = {
-    background: "#1f2128",
-    foreground: "#d8dbe2",
-    cursor: "#e6e8ee",
-    cursorAccent: "#1f2128",
-    selectionBackground: "#3d4660",
+    background: "#161a20",
+    foreground: "#dfe6ee",
+    cursor: "#7fdcf5",
+    cursorAccent: "#161a20",
+    selectionBackground: "#28465e",
+    black: "#262c35",
+    red: "#ff7b8a",
+    green: "#6fdc9f",
+    yellow: "#f2c66d",
+    blue: "#6cb6ff",
+    magenta: "#d59cf5",
+    cyan: "#4cd6e8",
+    white: "#cfd8e3",
+    brightBlack: "#6b7685",
+    brightRed: "#ff9eaa",
+    brightGreen: "#94ebbb",
+    brightYellow: "#ffdc8f",
+    brightBlue: "#96cbff",
+    brightMagenta: "#e6bdfb",
+    brightCyan: "#7fe6f2",
+    brightWhite: "#f4f8fc",
   };
 
   let host: HTMLDivElement;

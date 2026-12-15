@@ -30,7 +30,7 @@
     width: 14px;
     height: 14px;
     border-radius: 50%;
-    color: #fff;
+    color: var(--on-status);
     font-size: 10px;
     font-weight: 700;
     line-height: 1;
@@ -42,13 +42,13 @@
     background: var(--accent);
   }
   .blocked {
-    background: #e8890c;
+    background: var(--warn);
   }
   .error {
-    background: #d64545;
+    background: var(--danger);
   }
   .done {
-    background: #2f9e44;
+    background: var(--ok);
   }
   /* 作業中は欠けた輪（動かさない） */
   .working {

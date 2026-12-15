@@ -18,7 +18,7 @@ import { tags } from "@lezer/highlight";
 import { languageFor } from "./codeLanguages";
 
 /** 地の文字の色。One Dark の既定（#abb2bf）は差分の背景色の上だと薄く見えるので、ターミナルの文字色に揃える */
-const textColor = "#d8dbe2";
+const textColor = "var(--ink-text)";
 
 /** ターミナルと同じ背景・等幅フォントに合わせる */
 const look = EditorView.theme(
@@ -26,7 +26,7 @@ const look = EditorView.theme(
     "&": { height: "100%", fontSize: "13px", backgroundColor: "var(--term-bg)" },
     ".cm-scroller": { fontFamily: "var(--mono)", lineHeight: "1.5" },
     ".cm-content": { color: textColor },
-    ".cm-gutters": { backgroundColor: "var(--term-bg)", borderRight: "1px solid #2c303a" },
+    ".cm-gutters": { backgroundColor: "var(--term-bg)", borderRight: "1px solid var(--ink-border)" },
     ".cm-panels": { fontFamily: "var(--font)" },
   },
   { dark: true },

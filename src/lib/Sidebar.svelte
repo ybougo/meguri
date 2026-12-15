@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tr } from "./i18n.svelte";
+  import { askConfirm } from "./confirm.svelte";
   import { tick } from "svelte";
   import ContextMenu from "./ContextMenu.svelte";
   import type { Branch, Commit, RemoteBranch, Stash, Upstream, Worktree } from "./git";
@@ -243,14 +244,19 @@
     void repos.runOp(repo.id, path, { op: "pull" }, "pull");
   }
 
-  function reset(path: string, label: string, up: Upstream, dirty: number) {
+  async function reset(path: string, label: string, up: Upstream, dirty: number) {
     const lost = [
       dirty > 0 ? tr("・未コミットの変更（{0} 件。untracked のファイルは残ります）", dirty) : "",
       up.ahead > 0 ? tr("・push していないコミット {0} 個", up.ahead) : "",
     ].filter(Boolean);
     const detail = lost.length > 0 ? tr("\n\n次のものが消えます:\n{0}", lost.join("\n")) : "";
-    if (!confirm(tr("「{0}」を {1} に合わせます（git reset --hard）。{2}\n\nよろしいですか？", label, up.name, detail)))
-      return;
+    const message = tr(
+      "「{0}」を {1} に合わせます（git reset --hard）。{2}\n\nよろしいですか？",
+      label,
+      up.name,
+      detail,
+    );
+    if (!(await askConfirm(message, { ok: "reset", danger: true }))) return;
     void repos.runOp(repo.id, path, { op: "reset_to_upstream" }, "reset");
   }
 
@@ -673,13 +679,13 @@
     display: flex;
     flex-wrap: wrap;
     padding: 2px;
-    border-radius: 6px;
+    border-radius: 8px;
     background: var(--sidebar-hover);
   }
   .modes button {
     padding: 1px 7px;
     border: none;
-    border-radius: 4px;
+    border-radius: 6px;
     background: transparent;
     color: var(--muted);
     font-size: 12px;
@@ -701,7 +707,7 @@
   .modes button.on {
     background: var(--panel);
     color: var(--text);
-    box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+    box-shadow: 0 1px 2px var(--shadow);
   }
   .icon {
     padding: 0 6px;
@@ -720,9 +726,9 @@
   .error {
     margin: 0 8px 6px;
     padding: 4px 8px;
-    border-radius: 4px;
-    background: color-mix(in srgb, #e03131 12%, transparent);
-    color: #e03131;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--danger) 12%, transparent);
+    color: var(--danger);
     font-size: 12px;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -776,7 +782,7 @@
     gap: 1px;
     padding: 6px 8px;
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: 10px;
     cursor: pointer;
     /* ボタンとして押すものなので、ダブルクリックで文字を選ばない（名前は右クリックの「コピー」で取る） */
     user-select: none;
@@ -788,11 +794,13 @@
     outline: 2px solid var(--accent);
     outline-offset: -2px;
   }
+  /* 選んでいる行は、地を一段明るくし、左端に水色の細い線を引く（枠で囲むより静かに見せる） */
   .item.selected {
-    border-color: var(--border);
+    border-color: color-mix(in srgb, var(--border) 60%, transparent);
     background: var(--panel);
+    box-shadow: inset 2px 0 0 var(--accent);
   }
-  /* ほかの区画に出している印（中を塗らない青い〇。状態の印と紛れないよう行の右端に置く） */
+  /* ほかの区画に出している印（中を塗らない水色の〇。状態の印と紛れないよう行の右端に置く） */
   .pane-dot {
     flex: none;
     width: 8px;
@@ -823,7 +831,7 @@
   .tag {
     flex: none;
     padding: 0 5px;
-    border-radius: 4px;
+    border-radius: 6px;
     background: var(--sidebar-hover);
     color: var(--muted);
     font-size: 11px;
@@ -842,7 +850,7 @@
   }
   .dirty {
     flex: none;
-    color: #e8890c;
+    color: var(--warn);
     font-size: 11px;
   }
   .ahead,
@@ -886,7 +894,7 @@
     flex: none;
     padding: 0 3px;
     border: none;
-    border-radius: 3px;
+    border-radius: 5px;
     background: transparent;
     color: var(--muted);
     font-family: var(--mono);
@@ -921,7 +929,7 @@
     margin-top: 4px;
     padding-bottom: 6px;
     border-top: 1px solid var(--border);
-    box-shadow: 0 -4px 8px -6px rgb(0 0 0 / 25%);
+    box-shadow: 0 -4px 8px -6px var(--shadow);
   }
   .section:first-child {
     padding-top: 0;
@@ -932,7 +940,7 @@
     gap: 6px;
     padding: 2px 8px 2px 4px;
     border: none;
-    border-radius: 5px;
+    border-radius: 7px;
     background: transparent;
     color: var(--text);
     font-size: 12px;

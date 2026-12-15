@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tr } from "./i18n.svelte";
+  import { askConfirm } from "./confirm.svelte";
   import { onMount, untrack } from "svelte";
   import FileIcon from "./FileIcon.svelte";
   import { coalesce } from "./poll.svelte";
@@ -142,7 +143,7 @@
 
   async function discard(c: Change) {
     const q = discardQuestion(c);
-    if (!q || !confirm(q)) return;
+    if (!q || !(await askConfirm(q, { ok: tr(c.kind === "U" ? "削除" : "破棄"), danger: true }))) return;
     failure = "";
     failure = (await ondiscard(c)) ?? "";
     await load();
@@ -270,9 +271,9 @@
     gap: 6px;
     margin: 0 8px 6px 12px;
     padding: 6px 8px;
-    border: 1px solid rgb(248 81 73 / 45%);
-    border-radius: 4px;
-    background: rgb(248 81 73 / 8%);
+    border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--danger) 8%, transparent);
     font-size: 12px;
   }
   .conflict-label {
@@ -291,11 +292,11 @@
     line-height: 16px;
   }
   .clis button:first-child {
-    border-radius: 3px 0 0 3px;
+    border-radius: 5px 0 0 5px;
   }
   .clis button:last-child {
     border-left: none;
-    border-radius: 0 3px 3px 0;
+    border-radius: 0 5px 5px 0;
   }
   .clis button.on {
     background: var(--accent);
@@ -305,7 +306,7 @@
   .ask {
     padding: 1px 8px;
     border: none;
-    border-radius: 3px;
+    border-radius: 5px;
     background: var(--accent);
     color: var(--accent-text);
     font-size: 12px;
@@ -313,7 +314,7 @@
   .text {
     padding: 0 6px;
     border: 1px solid var(--border);
-    border-radius: 3px;
+    border-radius: 5px;
     background: transparent;
     color: var(--text);
     font-size: 11px;
@@ -348,7 +349,7 @@
     align-items: center;
     gap: 6px;
     padding: 2px 8px;
-    border-radius: 4px;
+    border-radius: 6px;
     cursor: pointer;
     white-space: nowrap;
   }
@@ -386,18 +387,18 @@
     text-align: center;
   }
   .kM {
-    color: #c98a00;
+    color: var(--warn);
   }
   .kA,
   .kU {
-    color: #2f9e44;
+    color: var(--ok);
   }
   .kD,
   .kC {
-    color: #d64545;
+    color: var(--danger);
   }
   .kR {
-    color: #3b82c4;
+    color: var(--info);
   }
   .none {
     padding: 6px 8px;
@@ -407,7 +408,7 @@
   .error {
     margin: 0 8px 4px;
     overflow: hidden;
-    color: #e03131;
+    color: var(--danger);
     font-size: 12px;
     text-overflow: ellipsis;
     white-space: nowrap;

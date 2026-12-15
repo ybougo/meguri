@@ -10,41 +10,74 @@
   font-display: block;
 }
 
-/* 外部フォント・外部リソースは使わない（すべてローカル） */
+/*
+ * 配色は水色が基調。ダークは青みのある涼しいグレーの地に明るい水色を差し、落ち着いて見せる。
+ * ライトはほんのり水色を帯びた明るいグレーの地にして、軽く見せる。
+ * 状態の色（注意・エラー・完了）は黄色に寄せず、橙・珊瑚・ミントにする。
+ * 外部フォント・外部リソースは使わない（すべてローカル）
+ */
 :root {
-  --bg: #f5f6f8;
+  /* ライトはほんのり水色を帯びた明るいグレーの地にする。差し色は文字にも使うので、白地で読める濃さの水色にする */
+  --bg: #f2f7f9;
   --panel: #ffffff;
-  --panel-2: #f0f2f5;
-  /* 左の一覧。白だとまぶしいので少しグレーに寄せる */
-  --sidebar: #eceef2;
-  /* ターミナルの背景。真っ黒だと強すぎるので少し明るくする（Terminal.svelte の THEME と合わせる） */
-  --term-bg: #1f2128;
-  --sidebar-hover: #e1e4ea;
-  --border: #d9dde3;
-  --text: #1d2330;
-  --muted: #545d6f;
-  --accent: #3b5bdb;
+  --panel-2: #e6eef2;
+  /* 左の一覧。地より少しだけ沈める */
+  --sidebar: #edf3f6;
+  --sidebar-hover: #dde8ee;
+  --border: #ccdbe2;
+  --text: #18272f;
+  --muted: #536874;
+  --accent: #0a7fae;
   --accent-text: #ffffff;
-  --radius: 8px;
+  /* 状態の色と、その色を背景にしたときの文字の色 */
+  --warn: #b45c0a;
+  --danger: #c7395a;
+  --ok: #0f7f63;
+  --info: #1f6fd1;
+  --on-status: #ffffff;
+  --shadow: rgb(20 60 80 / 12%);
+  /*
+   * ターミナル・ファイル・差分の地（ライトでも暗いまま）。真っ黒だと強すぎるので青みのある濃いグレーにする
+   * （Terminal.svelte の THEME と合わせる）
+   */
+  --term-bg: #161a20;
+  --ink-text: #dfe6ee;
+  --ink-muted: #8a95a3;
+  --ink-border: #262c35;
+  --ink-line: #343c47;
+  --ink-hover: #222831;
+  --ink-danger: #ffb3bd;
+  --ink-danger-bg: #4a2230;
+  --ink-danger-border: #7a3346;
+  --ink-warn: #ffd2a1;
+  --ink-warn-bg: #45311d;
+  /* 角の丸み。区画・メニューなどの大きな面と、ボタン・入力欄などの小さな部品 */
+  --radius: 12px;
+  --radius-sm: 8px;
   --font: "Segoe UI", "Yu Gothic UI", "Meiryo UI", "Hiragino Sans", system-ui, sans-serif;
   --mono: "Cascadia Mono", "BIZ UDGothic", Consolas, "Noto Sans Mono CJK JP", monospace;
   color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #15171c;
-    --panel: #1d2027;
-    --panel-2: #252932;
-    --sidebar: #1a1d23;
-    --sidebar-hover: #2a2e38;
-    --border: #343946;
-    --text: #e4e7ee;
-    --muted: #8d95a7;
-    --accent: #6d8cff;
-    --accent-text: #0d1020;
-    color-scheme: dark;
-  }
+/* ダーク。OS に合わせるか、右上で選んだものを theme.svelte.ts が <html data-theme> に入れる */
+:root[data-theme="dark"] {
+  --bg: #13161b;
+  --panel: #1a1e24;
+  --panel-2: #20252d;
+  --sidebar: #161a1f;
+  --sidebar-hover: #252b34;
+  --border: #2c333d;
+  --text: #e6edf3;
+  --muted: #8d98a7;
+  --accent: #4cc9f0;
+  --accent-text: #06202a;
+  --warn: #f5a65b;
+  --danger: #ff7b8a;
+  --ok: #5fd3a3;
+  --info: #6cb6ff;
+  --on-status: #10141a;
+  --shadow: rgb(0 0 0 / 45%);
+  color-scheme: dark;
 }
 
 * {
@@ -58,39 +91,77 @@ body {
   background: var(--bg);
   color: var(--text);
   font: 14px/1.5 var(--font);
+  letter-spacing: 0.01em;
+  /* 日本語の約物を詰める（Yu Gothic UI が持つ字詰め）。等幅の所では使わない */
+  font-feature-settings: "palt";
+  -webkit-font-smoothing: antialiased;
 }
 
 #app {
   height: 100%;
 }
 
+/* ターミナルとエディタはマスに揃えて並べるので、字詰めをしない */
+.xterm,
+.cm-editor {
+  font-feature-settings: normal;
+  letter-spacing: normal;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--accent) 32%, transparent);
+}
+
+/* 細く目立たないスクロールバー */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--muted) 40%, transparent) transparent;
+}
+
 button,
 input {
   font: inherit;
   color: inherit;
+  letter-spacing: inherit;
 }
 
 button {
   border: 1px solid var(--border);
   background: var(--panel);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   padding: 3px 12px;
   cursor: pointer;
   white-space: nowrap;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease,
+    color 0.12s ease;
 }
 button:hover:not(:disabled) {
-  border-color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  background: var(--panel-2);
+}
+button:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent);
+  outline-offset: 1px;
 }
 
 input {
   border: 1px solid var(--border);
   background: var(--panel);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   padding: 3px 8px;
+  transition:
+    border-color 0.12s ease,
+    box-shadow 0.12s ease;
+}
+input::placeholder {
+  color: color-mix(in srgb, var(--muted) 80%, transparent);
 }
 input:focus {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
 /* 区画のドラッグ・大きさの変更の間は、カーソルを固定して文字を選ばない */

@@ -14,6 +14,8 @@ pub struct Settings {
     pub active: Option<usize>,
     /// 画面の言語（"ja"・"en"）
     pub language: String,
+    /// 画面の明るさ（"system"・"light"・"dark"）
+    pub theme: String,
     /// 自動 fetch の間隔（分）。0 なら自動では fetch しない
     pub fetch_interval_min: u32,
     /// 左の一覧の表示（"branch"・"worktree"・"files"・"changes"）
@@ -38,6 +40,7 @@ impl Default for Settings {
             repos: Vec::new(),
             active: None,
             language: "en".into(),
+            theme: "system".into(),
             fetch_interval_min: 5,
             sidebar_mode: "branch".into(),
             sidebar_hidden: false,

@@ -96,20 +96,26 @@
     min-width: 0;
     min-height: 0;
   }
+  /* 区画の間のすき間。つかめる所だと分かるよう、乗せたときだけ真ん中に水色の線を出す */
   .sash {
     flex: none;
-    background: var(--border);
+    background: transparent;
+    transition: background-color 0.12s ease;
   }
   .row > .sash {
-    width: 4px;
+    width: 6px;
     cursor: col-resize;
   }
   .column > .sash {
-    height: 4px;
+    height: 6px;
     cursor: row-resize;
   }
-  .sash:hover,
-  .sash:active {
-    background: var(--accent);
+  .row > .sash:hover,
+  .row > .sash:active {
+    background: linear-gradient(90deg, transparent 2px, var(--accent) 2px, var(--accent) 4px, transparent 4px);
+  }
+  .column > .sash:hover,
+  .column > .sash:active {
+    background: linear-gradient(180deg, transparent 2px, var(--accent) 2px, var(--accent) 4px, transparent 4px);
   }
 </style>

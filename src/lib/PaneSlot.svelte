@@ -5,10 +5,14 @@
   interface Props {
     /** 重ねる区画の本体の位置（右側の左上から）。なければ隠す（中身は作り直さずに残す） */
     rect: Rect | undefined;
-    onfocusin: () => void;
+    /**
+     * 中を押した・中にフォーカスが移った（区画をフォーカスする）。押した時点でも知らせるのは、差分の行番号や
+     * 消した行、見出しの文字などフォーカスを受け取らない所を押しても区画を切り替えるため
+     */
+    onactivate: () => void;
     children: Snippet;
   }
-  let { rect, onfocusin, children }: Props = $props();
+  let { rect, onactivate, children }: Props = $props();
 </script>
 
 <div
@@ -18,14 +22,18 @@
   style:top="{rect?.y ?? 0}px"
   style:width="{rect?.w ?? 0}px"
   style:height="{rect?.h ?? 0}px"
-  {onfocusin}
+  onfocusin={onactivate}
+  onpointerdowncapture={onactivate}
 >
   {@render children()}
 </div>
 
 <style>
+  /* 区画のカードの下の角（区画の縁の内側）に合わせて丸く切る */
   .slot {
     position: absolute;
+    overflow: hidden;
+    border-radius: 0 0 calc(var(--radius) - 1px) calc(var(--radius) - 1px);
     pointer-events: auto;
   }
   .hidden {

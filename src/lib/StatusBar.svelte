@@ -120,7 +120,7 @@
     height: 7px;
     margin-right: 5px;
     border-radius: 50%;
-    background: #e8890c;
+    background: var(--warn);
     content: "";
   }
   .path {
@@ -147,7 +147,7 @@
     color: var(--text);
   }
   .notice.error {
-    background: color-mix(in srgb, #e03131 14%, transparent);
-    color: #c92a2a;
+    background: color-mix(in srgb, var(--danger) 14%, transparent);
+    color: var(--danger);
   }
 </style>

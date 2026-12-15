@@ -198,7 +198,7 @@
     display: grid;
     grid-template-rows: auto auto auto 1fr;
     background: var(--term-bg);
-    color: #d8dbe2;
+    color: var(--ink-text);
   }
   .bar {
     display: flex;
@@ -206,7 +206,7 @@
     gap: 8px;
     min-width: 0;
     padding: 3px 8px;
-    border-bottom: 1px solid #2c303a;
+    border-bottom: 1px solid var(--ink-border);
     font-size: 12px;
   }
   .path {
@@ -217,11 +217,11 @@
   }
   .dirty {
     flex: none;
-    color: #e8b04a;
+    color: var(--ink-warn);
   }
   .note {
     flex: none;
-    color: #8d95a7;
+    color: var(--ink-muted);
   }
   .spacer {
     flex: 1;
@@ -229,14 +229,14 @@
   button {
     flex: none;
     padding: 0 8px;
-    border: 1px solid #3a3f4b;
-    border-radius: 4px;
+    border: 1px solid var(--ink-line);
+    border-radius: 6px;
     background: transparent;
-    color: #c4c9d4;
+    color: var(--ink-text);
     font-size: 12px;
   }
   button:hover:not(:disabled) {
-    background: #2a2e38;
+    background: var(--ink-hover);
   }
   button:disabled {
     opacity: 0.4;
@@ -252,12 +252,12 @@
     font-size: 12px;
   }
   .warn {
-    background: #4a3b1c;
-    color: #ffe0a3;
+    background: var(--ink-warn-bg);
+    color: var(--ink-warn);
   }
   .error {
-    background: #4a2326;
-    color: #ffb3b3;
+    background: var(--ink-danger-bg);
+    color: var(--ink-danger);
   }
   .editor {
     min-height: 0;

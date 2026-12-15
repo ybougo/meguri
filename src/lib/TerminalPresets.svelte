@@ -94,10 +94,10 @@
     padding: 16px;
     overflow: auto;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius);
     background: var(--panel);
     color: var(--text);
-    box-shadow: 0 8px 32px rgb(0 0 0 / 30%);
+    box-shadow: 0 16px 40px var(--shadow);
   }
   dialog::backdrop {
     background: rgb(0 0 0 / 20%);
@@ -150,7 +150,7 @@
     resize: vertical;
     padding: 4px 8px;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
     background: var(--panel);
     font-family: var(--mono);
   }

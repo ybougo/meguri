@@ -181,15 +181,15 @@
     max-height: 70vh;
     overflow: hidden;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius);
     background: var(--panel);
-    box-shadow: 0 8px 32px rgb(0 0 0 / 30%);
+    box-shadow: 0 16px 40px var(--shadow);
   }
   input {
     margin: 8px;
     padding: 6px 10px;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: 8px;
     background: var(--bg);
     color: var(--text);
     font-size: 14px;
@@ -208,7 +208,7 @@
     width: 100%;
     padding: 3px 8px;
     border: none;
-    border-radius: 4px;
+    border-radius: 6px;
     background: transparent;
     color: var(--text);
     text-align: left;
@@ -239,7 +239,7 @@
   }
   .error {
     margin: 0 8px 4px;
-    color: #e03131;
+    color: var(--danger);
     font-size: 12px;
   }
   .foot {

@@ -1,6 +1,10 @@
 /** 英語の文言。キーは日本語の表示文と引数の位置。 */
 export const english = {
   表示言語: "Display language",
+  画面の明るさ: "Appearance",
+  "OS に合わせる": "Match the OS",
+  ライト: "Light",
+  ダーク: "Dark",
   "設定を保存できません: {0}": "Unable to save settings: {0}",
   "http・https 以外のリンクは開かないので、リンク": "Link (only HTTP and HTTPS can open in the browser)",
   ブラウザで開けません: "Unable to open in the browser",

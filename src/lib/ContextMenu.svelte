@@ -113,9 +113,9 @@
     overflow-y: auto;
     padding: 4px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius);
     background: var(--panel);
-    box-shadow: 0 6px 20px rgb(0 0 0 / 16%);
+    box-shadow: 0 10px 28px var(--shadow);
     font-size: 13px;
   }
   .menu:focus {
@@ -128,7 +128,7 @@
     width: 100%;
     padding: 4px 10px;
     border: none;
-    border-radius: 4px;
+    border-radius: 6px;
     background: transparent;
     text-align: left;
   }
@@ -138,7 +138,7 @@
     background: var(--sidebar-hover);
   }
   button.danger {
-    color: #c92a2a;
+    color: var(--danger);
   }
   button:disabled {
     opacity: 0.45;

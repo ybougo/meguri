@@ -12,6 +12,7 @@
 
 <script lang="ts">
   import { tr } from "./i18n.svelte";
+  import { askConfirm } from "./confirm.svelte";
   import { goToNextChunk, goToPreviousChunk, MergeView, unifiedMergeView } from "@codemirror/merge";
   import { EditorState, Prec } from "@codemirror/state";
   import { EditorView } from "@codemirror/view";
@@ -47,7 +48,8 @@
   let discarding = $state(false);
 
   async function discard() {
-    if (!question || discarding || !confirm(question)) return;
+    if (!question || discarding) return;
+    if (!(await askConfirm(question, { ok: tr(status === "U" ? "削除" : "破棄"), danger: true }))) return;
     discarding = true;
     try {
       // 成功すればこのタブは閉じられる。失敗したら理由をここにも出す（ステータスバーだけだと気づきにくい）
@@ -233,7 +235,7 @@
     display: grid;
     grid-template-rows: auto auto 1fr;
     background: var(--term-bg);
-    color: #d8dbe2;
+    color: var(--ink-text);
   }
   .bar {
     display: flex;
@@ -241,7 +243,7 @@
     gap: 6px;
     min-width: 0;
     padding: 3px 8px;
-    border-bottom: 1px solid #2c303a;
+    border-bottom: 1px solid var(--ink-border);
     font-size: 12px;
   }
   .path {
@@ -252,7 +254,7 @@
   }
   .note {
     flex: none;
-    color: #8d95a7;
+    color: var(--ink-muted);
   }
   .spacer {
     flex: 1;
@@ -260,24 +262,24 @@
   button {
     flex: none;
     padding: 0 8px;
-    border: 1px solid #3a3f4b;
-    border-radius: 4px;
+    border: 1px solid var(--ink-line);
+    border-radius: 6px;
     background: transparent;
-    color: #c4c9d4;
+    color: var(--ink-text);
     font-size: 12px;
   }
   button:hover:not(:disabled) {
-    background: #2a2e38;
+    background: var(--ink-hover);
   }
   button:disabled {
     opacity: 0.4;
   }
   button.danger {
-    border-color: #7a3438;
-    color: #ffb3b3;
+    border-color: var(--ink-danger-border);
+    color: var(--ink-danger);
   }
   button.danger:hover:not(:disabled) {
-    background: #4a2326;
+    background: var(--ink-danger-bg);
   }
   .modes.hidden {
     display: none;
@@ -289,21 +291,21 @@
     border-radius: 0;
   }
   .modes button:first-child {
-    border-radius: 4px 0 0 4px;
+    border-radius: 6px 0 0 6px;
   }
   .modes button:last-child {
     border-left: none;
-    border-radius: 0 4px 4px 0;
+    border-radius: 0 6px 6px 0;
   }
   .modes button.on {
-    background: #3a3f4b;
-    color: #fff;
+    background: var(--ink-line);
+    color: var(--ink-text);
   }
   .error {
     margin: 0;
     padding: 4px 8px;
-    background: #4a2326;
-    color: #ffb3b3;
+    background: var(--ink-danger-bg);
+    color: var(--ink-danger);
     font-size: 12px;
   }
   .editor {

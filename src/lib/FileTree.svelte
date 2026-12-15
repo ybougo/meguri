@@ -201,7 +201,7 @@
     align-items: center;
     gap: 4px;
     padding: 1px 6px;
-    border-radius: 4px;
+    border-radius: 6px;
     cursor: pointer;
     white-space: nowrap;
   }
@@ -233,7 +233,7 @@
   }
   .error {
     overflow: hidden;
-    color: #e03131;
+    color: var(--danger);
     text-overflow: ellipsis;
     white-space: nowrap;
   }

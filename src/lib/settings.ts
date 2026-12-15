@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { AgentCli } from "./agent";
 import type { Language } from "./i18n.svelte";
+import type { Theme } from "./theme.svelte";
 import type { SavedLayout } from "./layout";
 
 export interface RepoEntry {
@@ -29,6 +30,8 @@ export interface Settings {
   repos: RepoEntry[];
   active: number | null;
   language: Language;
+  /** 画面の明るさ（OS に合わせる・ライト・ダーク） */
+  theme: Theme;
   /** 自動 fetch の間隔（分）。0 なら自動では fetch しない */
   fetch_interval_min: number;
   sidebar_mode: SidebarMode;

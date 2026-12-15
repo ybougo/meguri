@@ -1,5 +1,6 @@
 <script lang="ts">
   import { getLanguage, setLanguage, tr } from "./lib/i18n.svelte";
+  import { getTheme, setTheme, THEMES, type Theme } from "./lib/theme.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
   import { pickDirectory, wslHome, type WslHome } from "./lib/folders";
@@ -33,6 +34,8 @@
     type TerminalPreset,
   } from "./lib/settings";
   import { matchShortcut } from "./lib/shortcuts";
+  import ConfirmDialog from "./lib/ConfirmDialog.svelte";
+  import { askConfirm, confirmRequest } from "./lib/confirm.svelte";
   import { PresetCommandCache } from "./lib/pty";
   import { AGENT_CLIS, type AgentCli } from "./lib/agent";
   import { statusLabel } from "./lib/agentStatus";
@@ -70,6 +73,11 @@
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let saving = Promise.resolve();
 
+  const THEME_ICONS: Record<Theme, string> = { system: "◐", light: "☀", dark: "☾" };
+  function themeLabel(t: Theme): string {
+    return t === "system" ? tr("OS に合わせる") : t === "light" ? tr("ライト") : tr("ダーク");
+  }
+
   /** 開いているリポジトリを保存する（連続した変更はまとめる） */
   function scheduleSave(immediate = false) {
     if (!loaded) return;
@@ -80,6 +88,7 @@
           saveSettings({
             ...repos.entries(),
             language: getLanguage(),
+            theme: getTheme(),
             fetch_interval_min: fetchIntervalMin,
             sidebar_mode: sidebarMode,
             sidebar_hidden: sidebarHidden,
@@ -112,6 +121,7 @@
       const settings = await loadSettings().catch(() => null);
       if (settings) {
         setLanguage(settings.language);
+        setTheme(settings.theme);
         fetchIntervalMin = settings.fetch_interval_min;
         sidebarMode = (["worktree", "files", "changes"] as const).find((m) => m === settings.sidebar_mode) ?? "branch";
         sidebarHidden = settings.sidebar_hidden === true;
@@ -185,19 +195,20 @@
   }
 
   /** ファイル・差分のタブを閉じる。保存していない変更があれば確認する */
-  function closeDoc(d: DocTab) {
-    if (d.dirty && !confirm(tr("「{0}」に保存していない変更があります。閉じますか？", baseName(d.path)))) return;
+  async function closeDoc(d: DocTab) {
+    if (d.dirty) {
+      const message = tr("「{0}」に保存していない変更があります。閉じますか？", baseName(d.path));
+      if (!(await askConfirm(message, { ok: tr("閉じる"), danger: true }))) return;
+    }
     repos.closeDoc(d.id);
   }
 
   /** 区画を閉じる。保存していない変更のあるファイルがあれば確認する */
-  function closePane(p: Pane) {
+  async function closePane(p: Pane) {
     const dirty = repos.dirtyDocs(p.id);
-    if (
-      dirty.length > 0 &&
-      !confirm(tr("保存していない変更のあるファイルが {0} 個あります。区画を閉じますか？", dirty.length))
-    ) {
-      return;
+    if (dirty.length > 0) {
+      const message = tr("保存していない変更のあるファイルが {0} 個あります。区画を閉じますか？", dirty.length);
+      if (!(await askConfirm(message, { ok: tr("閉じる"), danger: true }))) return;
     }
     repos.closePane(p.id);
   }
@@ -315,9 +326,12 @@
     if (panelMenu === opened) opened.items = items(available);
   }
 
-  function closeRepo(r: Repo) {
+  async function closeRepo(r: Repo) {
     const running = r.groups.flatMap((g) => g.terms).filter((t) => !t.exited).length;
-    if (running > 0 && !confirm(tr("「{0}」のターミナル {1} 個を閉じますか？", baseName(r.path), running))) return;
+    if (running > 0) {
+      const message = tr("「{0}」のターミナル {1} 個を閉じますか？", baseName(r.path), running);
+      if (!(await askConfirm(message, { ok: tr("閉じる"), danger: true }))) return;
+    }
     repos.closeRepo(r.id);
   }
 
@@ -333,7 +347,7 @@
       e.preventDefault();
       return;
     }
-    if (presetEditor) return;
+    if (presetEditor || confirmRequest()) return;
     const action = matchShortcut(e);
     if (!action) return;
     e.preventDefault();
@@ -546,6 +560,23 @@
     {/each}
     <button class="add" title={tr("フォルダを開く（Ctrl+Shift+O）")} onclick={openFolder}>+</button>
     {#if error}<span class="error" title={error}>{error}</span>{/if}
+    <div class="theme" role="radiogroup" aria-label={tr("画面の明るさ")}>
+      {#each THEMES as t (t)}
+        <button
+          role="radio"
+          aria-checked={getTheme() === t}
+          class:on={getTheme() === t}
+          title={themeLabel(t)}
+          disabled={!loaded}
+          onclick={() => {
+            setTheme(t);
+            scheduleSave(true);
+          }}
+        >
+          {THEME_ICONS[t]}
+        </button>
+      {/each}
+    </div>
     <select
       class="language"
       aria-label={tr("表示言語")}
@@ -607,7 +638,7 @@
           {#each r.groups as g (g.path)}
             {#each g.terms as t (t.id)}
               {@const rect = t.pane != null && repos.visible(t) ? bodyRects[t.pane] : undefined}
-              <PaneSlot {rect} onfocusin={() => repos.focusPane(t.pane)}>
+              <PaneSlot {rect} onactivate={() => repos.focusPane(t.pane)}>
                 <Terminal
                   cwd={g.path}
                   distro={r.distro}
@@ -631,7 +662,7 @@
         {#each repos.panes as p (p.id)}
           {#each p.docs as d (d.id)}
             {@const rect = p.activeDocId === d.id ? bodyRects[p.id] : undefined}
-            <PaneSlot {rect} onfocusin={() => repos.focusPane(p.id)}>
+            <PaneSlot {rect} onactivate={() => repos.focusPane(p.id)}>
               {#if d.kind === "file"}
                 <FileView
                   distro={repos.distroName(d.repoId)}
@@ -687,6 +718,7 @@
       />
     {/key}
   {/if}
+  <ConfirmDialog />
   {#if presetEditor}
     {@const repo = presetEditor}
     <TerminalPresets
@@ -874,12 +906,15 @@
     white-space: nowrap;
     writing-mode: vertical-rl;
   }
+  /* 区画を角の丸いカードとして並べるので、周りに少し余白を取る */
   .right {
     position: relative;
     display: flex;
     min-width: 0;
     min-height: 0;
+    padding: 6px;
     overflow: hidden;
+    background: var(--bg);
   }
   /* ターミナルの層。区画の本体の位置に重ねる。区画の見出しの操作を邪魔しないよう、ターミナル以外は素通しにする */
   .screens {
@@ -895,12 +930,17 @@
     background: var(--bg);
   }
 
+  /* 区画は角の丸いカード。ターミナルは別の層（PaneSlot）に重ねるので、そちらも同じ丸みで切る */
   .pane {
     display: grid;
     flex: 1;
     grid-template-rows: auto 1fr;
     min-width: 0;
     min-height: 0;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--panel);
   }
   .pane-head {
     display: flex;
@@ -914,11 +954,10 @@
     min-width: 0;
     box-shadow: none;
   }
-  /* フォーカスしている区画（区画が 2 つ以上のとき） */
-  .pane.focused .pane-head {
-    box-shadow:
-      inset 0 2px 0 var(--accent),
-      inset 0 -1px 0 var(--border);
+  /* フォーカスしている区画（区画が 2 つ以上のとき）は、カードの縁を水色にする */
+  .pane.focused {
+    border-color: color-mix(in srgb, var(--accent) 70%, var(--border));
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent);
   }
   /* 区画の場所（区画が 2 つ以上のとき）。右端に控えめに出し、狭いときはタブより先に縮める */
   .pane-label {
@@ -966,7 +1005,7 @@
     position: fixed;
     z-index: 50;
     border: 2px solid var(--accent);
-    border-radius: 4px;
+    border-radius: 6px;
     background: color-mix(in srgb, var(--accent) 22%, transparent);
     pointer-events: none;
   }
@@ -977,9 +1016,9 @@
     padding: 2px 10px;
     overflow: hidden;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: 8px;
     background: var(--panel);
-    box-shadow: 0 2px 8px rgb(0 0 0 / 25%);
+    box-shadow: 0 4px 14px var(--shadow);
     font-size: 12px;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1017,7 +1056,7 @@
     padding: 3px 4px 3px 10px;
     border: 1px solid transparent;
     border-bottom: none;
-    border-radius: 6px 6px 0 0;
+    border-radius: var(--radius-sm) var(--radius-sm) 0 0;
     color: var(--muted);
     cursor: pointer;
     user-select: none;
@@ -1034,8 +1073,19 @@
   .tab.shown {
     color: var(--text);
   }
+  /* 区画の選んでいるタブは、下のターミナルと同じ地にしてつなげる（見出しと本体の間に段を作らない） */
   .term-tabs .tab.active {
-    background: var(--bg);
+    border-color: var(--term-bg);
+    background: var(--term-bg);
+    color: var(--ink-text);
+  }
+  .term-tabs .tab.active .doc-icon,
+  .term-tabs .tab.active .close {
+    color: var(--ink-muted);
+  }
+  .term-tabs .tab.active .close:hover {
+    background: var(--ink-hover);
+    color: var(--ink-text);
   }
   .doc-icon {
     flex: none;
@@ -1048,7 +1098,7 @@
   }
   .doc-dirty {
     flex: none;
-    color: #e8890c;
+    color: var(--warn);
     font-size: 11px;
   }
   .tab.exited .label {
@@ -1062,7 +1112,7 @@
   }
   .warn {
     flex: none;
-    color: #e8890c;
+    color: var(--warn);
     font-size: 12px;
   }
   .close {
@@ -1107,18 +1157,49 @@
   .error {
     align-self: center;
     overflow: hidden;
-    color: #e03131;
+    color: var(--danger);
     font-size: 12px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* 明るさの切り替え（言語の選択の左） */
+  .theme {
+    display: flex;
+    flex: none;
+    align-self: center;
+    gap: 1px;
+    margin: 0 6px 3px auto;
+    padding: 2px;
+    border-radius: 7px;
+    background: var(--sidebar-hover);
+  }
+  .theme button {
+    width: 24px;
+    height: 20px;
+    padding: 0;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 20px;
+  }
+  .theme button:hover:not(:disabled) {
+    background: transparent;
+    color: var(--text);
+  }
+  .theme button.on {
+    background: var(--panel);
+    color: var(--accent);
+    box-shadow: 0 1px 2px var(--shadow);
+  }
   .language {
     flex: none;
     align-self: center;
-    margin: 0 2px 3px auto;
+    margin: 0 2px 3px 0;
     padding: 1px 4px;
     border: 1px solid var(--border);
-    border-radius: 4px;
+    border-radius: 6px;
     background: var(--panel);
     color: var(--text);
     font: 12px var(--font);
