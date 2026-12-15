@@ -9,14 +9,16 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Mutex, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Manager, State};
 
 struct Session {
     master: Box<dyn MasterPty + Send>,
-    writer: Box<dyn Write + Send>,
+    /// 入力はセッションごとのロックで書く。中のプログラムが入力を読まずに書き込みが詰まっても、
+    /// ほかのターミナルの入力・大きさの変更・終了の処理を止めないよう、一覧のロックは書く前に外す
+    writer: Arc<Mutex<Box<dyn Write + Send>>>,
     killer: Box<dyn ChildKiller + Send + Sync>,
 }
 
@@ -105,7 +107,10 @@ pub fn pty_open(
     let killer = child.clone_killer();
 
     let id = ptys.next_id.fetch_add(1, Ordering::Relaxed) + 1;
-    ptys.sessions.lock().map_err(|e| e.to_string())?.insert(id, Session { master: pair.master, writer, killer });
+    ptys.sessions
+        .lock()
+        .map_err(|e| e.to_string())?
+        .insert(id, Session { master: pair.master, writer: Arc::new(Mutex::new(writer)), killer });
     // 起動コマンドはログに書かない（依頼文にファイルの中身が入ることがある）
     log::write(&app, &format!("pty {id}: 起動 (distro {distro:?}, cwd {:?})", req.cwd));
 
@@ -178,10 +183,9 @@ fn with_session<T>(ptys: &Ptys, id: u32, f: impl FnOnce(&mut Session) -> std::io
 
 #[tauri::command(async)]
 pub fn pty_write(ptys: State<'_, Ptys>, id: u32, data: String) -> Result<(), String> {
-    with_session(&ptys, id, |s| {
-        s.writer.write_all(data.as_bytes())?;
-        s.writer.flush()
-    })
+    let writer = with_session(&ptys, id, |s| Ok(Arc::clone(&s.writer)))?;
+    let mut writer = writer.lock().map_err(|e| e.to_string())?;
+    writer.write_all(data.as_bytes()).and_then(|()| writer.flush()).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]

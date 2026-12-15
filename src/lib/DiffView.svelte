@@ -16,7 +16,7 @@
   import { goToNextChunk, goToPreviousChunk, MergeView, unifiedMergeView } from "@codemirror/merge";
   import { EditorState, Prec } from "@codemirror/state";
   import { EditorView } from "@codemirror/view";
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { selectedLines, viewerExtensions } from "./editor";
   import AgentNote from "./AgentNote.svelte";
   import { lineNote, type AgentTargets, type LineRef } from "./agent";
@@ -36,6 +36,8 @@
     orig: string | null;
     /** 変更の種類（破棄のしかたが変わる） */
     status: Change["kind"];
+    /** worktree の HEAD のコミット。変わったら（コミット・ブランチの切り替え）読み直す */
+    headCommit: string | null;
     onopen: () => void;
     /** 変更を破棄する（確認は済んでいる）。成功したらこのタブは閉じられ null、失敗したら理由の 1 行 */
     ondiscard: () => Promise<string | null>;
@@ -55,6 +57,7 @@
     path,
     orig,
     status,
+    headCommit,
     onopen,
     ondiscard,
     active,
@@ -208,6 +211,17 @@
     const m = await fileMtime(distro, joinPath(worktree, path)).catch(() => null);
     if (m !== mtime) void load();
   }
+
+  // HEAD が変わったら読み直す（作業中のファイルの最終更新は変わらないので、ファイルの確認では気づけない）。
+  // 最初の読み込みは onMount で行う
+  let shownHead: string | null | undefined;
+  $effect(() => {
+    const commit = headCommit;
+    untrack(() => {
+      if (shownHead !== undefined && commit !== shownHead) void load();
+      shownHead = commit;
+    });
+  });
 
   onMount(() => {
     void load();

@@ -459,7 +459,7 @@
       gitDistro={repo.distro}
       root={repo.selected}
       activePath={activeDoc?.kind === "diff" ? activeDoc.path : null}
-      ondiff={(c, preview) => repos.openDiff(c, preview)}
+      ondiff={(c, preview) => repos.openDiff(repo.selected, c, preview)}
       onopen={(path) => repos.openFile(path)}
       ondiscard={(c) => repos.discard(repo.id, repo.selected, c)}
       busy={!!repo.busy}

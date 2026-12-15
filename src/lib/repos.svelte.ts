@@ -318,11 +318,9 @@ export class Repos {
   }
 
   /** フォーカスしている区画で、worktree の変更の差分を開く。preview は openFile と同じ */
-  openDiff(change: Change, preview = false) {
-    // 差分は、フォーカスしている区画の worktree の変更（変更の一覧はその worktree を出している）
-    const worktree = this.focusedPane?.path;
+  openDiff(worktree: string, change: Change, preview = false) {
     const pane = this.docTarget();
-    if (!pane || worktree == null) return;
+    if (!pane) return;
     const doc = pane.docs.find((d) => d.kind === "diff" && d.worktree === worktree && d.path === change.path);
     if (doc?.kind === "diff") {
       doc.status = change.kind;
@@ -526,17 +524,24 @@ export class Repos {
         return { kind: "pane", id: pane.id };
       }
       if (!Array.isArray(node.children)) return null;
-      const children = node.children.map(load).filter((c): c is LayoutNode => c !== null);
-      if (children.length === 0) return null;
-      if (children.length === 1) return children[0];
-      const ok = Array.isArray(node.sizes) && node.sizes.length === node.children.length;
-      const sizes = ok ? node.sizes : node.children.map(() => 1);
-      const total = sizes.reduce((a, b) => a + b, 0) || 1;
+      const ok =
+        Array.isArray(node.sizes) &&
+        node.sizes.length === node.children.length &&
+        node.sizes.every((s) => typeof s === "number" && s > 0);
+      // 開き直せなかった子（閉じたリポジトリの区画など）を除くときは、大きさも同じ子の分を除いてから割合にする
+      const kept: { child: LayoutNode; size: number }[] = [];
+      node.children.forEach((c, i) => {
+        const child = load(c);
+        if (child) kept.push({ child, size: ok ? node.sizes[i] : 1 });
+      });
+      if (kept.length === 0) return null;
+      if (kept.length === 1) return kept[0].child;
+      const total = kept.reduce((a, k) => a + k.size, 0);
       return {
         kind: "split",
         dir: node.dir === "column" ? "column" : "row",
-        children,
-        sizes: children.map((_, i) => (ok ? sizes[i] / total : 1 / children.length)),
+        children: kept.map((k) => k.child),
+        sizes: kept.map((k) => k.size / total),
       };
     };
     const root = saved?.root ? load(saved.root) : null;
@@ -673,17 +678,44 @@ export class Repos {
     this.onchange();
   }
 
-  /** リポジトリを閉じる。そのリポジトリを出している区画も閉じる */
+  /** リポジトリのファイル・差分のタブ（区画の worktree を切り替えても残るので、ほかのリポジトリの区画にもある） */
+  docsOf(repoId: number): DocTab[] {
+    return this.panes.flatMap((p) => p.docs.filter((d) => d.repoId === repoId));
+  }
+
+  /**
+   * リポジトリを閉じる。そのリポジトリを出している区画と、ほかの区画に残っているそのリポジトリのファイル・差分のタブも
+   * 閉じる（保存していない変更の確認は呼ぶ側で）。フォーカスしていた区画を閉じたら、残った区画に移る
+   */
   closeRepo(repoId: number) {
     const i = this.list.findIndex((r) => r.id === repoId);
     if (i < 0) return;
     this.list.splice(i, 1);
+    refreshers.delete(repoId);
+    for (const key of this.popped.keys()) {
+      if (key.startsWith(`${repoId}\0`)) this.popped.delete(key);
+    }
+    const ids = paneIds(this.layout);
+    const focusedAt = ids.indexOf(this.focusedPaneId ?? -1);
     for (const p of this.panes.filter((p) => p.repoId === repoId)) this.removePane(p.id);
-    const next = this.list[Math.min(i, this.list.length - 1)];
+    for (const p of [...this.panes]) {
+      const left = p.docs.filter((d) => d.repoId !== repoId);
+      if (left.length === p.docs.length) continue;
+      p.docs = left;
+      if (!left.some((d) => d.id === p.activeDocId)) {
+        p.activeDocId = this.termsIn(p).length === 0 ? (left[0]?.id ?? null) : null;
+      }
+      if (this.isEmpty(p) && this.panes.length > 1) this.removePane(p.id);
+    }
     if (this.panes.length === 0) {
+      this.layout = null;
       this.activeId = null;
       this.focusedPaneId = null;
+      const next = this.list[Math.min(i, this.list.length - 1)];
       if (next) this.select(next.id);
+    } else if (!this.pane(this.focusedPaneId)) {
+      const rest = paneIds(this.layout);
+      this.focusPane(rest[Math.max(0, Math.min(focusedAt - 1, rest.length - 1))] ?? rest[0]);
     }
     this.onchange();
   }

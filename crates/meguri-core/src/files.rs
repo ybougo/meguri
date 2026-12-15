@@ -113,12 +113,14 @@ pub fn parse_changes(stdout: &[u8]) -> Vec<Change> {
         let mut xy = xy.chars();
         let (x, y) = (xy.next().unwrap_or(' '), xy.next().unwrap_or(' '));
         let path = path.to_owned();
-        // 名前の変更・コピーは、次のフィールドが元のパス
-        let orig = if matches!(x, 'R' | 'C') { fields.next().map(str::to_owned) } else { None };
+        // 名前の変更・コピーは、次のフィールドが元のパス。index の側（X）だけでなく、作業ツリーの側（Y）の名前の変更
+        // （`git add -N` した新しい名前と、消した元の名前の組）でも続く
+        let renamed = matches!(x, 'R' | 'C') || matches!(y, 'R' | 'C');
+        let orig = if renamed { fields.next().map(str::to_owned) } else { None };
         let kind = match (x, y) {
             ('?', _) => 'U',
             ('U', _) | (_, 'U') | ('A', 'A') | ('D', 'D') => 'C',
-            ('R', _) => 'R',
+            ('R', _) | (_, 'R') => 'R',
             ('A', _) | ('C', _) => 'A',
             ('D', _) | (_, 'D') => 'D',
             _ => 'M',
@@ -303,6 +305,17 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(left.contains(&"a.log".to_owned()), "{left:?}");
         assert!(!left.contains(&"*.log".to_owned()) && !left.contains(&":!x".to_owned()), "{left:?}");
+    }
+
+    #[test]
+    fn 作業ツリーの側の名前の変更は元のパスを読み飛ばさない() {
+        let c = parse_changes(b" R b.txt\0a.txt\0 M c.txt\0");
+        assert_eq!(c.len(), 2, "{c:?}");
+        assert_eq!(
+            (c[0].path.as_str(), c[0].orig.as_deref(), c[0].kind, c[0].staged),
+            ("b.txt", Some("a.txt"), 'R', false)
+        );
+        assert_eq!((c[1].path.as_str(), c[1].kind), ("c.txt", 'M'));
     }
 
     #[test]

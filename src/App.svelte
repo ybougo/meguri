@@ -374,6 +374,13 @@
     return found;
   }
 
+  /** worktree の HEAD のコミット（git でない・見つからないときは null） */
+  function headCommitOf(repoId: number, worktree: string): string | null {
+    const repo = repos.find(repoId);
+    if (repo?.status?.kind !== "repo") return null;
+    return repo.status.worktrees.find((w) => w.path === worktree)?.head ?? null;
+  }
+
   /**
    * 開こうとしたファイルがなかったとき、消したファイルなら HEAD の内容の差分に、名前を変える前のパスなら
    * 名前の変更の差分に切り替える（ターミナルの git status のパスを押したときなど）
@@ -457,10 +464,16 @@
     if (panelMenu === opened) opened.items = items(available);
   }
 
+  /** リポジトリを閉じる。動いているターミナルか、保存していない変更のあるファイルがあれば確認する */
   async function closeRepo(r: Repo) {
     const running = r.groups.flatMap((g) => g.terms).filter((t) => !t.exited).length;
     if (running > 0) {
       const message = tr("「{0}」のターミナル {1} 個を閉じますか？", baseName(r.path), running);
+      if (!(await askConfirm(message, { ok: tr("閉じる"), danger: true }))) return;
+    }
+    const dirty = repos.docsOf(r.id).filter((d) => d.dirty).length;
+    if (dirty > 0) {
+      const message = tr("保存していない変更のあるファイルが {0} 個あります。閉じますか？", dirty);
       if (!(await askConfirm(message, { ok: tr("閉じる"), danger: true }))) return;
     }
     repos.closeRepo(r.id);
@@ -832,6 +845,7 @@
                   path={d.path}
                   orig={d.orig}
                   status={d.status}
+                  headCommit={headCommitOf(d.repoId, d.worktree)}
                   active={rect != null}
                   onopen={() => repos.openFile(joinPath(d.worktree, d.path))}
                   ondiscard={() =>
