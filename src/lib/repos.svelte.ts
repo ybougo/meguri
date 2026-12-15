@@ -3,7 +3,16 @@ import { gitDiscard, type Change } from "./files";
 import { writeText } from "./clipboard";
 import type { DragSource } from "./drag.svelte";
 import type { Location } from "./folders";
-import { openInGitKraken, repoFetch, repoOp, repoStatus, type GitOp, type RepoStatus, type Worktree } from "./git";
+import {
+  openInGitKraken,
+  repoFetch,
+  repoOp,
+  repoStatus,
+  type GitOp,
+  type RepoStatus,
+  type Stash,
+  type Worktree,
+} from "./git";
 import {
   appendRight,
   insertPane,
@@ -18,6 +27,7 @@ import {
   type Zone,
 } from "./layout";
 import type { RepoEntry } from "./settings";
+import { agentCommand, conflictPrompt, type AgentCli } from "./agent";
 import { coalesce } from "./poll.svelte";
 
 /** worktree の中の 1 つのターミナル */
@@ -34,6 +44,8 @@ export interface TermTab {
   status: AgentStatus | null;
   /** 出している区画。どの区画にもなければ null（裏で動き続けている） */
   pane: number | null;
+  /** 起動してプロンプトが出たら一度だけ打ち込むコマンド（AI に頼むとき）。なければ null */
+  command: string | null;
 }
 
 /** 区画のファイル・差分のタブ */
@@ -699,7 +711,7 @@ export class Repos {
   }
 
   /** 区画にターミナルを開く（区画の worktree で） */
-  addTerminal(paneId: number | null) {
+  addTerminal(paneId: number | null, command: string | null = null) {
     const pane = this.pane(paneId);
     const repo = pane && this.find(pane.repoId);
     if (!pane || !repo) return;
@@ -718,6 +730,7 @@ export class Repos {
       unread: false,
       status: null,
       pane: pane.id,
+      command,
     });
     group.activeTermId = id;
     pane.activeTermId = id;
@@ -954,6 +967,43 @@ export class Repos {
    */
   notifyError(prefix: string, e: unknown) {
     this.notify(`${prefix}: ${errorLine(e)}`, true, String(e));
+  }
+
+  /** アプリで最後に pop した stash（リポジトリと worktree ごと）。conflict したら git が残すので、AI への依頼文に使う（描き直しには使わない） */
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  private popped = new Map<string, Stash>();
+
+  /** stash を pop する（その worktree で最後に pop したものとして覚える） */
+  stashPop(repoId: number, path: string, stash: Stash): Promise<boolean> {
+    this.popped.set(`${repoId}\0${path}`, stash);
+    return this.runOp(repoId, path, { op: "stash_pop", hash: stash.hash }, "stash pop");
+  }
+
+  /**
+   * conflict の解決を AI に頼む。その worktree のターミナルを出している区画（フォーカスしている区画を優先）に
+   * 新しいターミナルを開き、依頼文を引数にして CLI を起動する。ターミナルの区画がなければ、フォーカスしている区画の下に作る
+   */
+  askToResolve(repoId: number, path: string, files: string[], cli: AgentCli) {
+    const repo = this.find(repoId);
+    const focused = this.focusedPane;
+    if (!repo || !focused || !this.layout) return;
+    // pop の conflict なら git が stash を残している（消えていれば、もう pop の conflict ではない）
+    const popped = this.popped.get(`${repoId}\0${path}`);
+    const kept = repo.status?.kind === "repo" && popped && repo.status.stashes.some((s) => s.hash === popped.hash);
+    const command = agentCommand(cli, conflictPrompt(files, kept ? popped : null));
+
+    const showing = this.panes.filter((p) => p.repoId === repoId && p.path === path);
+    let pane =
+      [focused, ...showing].find((p) => showing.includes(p) && this.termsIn(p).length > 0) ??
+      (showing.includes(focused) && focused.docs.length === 0 ? focused : undefined);
+    if (!pane) {
+      pane = this.newPane(repoId, path);
+      this.layout = insertPane(this.layout, focused.id, "bottom", pane.id);
+      this.show(pane, repoId, path, "never");
+    }
+    this.addTerminal(pane.id, command);
+    this.focusPane(pane.id);
+    this.notify(`${cli} に conflict の解決を頼みました（${files.length} 件）`);
   }
 
   /** worktree で git の操作をして、結果を知らせる */

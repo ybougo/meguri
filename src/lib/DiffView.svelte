@@ -191,7 +191,9 @@
     {#if !deleted}<button title="ファイルを開く（編集できます）" onclick={onopen}>開く</button>{/if}
     <button
       class="danger"
-      title={question ? "変更を破棄して HEAD の内容に戻す（元に戻せません）" : "競合しているファイルは破棄できません"}
+      title={question
+        ? "変更を破棄して HEAD の内容に戻す（元に戻せません）"
+        : "conflict しているファイルは破棄できません"}
       disabled={!question || discarding}
       onclick={discard}
     >

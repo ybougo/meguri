@@ -22,7 +22,7 @@ export interface Change {
   path: string;
   /** 名前を変えたときの元のパス */
   orig: string | null;
-  /** M（変更）・A（追加）・D（削除）・R（名前の変更）・U（未追跡）・C（競合） */
+  /** M（変更）・A（追加）・D（削除）・R（名前の変更）・U（untracked）・C（conflict） */
   kind: "M" | "A" | "D" | "R" | "U" | "C";
   /** index に入れた（git add した）変更があるか */
   staged: boolean;
@@ -76,7 +76,7 @@ export function gitDiscard(distro: string | null, worktree: string, change: Chan
   return invoke<void>("git_discard", { distro, worktree, path: change.path, orig: change.orig, kind: change.kind });
 }
 
-/** 破棄の確認の文。破棄できない（競合）なら null */
+/** 破棄の確認の文。破棄できない（conflict）なら null */
 export function discardQuestion(change: Change): string | null {
   const name = change.orig ? `${change.orig} → ${change.path}` : change.path;
   switch (change.kind) {
@@ -88,7 +88,7 @@ export function discardQuestion(change: Change): string | null {
     case "A":
       return `追加した「${name}」を破棄しますか？\nファイルが消え（git rm -f）、元に戻せません。`;
     case "U":
-      return `未追跡の「${name}」を削除しますか？\n元に戻せません。`;
+      return `untracked の「${name}」を削除しますか？\n元に戻せません。`;
     case "C":
       return null;
   }

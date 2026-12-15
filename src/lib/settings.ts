@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { AgentCli } from "./agent";
 import type { SavedLayout } from "./layout";
 
 export interface RepoEntry {
@@ -16,6 +17,8 @@ export interface Settings {
   sidebar_hidden: boolean;
   /** 差分の表示の形（左右に並べる・1 列） */
   diff_mode: DiffMode;
+  /** 競合の解決を頼む AI の CLI（最後に選んだもの） */
+  agent_cli: AgentCli;
   /** 区画の並び。なければ区画 1 つ */
   layout: SavedLayout | null;
 }

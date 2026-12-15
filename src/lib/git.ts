@@ -49,6 +49,18 @@ export interface RemoteBranch {
   commit: Commit | null;
 }
 
+/** stash（新しい順。すべての worktree で共有している） */
+export interface Stash {
+  /** stash のコミット（40 桁）。pop するものはこれで指す */
+  hash: string;
+  /** UNIX 時刻（しまった日時） */
+  time: number;
+  /** しまったときのブランチ。detached HEAD でしまったものは null */
+  branch: string | null;
+  /** git が付けた説明（例: `WIP on main: 1a2b3c4 件名`） */
+  subject: string;
+}
+
 export type RepoStatus =
   | { kind: "no_dir" }
   | { kind: "not_git" }
@@ -59,13 +71,16 @@ export type RepoStatus =
       worktrees: Worktree[];
       branches: Branch[];
       remote_branches: RemoteBranch[];
+      stashes: Stash[];
     };
 
 export type GitOp =
   | { op: "pull" }
   | { op: "reset_to_upstream" }
   | { op: "switch"; branch: string }
-  | { op: "track"; remote_branch: string };
+  | { op: "track"; remote_branch: string }
+  | { op: "stash" }
+  | { op: "stash_pop"; hash: string };
 
 export function repoStatus(distro: string | null, path: string): Promise<RepoStatus> {
   return invoke<RepoStatus>("repo_status", { distro, path });

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import ContextMenu from "./ContextMenu.svelte";
-  import type { Branch, Commit, RemoteBranch, Upstream, Worktree } from "./git";
+  import type { Branch, Commit, RemoteBranch, Stash, Upstream, Worktree } from "./git";
   import { isMenuKey, menuPosition, type MenuItem, type MenuState } from "./menu";
   import {
     baseName,
@@ -18,6 +18,7 @@
   import FileTree from "./FileTree.svelte";
   import ChangesList from "./ChangesList.svelte";
   import { relativeTime } from "./time";
+  import type { AgentCli } from "./agent";
 
   interface Props {
     repos: Repos;
@@ -27,8 +28,11 @@
     onhide: () => void;
     /** 相対時刻の基準（定期的に更新する） */
     now: number;
+    /** conflict の解決を頼む AI の CLI（最後に選んだもの） */
+    agentCli: AgentCli;
+    onagentcli: (cli: AgentCli) => void;
   }
-  let { repos, repo, mode, onmode, onhide, now }: Props = $props();
+  let { repos, repo, mode, onmode, onhide, now, agentCli, onagentcli }: Props = $props();
 
   let filter = $state("");
   let filterInput = $state<HTMLInputElement>();
@@ -158,6 +162,32 @@
     ];
   }
 
+  /** worktree のブランチで作った stash（新しい順。detached HEAD なら detached で作ったもの） */
+  function stashesOf(w: Worktree): Stash[] {
+    const s = repo.status;
+    return s?.kind === "repo" ? s.stashes.filter((st) => st.branch === w.branch) : [];
+  }
+
+  /** stash・stash pop。確認もメッセージの入力もせずにすぐ動かす（どちらも元に戻せる） */
+  function stashItems(path: string, w: Worktree): MenuItem[] {
+    const latest = stashesOf(w)[0];
+    return [
+      {
+        label: w.dirty > 0 ? `stash（変更 ${w.dirty} 件）` : "stash",
+        hint: "git stash -u",
+        disabled: !!repo.busy || w.dirty === 0,
+        action: () => void stash(path),
+      },
+      {
+        label: latest ? `stash pop（${relativeTime(latest.time, now)}の stash）` : "stash pop",
+        hint: "git stash pop",
+        disabled: !!repo.busy || !latest,
+        action: () => latest && void stashPop(path, latest),
+      },
+      "separator",
+    ];
+  }
+
   function gitKrakenItem(path: string): MenuItem[] {
     if (!repos.hasGitKraken) return [];
     return [
@@ -170,6 +200,7 @@
     const isCurrent = b.name === current?.branch;
     return [
       ...(isCurrent && current ? syncItems(current.path, b.name, current) : []),
+      ...(isCurrent && current ? stashItems(current.path, current) : []),
       ...copyItems(b.name, b.commit),
       ...gitKrakenItem(repo.selected),
     ];
@@ -187,10 +218,19 @@
     const w = it.wt;
     return [
       ...(w ? syncItems(it.path, branchLabel(it), w) : []),
+      ...(w && !it.missing ? stashItems(it.path, w) : []),
       ...copyItems(w?.branch ?? null, w?.commit ?? null),
       { label: "パスをコピー", hint: it.path, action: () => repos.copy(it.path, "パス") },
       ...(w && !it.missing ? gitKrakenItem(it.path) : []),
     ];
+  }
+
+  function stash(path: string): Promise<boolean> {
+    return repos.runOp(repo.id, path, { op: "stash" }, "stash");
+  }
+
+  function stashPop(path: string, st: Stash): Promise<boolean> {
+    return repos.stashPop(repo.id, path, st);
   }
 
   function pull(path: string) {
@@ -199,7 +239,7 @@
 
   function reset(path: string, label: string, up: Upstream, dirty: number) {
     const lost = [
-      dirty > 0 ? `・未コミットの変更（${dirty} 件。未追跡のファイルは残ります）` : "",
+      dirty > 0 ? `・未コミットの変更（${dirty} 件。untracked のファイルは残ります）` : "",
       up.ahead > 0 ? `・push していないコミット ${up.ahead} 個` : "",
     ].filter(Boolean);
     const detail = lost.length > 0 ? `\n\n次のものが消えます:\n${lost.join("\n")}` : "";
@@ -383,6 +423,15 @@
       ondiff={(c, preview) => repos.openDiff(c, preview)}
       onopen={(path) => repos.openFile(path)}
       ondiscard={(c) => repos.discard(repo.id, repo.selected, c)}
+      busy={!!repo.busy}
+      {agentCli}
+      {onagentcli}
+      onask={(files) => repos.askToResolve(repo.id, repo.selected, files, agentCli)}
+      onstash={current ? () => stash(current.path) : null}
+      onpop={current && stashesOf(current)[0] ? () => stashPop(current.path, stashesOf(current)[0]) : null}
+      popTitle={current && stashesOf(current)[0]
+        ? `${stashesOf(current)[0].subject}（${relativeTime(stashesOf(current)[0].time, now)}）`
+        : ""}
       oncopy={(text, what) => repos.copy(text, what)}
       onmenu={openMenu}
     />
@@ -457,7 +506,7 @@
               <span class="spacer"></span>
               {#if isCurrent && current && current.dirty > 0}<span
                   class="dirty"
-                  title="未コミットの変更（未追跡を含む）"
+                  title="未コミットの変更（untracked を含む）"
                 >
                   変更 {current.dirty}
                 </span>{/if}
@@ -539,7 +588,7 @@
               {#if w?.is_main}<span class="tag">main</span>{/if}
               {#if w?.locked}<span class="tag" title="locked">🔒</span>{/if}
               <span class="spacer"></span>
-              {#if w && w.dirty > 0}<span class="dirty" title="未コミットの変更（未追跡を含む）">
+              {#if w && w.dirty > 0}<span class="dirty" title="未コミットの変更（untracked を含む）">
                   変更 {w.dirty}
                 </span>{/if}
               {@render upstreamCounts(w?.upstream ?? null)}

@@ -47,7 +47,7 @@ pub async fn repo_fetch(app: tauri::AppHandle, distro: Option<String>, path: Str
     Err(if stderr.is_empty() { format!("git fetch が失敗しました（{}）", output.status) } else { stderr })
 }
 
-/// worktree で git の操作（pull・リセット・ブランチの切り替え）をする。成功したら git の出力の最後の行を返す。
+/// worktree で git の操作（pull・リセット・ブランチの切り替え・stash）をする。成功したら git の出力の最後の行を返す。
 ///
 /// 切り替え先のブランチが見つからないときは、GitHub で作られたばかりでまだ fetch していないことが多いので、
 /// fetch してからもう一度試す（`git switch` は同じ名前のリモートのブランチがあれば追跡ブランチを作る）。
@@ -56,7 +56,17 @@ pub async fn repo_op(app: tauri::AppHandle, distro: Option<String>, path: String
     let run = {
         let (distro, path) = (distro.clone(), path.clone());
         move |op: &GitOp| -> Result<std::process::Output, String> {
-            let args = git::op_args(distro.as_deref(), &path, op)?;
+            let args = match op {
+                // 番号は stash するたびにずれるので、取り出す直前にハッシュから番号を調べる
+                GitOp::StashPop { hash } => {
+                    let list =
+                        wslcmd::run(git::stash_list_args(distro.as_deref(), &path)?, None, wslcmd::QUERY_TIMEOUT)?;
+                    let selector = git::find_stash(&String::from_utf8_lossy(&list.stdout), hash)
+                        .ok_or("その stash が見つかりません（ほかで pop か drop したのかもしれません）")?;
+                    git::stash_pop_args(distro.as_deref(), &path, &selector)?
+                }
+                _ => git::op_args(distro.as_deref(), &path, op)?,
+            };
             run_waiting_lock(args, wslcmd::NETWORK_TIMEOUT)
         }
     };
@@ -65,6 +75,8 @@ pub async fn repo_op(app: tauri::AppHandle, distro: Option<String>, path: String
         GitOp::ResetToUpstream => "reset",
         GitOp::Switch { .. } => "switch",
         GitOp::Track { .. } => "track",
+        GitOp::Stash => "stash",
+        GitOp::StashPop { .. } => "stash pop",
     };
     let output = crate::blocking(move || {
         let first = run(&op)?;

@@ -30,7 +30,7 @@
     {:else if wt.branch}
       <span class="item muted">上流なし</span>
     {/if}
-    {#if wt.dirty > 0}<span class="item" title="未コミットの変更（未追跡を含む）">変更 {wt.dirty}</span>{/if}
+    {#if wt.dirty > 0}<span class="item" title="未コミットの変更（untracked を含む）">変更 {wt.dirty}</span>{/if}
   {:else if repo}
     <span class="item muted">git の管理外</span>
   {/if}

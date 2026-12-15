@@ -2,6 +2,7 @@
   import { onMount, untrack } from "svelte";
   import FileIcon from "./FileIcon.svelte";
   import { coalesce } from "./poll.svelte";
+  import { AGENT_CLIS, type AgentCli } from "./agent";
   import { discardQuestion, gitChanges, joinPath, type Change } from "./files";
   import type { MenuItem } from "./menu";
 
@@ -19,10 +20,47 @@
     ondiscard: (change: Change) => Promise<string | null>;
     oncopy: (text: string, what: string) => void;
     onmenu: (e: MouseEvent | KeyboardEvent, items: MenuItem[]) => void;
+    /** git の操作をしている（stash・pop を押せない） */
+    busy: boolean;
+    /** 変更を stash する（git stash -u）。git でなければ null。終わったら一覧を取り直す */
+    onstash: (() => Promise<boolean>) | null;
+    /** この worktree のブランチの stash のうち、いちばん新しいものを pop する。なければ null */
+    onpop: (() => Promise<boolean>) | null;
+    /** pop する stash の説明 */
+    popTitle: string;
+    /** conflict の解決を頼む AI の CLI（最後に選んだもの） */
+    agentCli: AgentCli;
+    onagentcli: (cli: AgentCli) => void;
+    /** conflict しているファイル（リポジトリのルートからのパス）の解決を AI に頼む */
+    onask: (files: string[]) => void;
   }
-  let { gitDistro, root, activePath, ondiff, onopen, ondiscard, oncopy, onmenu }: Props = $props();
+  let {
+    gitDistro,
+    root,
+    activePath,
+    ondiff,
+    onopen,
+    ondiscard,
+    oncopy,
+    onmenu,
+    busy,
+    onstash,
+    onpop,
+    popTitle,
+    agentCli,
+    onagentcli,
+    onask,
+  }: Props = $props();
+
+  /** stash・pop を動かし、終わったら一覧を取り直す（確認は出さない。どちらも元に戻せる） */
+  async function runStash(op: () => Promise<boolean>) {
+    await op();
+    await load();
+  }
 
   let changes = $state<Change[] | null>(null);
+  /** conflict しているファイル（リポジトリのルートからのパス） */
+  const conflicts = $derived((changes ?? []).filter((c) => c.kind === "C").map((c) => c.path));
   let error = $state("");
   /** 破棄に失敗した理由（次に破棄するか、worktree が変わるまで出す） */
   let failure = $state("");
@@ -34,8 +72,8 @@
     A: "追加",
     D: "削除",
     R: "名前の変更",
-    U: "未追跡",
-    C: "競合",
+    U: "untracked",
+    C: "conflict",
   };
 
   /** 一覧を取り直す（5 秒ごとの取り直しと重なっても 1 本ずつ。worktree が途中で変わったら読み直す） */
@@ -113,9 +151,52 @@
 <div class="changes">
   <div class="head">
     <span class="title">変更 {changes ? changes.length : ""}</span>
-    <span class="hint">HEAD との差（未追跡を含む）</span>
+    <span class="hint">HEAD との差（untracked を含む）</span>
+    {#if onstash}
+      <button
+        class="text"
+        title="変更をすべて stash する（git stash -u。untracked のファイルも）"
+        disabled={busy || !changes || changes.length === 0}
+        onclick={() => onstash && void runStash(onstash)}
+      >
+        stash
+      </button>
+      <button
+        class="text"
+        title={onpop ? `stash を pop する（git stash pop）: ${popTitle}` : "このブランチの stash はありません"}
+        disabled={busy || !onpop}
+        onclick={() => onpop && void runStash(onpop)}
+      >
+        pop
+      </button>
+    {/if}
     <button class="icon" title="読み直す" onclick={() => load()}>↻</button>
   </div>
+  {#if conflicts.length > 0}
+    <div class="conflict">
+      <span class="conflict-label">conflict {conflicts.length} 件</span>
+      <div class="clis" role="radiogroup" aria-label="頼む AI">
+        {#each AGENT_CLIS as cli (cli)}
+          <button
+            role="radio"
+            aria-checked={cli === agentCli}
+            class:on={cli === agentCli}
+            title={`${cli} に頼む（選んだものを覚えておきます）`}
+            onclick={() => onagentcli(cli)}
+          >
+            {cli}
+          </button>
+        {/each}
+      </div>
+      <button
+        class="ask"
+        title={`新しいターミナルで ${agentCli} を起動し、conflict しているファイルの解決を頼みます`}
+        onclick={() => onask(conflicts)}
+      >
+        AI に解決を頼む
+      </button>
+    </div>
+  {/if}
   {#if failure}<p class="error" title={failure}>{failure}</p>{/if}
   {#if error}<p class="error" title={error}>{error}</p>{/if}
   <ul>
@@ -172,6 +253,69 @@
     font-size: 11px;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .conflict {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin: 0 8px 6px 12px;
+    padding: 6px 8px;
+    border: 1px solid rgb(248 81 73 / 45%);
+    border-radius: 4px;
+    background: rgb(248 81 73 / 8%);
+    font-size: 12px;
+  }
+  .conflict-label {
+    flex: 1;
+    font-weight: 600;
+  }
+  .clis {
+    display: flex;
+  }
+  .clis button {
+    padding: 0 6px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 16px;
+  }
+  .clis button:first-child {
+    border-radius: 3px 0 0 3px;
+  }
+  .clis button:last-child {
+    border-left: none;
+    border-radius: 0 3px 3px 0;
+  }
+  .clis button.on {
+    background: var(--accent);
+    color: var(--accent-text);
+    border-color: var(--accent);
+  }
+  .ask {
+    padding: 1px 8px;
+    border: none;
+    border-radius: 3px;
+    background: var(--accent);
+    color: var(--accent-text);
+    font-size: 12px;
+  }
+  .text {
+    padding: 0 6px;
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    background: transparent;
+    color: var(--text);
+    font-size: 11px;
+    line-height: 16px;
+  }
+  .text:hover:not(:disabled) {
+    background: var(--sidebar-hover);
+  }
+  .text:disabled {
+    color: var(--muted);
+    opacity: 0.5;
   }
   .icon {
     padding: 0 6px;

@@ -24,8 +24,21 @@
     /** 中のプログラムが知らせた状態（OSC 7501）が変わった */
     onstatus?: (status: AgentStatus | null) => void;
     onexit?: (code: number | null) => void;
+    /** 起動してプロンプトが出たら一度だけ打ち込むコマンド（Enter も押す） */
+    command?: string | null;
   }
-  let { cwd, distro = null, active, focused, ontitle, onunread, onlink, onstatus, onexit }: Props = $props();
+  let {
+    cwd,
+    distro = null,
+    active,
+    focused,
+    ontitle,
+    onunread,
+    onlink,
+    onstatus,
+    onexit,
+    command = null,
+  }: Props = $props();
 
   /** 真っ黒・真っ白を避けた落ち着いた配色（背景は app.css の --term-bg と合わせる） */
   const THEME = {
@@ -148,11 +161,28 @@
     };
     host.addEventListener("contextmenu", onContextMenu);
 
+    // 起動時に打ち込むコマンドは、シェルが出力して少し止まったら（プロンプトが出たら）送る。起動直後の ConPTY は
+    // カーソル位置の問い合わせの答えを待っているので、出力が来る前には送らない
+    let pendingCommand = command ?? "";
+    let gotOutput = false;
+    let commandTimer: ReturnType<typeof setTimeout> | undefined;
+    const sendCommandSoon = () => {
+      if (!pendingCommand || !pty || !gotOutput) return;
+      clearTimeout(commandTimer);
+      commandTimer = setTimeout(() => {
+        if (!pty || !pendingCommand) return;
+        pty.write(`${pendingCommand}\r`);
+        pendingCommand = "";
+      }, 300);
+    };
+
     openPty(
       { distro, cwd, cols: t.cols, rows: t.rows },
       (data) => {
         t.write(data);
         if (!active) onunread?.();
+        gotOutput = true;
+        sendCommandSoon();
       },
       (code) => {
         t.write(`\r\n\x1b[2m[シェルが終了しました（終了コード ${code ?? "不明"}）]\x1b[0m\r\n`);
@@ -173,6 +203,7 @@
         early = "";
         // 起動を待つ間にウィンドウの大きさが変わっていたら合わせる
         handle.resize(t.cols, t.rows);
+        sendCommandSoon();
       })
       .catch((e) => t.write(`\x1b[31mシェルを起動できません: ${e}\x1b[0m\r\n`));
 
@@ -207,6 +238,7 @@
 
     return () => {
       disposed = true;
+      clearTimeout(commandTimer);
       host.removeEventListener("contextmenu", onContextMenu);
       observer.disconnect();
       onData.dispose();

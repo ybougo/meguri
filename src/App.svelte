@@ -23,6 +23,7 @@
   import { gitKrakenAvailable } from "./lib/git";
   import { loadSettings, saveSettings, type DiffMode, type SidebarMode } from "./lib/settings";
   import { matchShortcut } from "./lib/shortcuts";
+  import { AGENT_CLIS, type AgentCli } from "./lib/agent";
   import PaneSlot from "./lib/PaneSlot.svelte";
   import Terminal from "./lib/Terminal.svelte";
   import Sidebar from "./lib/Sidebar.svelte";
@@ -41,6 +42,8 @@
   let sidebarHidden = $state(false);
   /** 差分の表示の形（新しく開く差分に使う） */
   let diffMode: DiffMode = "split";
+  /** 競合の解決を頼む AI の CLI（最後に選んだもの） */
+  let agentCli = $state<AgentCli>("claude");
   let loaded = false;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -55,6 +58,7 @@
         sidebar_mode: sidebarMode,
         sidebar_hidden: sidebarHidden,
         diff_mode: diffMode,
+        agent_cli: agentCli,
       }).catch((e) => (error = `設定を保存できません: ${e}`));
     }, 500);
   }
@@ -78,6 +82,7 @@
         sidebarHidden = settings.sidebar_hidden === true;
         diffMode = settings.diff_mode === "unified" ? "unified" : "split";
         setDiffMode(diffMode);
+        agentCli = AGENT_CLIS.find((c) => c === settings.agent_cli) ?? "claude";
         await repos.restore(settings.repos, settings.active, settings.layout ?? null);
       } else {
         // 初めての起動はホームを開く
@@ -391,6 +396,11 @@
         mode={sidebarMode}
         onmode={setSidebarMode}
         onhide={() => setSidebarHidden(true)}
+        {agentCli}
+        onagentcli={(cli) => {
+          agentCli = cli;
+          scheduleSave();
+        }}
         {now}
       />
     {/if}
@@ -417,6 +427,7 @@
                   onlink={(uri) => repos.copy(uri, "リンク")}
                   onstatus={(s) => repos.setStatus(r.id, g.path, t.id, s)}
                   onexit={() => repos.markExited(r.id, g.path, t.id)}
+                  command={t.command}
                 />
               </PaneSlot>
             {/each}

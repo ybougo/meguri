@@ -20,6 +20,8 @@ pub struct Settings {
     pub sidebar_hidden: bool,
     /// 差分の表示の形（"split"・"unified"）
     pub diff_mode: String,
+    /// 競合の解決を頼む AI の CLI（"claude"・"codex"。最後に選んだもの）
+    pub agent_cli: String,
     /// 区画の並び（画面側の形のまま保存する。読めなければ区画 1 つで開く）
     pub layout: Option<serde_json::Value>,
 }
@@ -33,6 +35,7 @@ impl Default for Settings {
             sidebar_mode: "branch".into(),
             sidebar_hidden: false,
             diff_mode: "split".into(),
+            agent_cli: "claude".into(),
             layout: None,
         }
     }

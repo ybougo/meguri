@@ -180,7 +180,7 @@ pub fn discard_args(
             let orig = check_rel(orig.ok_or("名前の変更の元のパスがありません")?).map_err(|e| e.to_string())?;
             Ok(vec![git(&["rm", "-f", "-q", "--", path])?, restore(orig)?])
         }
-        'C' => Err("競合しているファイルは破棄できません。ターミナルで解決してください".into()),
+        'C' => Err("conflict しているファイルは破棄できません。ターミナルで解決してください".into()),
         _ => Err(format!("変更の種類が正しくありません: {kind}")),
     }
 }

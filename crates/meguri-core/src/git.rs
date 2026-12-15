@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 ///   \x1f 使っている worktree \x1f 件名`（新しいコミットの順）
 /// - リモートのブランチごとに `RB` `refs/remotes/<remote>/<名前> \x1f 短いハッシュ \x1f 日時 \x1f 件名`
 ///   （新しいコミットの順。`origin/HEAD` のような別名は除く）
+/// - stash ごとに `SH` `ハッシュ \x1f 日時 \x1f 説明（WIP on <ブランチ>: …）`（新しい順。worktree で共有）
 pub const STATUS_SCRIPT: &str = r#"
 meguri_status() {
 export GIT_OPTIONAL_LOCKS=0
@@ -62,6 +63,7 @@ git for-each-ref --sort=-committerdate refs/heads \
 git for-each-ref --sort=-committerdate refs/remotes \
   --format='%(symref)%1f%(refname)%1f%(objectname:short)%1f%(committerdate:unix)%1f%(subject)' \
   | while IFS= read -r l; do [ "${l%%$'\x1f'*}" = "" ] && printf 'RB\0%s\0' "${l#*$'\x1f'}"; done
+git stash list --format='%H%x1f%ct%x1f%gs' 2>/dev/null | while IFS= read -r l; do printf 'SH\0%s\0' "$l"; done
 }
 meguri_status "$@"
 "#;
@@ -125,6 +127,13 @@ pub enum GitOp {
     Track {
         remote_branch: String,
     },
+    /// `git stash push --include-untracked`。メッセージは git が付ける（`WIP on <ブランチ>: …`）。
+    /// 変更の一覧に untracked のファイルも出すので、それも stash する
+    Stash,
+    /// `git stash pop stash@{n}`。hash の stash を、その時点の番号を調べて pop する（[`stash_list_args`]）
+    StashPop {
+        hash: String,
+    },
 }
 
 /// ほかの git が index のロック（`index.lock`）を持っていて失敗したか。少し待てばロックは外れる
@@ -138,8 +147,37 @@ pub fn op_args(distro: Option<&str>, path: &str, op: &GitOp) -> Result<Vec<Strin
         GitOp::ResetToUpstream => vec!["reset", "--hard", "@{upstream}"],
         GitOp::Switch { branch } => vec!["switch", check_branch(branch)?],
         GitOp::Track { remote_branch } => vec!["switch", "--track", check_branch(remote_branch)?],
+        GitOp::Stash => vec!["stash", "push", "--include-untracked"],
+        GitOp::StashPop { .. } => return Err("stash pop は番号を調べてから動かす（stash_pop_args）".into()),
     };
     git_args(distro, path, &git).map_err(|e| e.to_string())
+}
+
+/// stash の番号とコミットの一覧（`stash@{n} \x1f ハッシュ` の行）を出す `wsl.exe` の引数
+pub fn stash_list_args(distro: Option<&str>, path: &str) -> Result<Vec<String>, String> {
+    git_args(distro, path, &["stash", "list", "--format=%gd%x1f%H"]).map_err(|e| e.to_string())
+}
+
+/// [`stash_list_args`] の出力から、hash の stash の番号（`stash@{n}`）を探す
+pub fn find_stash(list: &str, hash: &str) -> Option<String> {
+    list.lines().find_map(|l| {
+        let (selector, h) = l.split_once('\x1f')?;
+        (h.trim() == hash && is_stash_selector(selector)).then(|| selector.to_owned())
+    })
+}
+
+fn is_stash_selector(s: &str) -> bool {
+    s.strip_prefix("stash@{")
+        .and_then(|r| r.strip_suffix('}'))
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// `git stash pop <stash@{n}>` の `wsl.exe` の引数
+pub fn stash_pop_args(distro: Option<&str>, path: &str, selector: &str) -> Result<Vec<String>, String> {
+    if !is_stash_selector(selector) {
+        return Err(format!("stash の指定が正しくありません: {selector:?}"));
+    }
+    git_args(distro, path, &["stash", "pop", selector]).map_err(|e| e.to_string())
 }
 
 /// オプションと取り違えないよう、`-` で始まる名前や空白・制御文字を含む名前は受け付けない
@@ -167,7 +205,21 @@ pub enum RepoStatus {
         branches: Vec<Branch>,
         /// リモートのブランチ（新しいコミットの順）
         remote_branches: Vec<RemoteBranch>,
+        /// stash（新しい順。すべての worktree で共有している）
+        stashes: Vec<Stash>,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Stash {
+    /// stash のコミット（40 桁）。pop するものを取り違えないよう、番号（stash@{n}）ではなくこれで指す
+    pub hash: String,
+    /// UNIX 時刻（しまった日時）
+    pub time: i64,
+    /// しまったときのブランチ。detached HEAD でしまったものは None
+    pub branch: Option<String>,
+    /// git が付けた説明（例: `WIP on main: 1a2b3c4 件名`）
+    pub subject: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -254,6 +306,7 @@ pub fn parse_status(stdout: &[u8]) -> Result<RepoStatus, ParseError> {
     let mut worktrees = Vec::new();
     let mut branches = Vec::new();
     let mut remote_branches = Vec::new();
+    let mut stashes = Vec::new();
     loop {
         match fields.next() {
             Some("WT") => {
@@ -281,11 +334,12 @@ pub fn parse_status(stdout: &[u8]) -> Result<RepoStatus, ParseError> {
             }
             Some("BR") => branches.push(parse_branch(&take(&mut fields, "ブランチ")?)?),
             Some("RB") => remote_branches.push(parse_remote_branch(&take(&mut fields, "リモートのブランチ")?)?),
+            Some("SH") => stashes.extend(parse_stash(&take(&mut fields, "stash")?)),
             None | Some("") => break,
-            Some(other) => return Err(ParseError(format!("WT・BR・RB のはずが {other:?}"))),
+            Some(other) => return Err(ParseError(format!("WT・BR・RB・SH のはずが {other:?}"))),
         }
     }
-    Ok(RepoStatus::Repo { common_dir, toplevel, worktrees, branches, remote_branches })
+    Ok(RepoStatus::Repo { common_dir, toplevel, worktrees, branches, remote_branches, stashes })
 }
 
 fn take<'a>(fields: &mut impl Iterator<Item = &'a str>, name: &str) -> Result<String, ParseError> {
@@ -312,6 +366,23 @@ fn parse_upstream(name: String, counts: &str) -> Option<Upstream> {
     let ahead = nums.next().unwrap_or(0);
     let behind = nums.next().unwrap_or(0);
     Some(Upstream { name, ahead, behind })
+}
+
+/// `ハッシュ \x1f 日時 \x1f 説明`。説明は git が付けたもの（`WIP on <ブランチ>: …`、メッセージを付けたら
+/// `On <ブランチ>: …`）。ブランチ名に `:` は使えないので、最初の `:` までをブランチ名とする
+fn parse_stash(line: &str) -> Option<Stash> {
+    let mut parts = line.splitn(3, '\x1f');
+    let hash = parts.next().filter(|h| !h.is_empty())?.to_owned();
+    let time = parts.next()?.parse().ok()?;
+    let subject = parts.next().unwrap_or("").to_owned();
+    let branch = subject
+        .strip_prefix("WIP on ")
+        .or_else(|| subject.strip_prefix("On "))
+        .and_then(|rest| rest.split_once(':'))
+        .map(|(b, _)| b)
+        .filter(|b| *b != "(no branch)")
+        .map(str::to_owned);
+    Some(Stash { hash, time, branch, subject })
 }
 
 /// `refs/remotes/<remote>/<名前> \x1f ハッシュ \x1f 日時 \x1f 件名`
@@ -405,12 +476,27 @@ WT\0/r.wt/det\0d\0\0cccc\0\0\0\0\0\
 BR\0main\x1forigin/main\x1fahead 2, behind 3\x1fabc1234\x1f1700000000\x1f/r\x1fFix: a\x1fb\0\
 BR\0old\x1forigin/old\x1fgone\x1f1111111\x1f1600000000\x1f\x1f\0\
 BR\0local\x1f\x1f\x1f2222222\x1f1500000000\x1f\x1fwip\0\
-RB\0refs/remotes/origin/feat/gh\x1f5555555\x1f1700000200\x1fgh \xe3\x81\xae\0";
-        let RepoStatus::Repo { common_dir, toplevel, worktrees, branches, remote_branches } =
+RB\0refs/remotes/origin/feat/gh\x1f5555555\x1f1700000200\x1fgh \xe3\x81\xae\0\
+SH\0aaaa1111\x1f1700000300\x1fWIP on feat/x: def5678 a: b\0\
+SH\0bbbb2222\x1f1700000250\x1fOn main: \xe3\x83\xa1\xe3\x83\xa2\0\
+SH\0cccc3333\x1f1700000200\x1fWIP on (no branch): 1234567 x\0";
+        let RepoStatus::Repo { common_dir, toplevel, worktrees, branches, remote_branches, stashes } =
             parse_status(out).unwrap()
         else {
             panic!()
         };
+        assert_eq!(
+            stashes[0],
+            Stash {
+                hash: "aaaa1111".into(),
+                time: 1_700_000_300,
+                branch: Some("feat/x".into()),
+                subject: "WIP on feat/x: def5678 a: b".into(),
+            }
+        );
+        assert_eq!(stashes[1].branch.as_deref(), Some("main"));
+        assert_eq!(stashes[1].subject, "On main: メモ");
+        assert_eq!(stashes[2].branch, None);
         assert_eq!(
             remote_branches,
             [RemoteBranch {
@@ -462,6 +548,17 @@ RB\0refs/remotes/origin/feat/gh\x1f5555555\x1f1700000200\x1fgh \xe3\x81\xae\0";
         for bad in ["", "-f", "--detach", "a b", "a\nb"] {
             assert!(op_args(None, "/r", &GitOp::Switch { branch: bad.into() }).is_err(), "{bad:?}");
         }
+        let args = op_args(None, "/r", &GitOp::Stash).unwrap();
+        assert_eq!(&args[args.len() - 3..], ["stash", "push", "--include-untracked"]);
+        assert!(op_args(None, "/r", &GitOp::StashPop { hash: "a".into() }).is_err());
+        let args = stash_pop_args(None, "/r", "stash@{2}").unwrap();
+        assert_eq!(&args[args.len() - 3..], ["stash", "pop", "stash@{2}"]);
+        for bad in ["", "stash@{}", "stash@{-1}", "--index", "stash@{1} x", "HEAD"] {
+            assert!(stash_pop_args(None, "/r", bad).is_err(), "{bad:?}");
+        }
+        let list = "stash@{0}\x1faaaa\nstash@{1}\x1fbbbb\n";
+        assert_eq!(find_stash(list, "bbbb").as_deref(), Some("stash@{1}"));
+        assert_eq!(find_stash(list, "cccc"), None);
     }
 
     #[test]
@@ -664,6 +761,49 @@ RB\0refs/remotes/origin/feat/gh\x1f5555555\x1f1700000200\x1fgh \xe3\x81\xae\0";
         assert_eq!((wt.upstream.as_ref().map(|u| (u.ahead, u.behind)), wt.dirty), (Some((0, 0)), 1));
         assert_eq!(wt.commit.unwrap().subject, "さらにリモート");
         assert_eq!(std::fs::read_to_string(sb.0.join("repo/a.txt")).unwrap(), "1");
+    }
+
+    #[test]
+    fn スクリプトで_stash_して自分のブランチのものを_pop_する() {
+        let sb = Sandbox::new("stash");
+        std::fs::create_dir_all(sb.0.join("repo")).unwrap();
+        sb.git("repo", &["init", "-q", "-b", "main"]);
+        std::fs::write(sb.0.join("repo/a.txt"), "1").unwrap();
+        sb.git("repo", &["add", "a.txt"]);
+        sb.git("repo", &["commit", "-q", "-m", "最初"]);
+        sb.git("repo", &["worktree", "add", "-q", "-b", "feat", &sb.path("feat")]);
+        let run = |wt: &str, op: GitOp| run_like_wsl(&op_args(None, &sb.path(wt), &op).unwrap(), "", &sb.0);
+        let stashes = || {
+            let out = run_like_wsl(&status_args(None, &sb.path("repo")).unwrap(), STATUS_SCRIPT, &sb.0);
+            let RepoStatus::Repo { stashes, .. } = parse_status(&out.stdout).unwrap() else { panic!() };
+            stashes
+        };
+
+        // main で変更（untracked を含む）を stash し、その後 feat でも stash する（feat のほうが新しい）
+        std::fs::write(sb.0.join("repo/a.txt"), "main の変更").unwrap();
+        std::fs::write(sb.0.join("repo/未追跡.txt"), "x").unwrap();
+        let out = run("repo", GitOp::Stash);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(std::fs::read_to_string(sb.0.join("repo/a.txt")).unwrap(), "1");
+        assert!(!sb.0.join("repo/未追跡.txt").exists(), "untracked のファイルも stash する");
+        std::fs::write(sb.0.join("feat/a.txt"), "feat の変更").unwrap();
+        assert!(run("feat", GitOp::Stash).status.success());
+        let list = stashes();
+        let branches: Vec<_> = list.iter().map(|s| s.branch.as_deref()).collect();
+        assert_eq!(branches, [Some("feat"), Some("main")], "新しい順で、worktree で共有している");
+        assert!(list[1].subject.starts_with("WIP on main: "), "{}", list[1].subject);
+
+        // main の stash（stash@{1}）をハッシュで指して pop する。feat の stash は残る
+        let main = &list[1].hash;
+        let names = run_like_wsl(&stash_list_args(None, &sb.path("repo")).unwrap(), "", &sb.0);
+        let selector = find_stash(&String::from_utf8_lossy(&names.stdout), main).unwrap();
+        assert_eq!(selector, "stash@{1}");
+        let out = run_like_wsl(&stash_pop_args(None, &sb.path("repo"), &selector).unwrap(), "", &sb.0);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(std::fs::read_to_string(sb.0.join("repo/a.txt")).unwrap(), "main の変更");
+        assert!(sb.0.join("repo/未追跡.txt").exists());
+        let rest: Vec<_> = stashes().into_iter().map(|s| s.branch).collect();
+        assert_eq!(rest, [Some("feat".to_owned())]);
     }
 
     #[test]
