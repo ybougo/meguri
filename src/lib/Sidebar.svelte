@@ -778,6 +778,8 @@
     border: 1px solid transparent;
     border-radius: 6px;
     cursor: pointer;
+    /* ボタンとして押すものなので、ダブルクリックで文字を選ばない（名前は右クリックの「コピー」で取る） */
+    user-select: none;
   }
   .item:hover:not(.selected) {
     background: var(--sidebar-hover);
