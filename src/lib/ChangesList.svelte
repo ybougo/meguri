@@ -387,7 +387,7 @@
     text-align: center;
   }
   .kM {
-    color: var(--warn);
+    color: var(--modified);
   }
   .kA,
   .kU {

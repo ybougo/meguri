@@ -7,6 +7,8 @@ export interface FileText {
   /** UTF-8 として読めない部分があった（編集させない） */
   lossy: boolean;
   mtime: number;
+  /** シンボリックリンクをたどって読んだときの、リンク先の WSL のパス（最終更新の確認と保存はこちらに対して行う） */
+  real: string | null;
 }
 
 /** 保存しようとしたファイルが、開いた後にほかで書き換えられていた（Rust 側の CONFLICT と同じ文） */
@@ -29,9 +31,23 @@ export interface Change {
   staged: boolean;
 }
 
-/** distro は UNC で読むので省略できない（既定のディストリビューションの名前を渡す） */
-export function readTextFile(distro: string, path: string): Promise<FileText> {
-  return invoke<FileText>("read_text_file", { distro, path });
+/** HEAD との差を取るための、ファイルのある worktree */
+export interface HeadRef {
+  /** git を動かすディストリビューション（null なら既定） */
+  gitDistro: string | null;
+  worktree: string;
+  /** worktree のルートからのパス */
+  path: string;
+  /** HEAD のコミット。変わったら HEAD の中身を読み直す */
+  commit: string;
+}
+
+/**
+ * distro は UNC で読むので省略できない（既定のディストリビューションの名前を渡す）。
+ * シンボリックリンクは、linkText ならリンクに書かれたパスを中身として返し（git と同じ）、そうでなければリンク先を読む
+ */
+export function readTextFile(distro: string, path: string, linkText = false): Promise<FileText> {
+  return invoke<FileText>("read_text_file", { distro, path, linkText });
 }
 
 /** 書き込んで新しい最終更新を返す。expected と最終更新が違えば書かずに CONFLICT のエラー */

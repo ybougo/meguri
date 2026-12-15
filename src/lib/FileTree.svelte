@@ -22,7 +22,8 @@
   import { onMount, untrack } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
   import FileIcon from "./FileIcon.svelte";
-  import { joinPath, listDir, type DirEntry } from "./files";
+  import { coalesce } from "./poll.svelte";
+  import { gitChanges, joinPath, listDir, type Change, type DirEntry } from "./files";
   import type { MenuItem } from "./menu";
 
   interface Props {
@@ -30,6 +31,8 @@
     distro: string;
     /** worktree（フォルダ）のパス */
     root: string;
+    /** git の worktree なら、git を動かすディストリビューション（null なら既定）。git でなければ undefined */
+    gitDistro: string | null | undefined;
     /** 区画で開いているファイル（目印を付ける） */
     activePath: string | null;
     /** ファイルを開く。preview なら仮のタブ（1 回のクリック）、そうでなければ確定（ダブルクリック） */
@@ -37,7 +40,7 @@
     oncopy: (text: string, what: string) => void;
     onmenu: (e: MouseEvent | KeyboardEvent, items: MenuItem[]) => void;
   }
-  let { distro, root, activePath, onopen, oncopy, onmenu }: Props = $props();
+  let { distro, root, gitDistro, activePath, onopen, oncopy, onmenu }: Props = $props();
 
   /** ディレクトリの中身。読み込み中は "loading"、失敗したらエラーの文 */
   const entries = new SvelteMap<string, DirEntry[] | "loading" | { error: string }>();
@@ -69,10 +72,64 @@
     }
   }
 
-  /** 開いているディレクトリを読み直す（表示はそのままで、読めたら差し替える） */
+  /**
+   * 変更のあるファイルとディレクトリ（root からのパス → 変更の種類）。ディレクトリには、中の変更のうち
+   * いちばん目立たせるものを付ける（VS Code と同じく、変更のあるディレクトリにも色を付ける）
+   */
+  let marks = $state(new Map<string, Change["kind"]>());
+  /** 最後に取った変更の一覧（変わっていなければ描き直さない） */
+  let lastJson = "";
+
+  /** ディレクトリに付ける順（conflict がいちばん目立つ） */
+  const RANK: Record<Change["kind"], number> = { C: 5, M: 4, D: 3, R: 2, A: 1, U: 1 };
+
+  function buildMarks(changes: Change[]): Map<string, Change["kind"]> {
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- 作ってから $state に入れ替えるだけ
+    const map = new Map<string, Change["kind"]>();
+    for (const c of changes) {
+      map.set(c.path, c.kind);
+      for (let i = c.path.lastIndexOf("/"); i > 0; i = c.path.lastIndexOf("/", i - 1)) {
+        const dir = c.path.slice(0, i);
+        const had = map.get(dir);
+        if (had && RANK[had] >= RANK[c.kind]) continue;
+        map.set(dir, c.kind);
+      }
+    }
+    return map;
+  }
+
+  /** 変更の一覧を取り直す（git でなければ何もしない。worktree が途中で変わったら捨てる） */
+  const loadMarks = coalesce(async () => {
+    const at = root;
+    const git = gitDistro;
+    if (git === undefined) return;
+    const list = await gitChanges(git, at).catch(() => null);
+    if (at !== root || list === null) return;
+    const json = JSON.stringify(list);
+    if (json === lastJson) return;
+    lastJson = json;
+    marks = buildMarks(list);
+  });
+
+  function markOf(path: string): Change["kind"] | undefined {
+    const base = root.replace(/\/+$/, "") + "/";
+    return path.startsWith(base) ? marks.get(path.slice(base.length)) : undefined;
+  }
+
+  const KIND: Record<Change["kind"], string> = $derived({
+    M: tr("変更"),
+    A: tr("追加"),
+    D: tr("削除"),
+    R: tr("名前の変更"),
+    U: "untracked",
+    C: "conflict",
+  });
+
+  /** 開いているディレクトリと変更の一覧を読み直す（表示はそのままで、読めたら差し替える） */
   function refresh() {
     void loadDir(root);
     for (const dir of expanded) void loadDir(dir);
+    void loadMarks();
   }
 
   // worktree が変わったら読み直す。読み直しの中で entries を読み書きするので、root 以外に依存しないよう untrack する
@@ -81,6 +138,8 @@
     untrack(() => {
       entries.clear();
       inflight = {};
+      marks = new Map();
+      lastJson = "";
       refresh();
     });
   });
@@ -88,7 +147,12 @@
   onMount(() => {
     const onFocus = () => refresh();
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+    // エージェントが書き換えるので、変更の色は表示している間 5 秒ごとに取り直す
+    const timer = setInterval(() => document.visibilityState === "visible" && void loadMarks(), 5000);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+    };
   });
 
   function activate(path: string, dir: boolean) {
@@ -117,6 +181,7 @@
   {:else}
     {#each list as e (e.name)}
       {@const path = joinPath(dir, e.name)}
+      {@const mark = markOf(path)}
       <li>
         <div
           class="row"
@@ -126,7 +191,7 @@
           aria-selected={path === activePath}
           aria-expanded={e.dir ? expanded.has(path) : undefined}
           style:padding-left="{depth * 14 + 6}px"
-          title={path}
+          title={mark ? `${path}（${KIND[mark]}）` : path}
           onclick={() => activate(path, e.dir)}
           ondblclick={() => !e.dir && onopen(path, false)}
           onkeydown={(ev) => ev.key === "Enter" && (e.dir ? toggle(path) : onopen(path, false))}
@@ -134,7 +199,10 @@
         >
           <span class="chev" aria-hidden="true">{e.dir ? (expanded.has(path) ? "▾" : "▸") : ""}</span>
           <FileIcon name={e.name} dir={e.dir} open={e.dir && expanded.has(path)} />
-          <span class="name" class:dir={e.dir}>{e.name}</span>
+          <span class="name k{mark ?? ''}" class:dir={e.dir}>{e.name}</span>
+          {#if mark}
+            <span class="mark k{mark}" class:dot={e.dir} aria-hidden="true">{e.dir ? "●" : mark}</span>
+          {/if}
         </div>
       </li>
       {#if e.dir && expanded.has(path)}
@@ -225,6 +293,32 @@
   }
   .name.dir {
     font-weight: 600;
+  }
+  /* 変更の色（変更の一覧と同じ） */
+  .mark {
+    flex: none;
+    margin-left: auto;
+    padding-left: 6px;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .mark.dot {
+    font-size: 8px;
+  }
+  .kM {
+    color: var(--modified);
+  }
+  .kA,
+  .kU {
+    color: var(--ok);
+  }
+  .kD,
+  .kC {
+    color: var(--danger);
+  }
+  .kR {
+    color: var(--info);
   }
   .none {
     padding: 2px 6px;

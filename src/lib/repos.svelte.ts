@@ -340,6 +340,36 @@ export class Repos {
     this.showDoc(pane, doc);
   }
 
+  /**
+   * ファイルのタブを、同じ場所で差分のタブに入れ替える（開こうとしたファイルを消していた・名前を変えていたとき）。
+   * 区画に同じ差分のタブがあれば、ファイルのタブを閉じてそちらに移る
+   */
+  replaceWithDiff(docId: number, worktree: string, change: Change) {
+    const found = this.findDoc(docId);
+    if (!found || found.doc.kind !== "file") return;
+    const { pane, doc } = found;
+    const same = pane.docs.find((d) => d.kind === "diff" && d.worktree === worktree && d.path === change.path);
+    if (same) {
+      this.closeDoc(docId);
+      this.showDoc(pane, same);
+      return;
+    }
+    const diff: DocTab = {
+      id: nextId++,
+      kind: "diff",
+      repoId: doc.repoId,
+      worktree,
+      path: change.path,
+      orig: change.orig,
+      status: change.kind,
+      dirty: false,
+      preview: doc.preview,
+    };
+    pane.docs[pane.docs.indexOf(doc)] = diff;
+    if (pane.activeDocId === docId) pane.activeDocId = diff.id;
+    this.onchange();
+  }
+
   private showDoc(pane: Pane, doc: DocTab) {
     pane.activeDocId = doc.id;
     this.focusPane(pane.id);

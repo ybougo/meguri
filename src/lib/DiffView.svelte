@@ -127,7 +127,8 @@
       const file = joinPath(worktree, path);
       const [h, w] = await Promise.all([
         gitHeadText(gitDistro, worktree, orig ?? path),
-        readTextFile(distro, file).catch((e) => {
+        // シンボリックリンクは git と同じく、リンクに書かれたパスを中身として比べる
+        readTextFile(distro, file, true).catch((e) => {
           // Rust 側のエラーを判定するため、画面の表示言語に合わせて変えない
           if (String(e).includes("開けません")) return null;
           throw e;

@@ -22,7 +22,7 @@
   import DiffView, { setDiffMode } from "./lib/DiffView.svelte";
   import QuickOpen from "./lib/QuickOpen.svelte";
   import FileIcon from "./lib/FileIcon.svelte";
-  import { joinPath, relPath } from "./lib/files";
+  import { gitChanges, joinPath, relPath, type HeadRef } from "./lib/files";
   import { gitKrakenAvailable } from "./lib/git";
   import {
     isTerminalCommand,
@@ -251,6 +251,37 @@
   function toggleBlockedMenu(anchor: HTMLElement) {
     const rect = anchor.getBoundingClientRect();
     panelMenu = panelMenu?.kind === "blocked" ? null : { kind: "blocked", anchor, x: rect.left, y: rect.top - 4 };
+  }
+
+  /** ファイルのある git の worktree と HEAD（worktree の中に別の worktree があれば、深いほう） */
+  function headOf(repoId: number, path: string): HeadRef | null {
+    const s = repos.find(repoId)?.status;
+    if (s?.kind !== "repo") return null;
+    let found: HeadRef | null = null;
+    for (const w of s.worktrees) {
+      const base = w.path.replace(/\/+$/, "");
+      if (w.bare || !w.head || !path.startsWith(base + "/")) continue;
+      if (found && found.worktree.length >= base.length) continue;
+      found = {
+        gitDistro: repos.find(repoId)?.distro ?? null,
+        worktree: base,
+        path: path.slice(base.length + 1),
+        commit: w.head,
+      };
+    }
+    return found;
+  }
+
+  /**
+   * 開こうとしたファイルがなかったとき、消したファイルなら HEAD の内容の差分に、名前を変える前のパスなら
+   * 名前の変更の差分に切り替える（ターミナルの git status のパスを押したときなど）
+   */
+  async function openMissing(docId: number, head: HeadRef | null) {
+    if (!head) return;
+    const changes = await gitChanges(head.gitDistro, head.worktree).catch(() => []);
+    const change =
+      changes.find((c) => c.path === head.path && c.kind === "D") ?? changes.find((c) => c.orig === head.path);
+    if (change) repos.replaceWithDiff(docId, head.worktree, change);
   }
 
   function presetsFor(repo: Repo): RepoTerminalPresets | undefined {
@@ -688,6 +719,8 @@
                   path={d.path}
                   label={relPath(p.path, d.path)}
                   line={d.line}
+                  head={headOf(d.repoId, d.path)}
+                  onmissing={() => void openMissing(d.id, headOf(d.repoId, d.path))}
                   active={rect != null}
                   oncopy={(text, what) => repos.copy(text, what)}
                   ondirty={(dirty) => repos.setDocDirty(d.id, dirty)}

@@ -15,6 +15,7 @@ import {
   lineNumbers,
 } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
+import { changeGutter } from "./changeGutter";
 import { languageFor } from "./codeLanguages";
 
 /** 地の文字の色。One Dark の既定（#abb2bf）は差分の背景色の上だと薄く見えるので、ターミナルの文字色に揃える */
@@ -69,6 +70,8 @@ export interface EditorOptions {
   onSave?: () => void;
   /** 差分の表示。変更の色を見やすくするため、現在行・選んだ語と同じ語・対応する括弧の強調を出さない */
   diff?: boolean;
+  /** HEAD から変わった行に印を付ける（HEAD の中身は changeGutter の setOriginal で渡す） */
+  changes?: boolean;
 }
 
 export function viewerExtensions(path: string, opts: EditorOptions = { readOnly: true }): Extension[] {
@@ -79,6 +82,7 @@ export function viewerExtensions(path: string, opts: EditorOptions = { readOnly:
     keymap.of(historyKeymap),
     opts.lineSeparator ? EditorState.lineSeparator.of(opts.lineSeparator) : [],
     lineNumbers(),
+    opts.changes ? changeGutter() : [],
     foldGutter(),
     opts.diff
       ? []

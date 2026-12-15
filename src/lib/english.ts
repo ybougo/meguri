@@ -66,6 +66,11 @@ export const english = {
   "削除したファイル（HEAD の内容）": "Deleted file (content from HEAD)",
   "HEAD ↔ 作業中のファイル": "HEAD ↔ working file",
   前の変更: "Previous change",
+  "HEAD から: -{0} +{1}": "From HEAD: -{0} +{1}",
+  元に戻す: "Revert",
+  "この変更を HEAD の内容に戻す（保存するまでファイルは変わりません）":
+    "Revert this change to HEAD (the file changes when you save)",
+  "閉じる（Esc）": "Close (Esc)",
   次の変更: "Next change",
   左右: "Side by side",
   "1 列": "Unified",

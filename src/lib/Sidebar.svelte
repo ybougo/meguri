@@ -442,6 +442,7 @@
     <FileTree
       distro={repos.distroName(repo.id)}
       root={repo.selected}
+      gitDistro={isGit ? repo.distro : undefined}
       activePath={activeDoc?.kind === "file" ? activeDoc.path : null}
       onopen={(path, preview) => repos.openFile(path, null, preview)}
       oncopy={(text, what) => repos.copy(text, what)}

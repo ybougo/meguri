@@ -17,6 +17,8 @@ pub struct FileText {
     lossy: bool,
     /// 最終更新（UNIX 時刻のミリ秒）。読み直すかどうかの判定に使う
     mtime: u64,
+    /// シンボリックリンクをたどって読んだときの、リンク先の WSL のパス（最終更新の確認と保存はこちらに対して行う）
+    real: Option<String>,
 }
 
 /// WSL のパスを、このプロセスから開けるパスにする（Windows では UNC。開発用の Linux ではそのまま）
@@ -40,37 +42,89 @@ fn too_large(size: u64) -> String {
     format!("大きすぎるので表示できません（{:.1} MB。上限 {} MB）", size as f64 / 1_048_576.0, MAX_BYTES / 1_048_576)
 }
 
-/// テキストのファイルを読む。大きすぎるもの・バイナリは読まない
+/// WSL のシンボリックリンクか（Windows からは、たどれない reparse point に見える）
+fn is_link(meta: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        meta.file_type().is_symlink() || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    {
+        meta.file_type().is_symlink()
+    }
+}
+
+/// WSL 側でリンクを調べる（`readlink` でリンクに書かれたパス、`realpath -e` でたどった先）。出力の 1 行目を返す
+fn link_query(distro: &str, program: &str, path: &str) -> Result<String, String> {
+    let args = meguri_core::wsl::exec_args(Some(distro), &[program, "--", path]).map_err(|e| e.to_string())?;
+    let output = wslcmd::run(args, None, wslcmd::QUERY_TIMEOUT)?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let line = text.strip_suffix('\n').unwrap_or(&text);
+    if !output.status.success() || line.is_empty() || line.contains('\n') {
+        return Err("リンク先が見つかりません".into());
+    }
+    Ok(line.to_owned())
+}
+
+/// 最終更新。たどれないリンク（Windows から見た WSL のリンク）はリンクそのものの最終更新
+fn mtime_any(p: &std::path::Path) -> Option<u64> {
+    std::fs::metadata(p).or_else(|_| std::fs::symlink_metadata(p)).ok().map(|m| mtime_of(&m))
+}
+
+/// テキストのファイルを読む。大きすぎるもの・バイナリは読まない。
+///
+/// シンボリックリンクは、`link_text` ならリンクに書かれたパスを中身として返す（git と同じ。差分の表示で使う）。
+/// そうでなければリンク先を読む。Windows は WSL のリンクを UNC でたどれないので、WSL 側で `realpath` してから読む
 #[tauri::command]
-pub async fn read_text_file(distro: String, path: String) -> Result<FileText, String> {
+pub async fn read_text_file(distro: String, path: String, link_text: Option<bool>) -> Result<FileText, String> {
     crate::blocking(move || {
         let p = local_path(&distro, &path)?;
-        let meta = std::fs::metadata(&p).map_err(|e| format!("開けません: {e}"))?;
-        if meta.is_dir() {
-            return Err("フォルダです".into());
+        let link = std::fs::symlink_metadata(&p).is_ok_and(|m| is_link(&m));
+        if link && link_text == Some(true) {
+            let target = link_query(&distro, "readlink", &path)?;
+            return Ok(FileText { text: target, lossy: false, mtime: mtime_any(&p).unwrap_or(0), real: None });
         }
-        // /dev/zero や名前付きパイプなど、普通のファイルでないものは読まない（大きさが 0 と出ても終わりがない・止まる）
-        if !meta.is_file() {
-            return Err("普通のファイルではないので開けません".into());
+        if link && std::fs::metadata(&p).is_err() {
+            let real = link_query(&distro, "realpath", &path).map_err(|e| format!("開けません: {e}"))?;
+            if real == path {
+                return Err("開けません: リンクをたどれません".into());
+            }
+            let mut file = read_plain(&local_path(&distro, &real)?)?;
+            file.real = Some(real);
+            return Ok(file);
         }
-        if meta.len() > MAX_BYTES {
-            return Err(too_large(meta.len()));
-        }
-        // 調べた後に大きくなっても、上限より多くは読まない
-        let mut bytes = Vec::new();
-        std::fs::File::open(&p)
-            .and_then(|f| f.take(MAX_BYTES + 1).read_to_end(&mut bytes))
-            .map_err(|e| format!("読めません: {e}"))?;
-        if bytes.len() as u64 > MAX_BYTES {
-            return Err(too_large(bytes.len() as u64));
-        }
-        if files::is_binary(&bytes) {
-            return Err("バイナリのファイルは表示できません".into());
-        }
-        let lossy = std::str::from_utf8(&bytes).is_err();
-        Ok(FileText { text: String::from_utf8_lossy(&bytes).into_owned(), lossy, mtime: mtime_of(&meta) })
+        read_plain(&p)
     })
     .await
+}
+
+fn read_plain(p: &std::path::Path) -> Result<FileText, String> {
+    let meta = std::fs::metadata(p).map_err(|e| format!("開けません: {e}"))?;
+    if meta.is_dir() {
+        return Err("フォルダです".into());
+    }
+    // /dev/zero や名前付きパイプなど、普通のファイルでないものは読まない（大きさが 0 と出ても終わりがない・止まる）
+    if !meta.is_file() {
+        return Err("普通のファイルではないので開けません".into());
+    }
+    if meta.len() > MAX_BYTES {
+        return Err(too_large(meta.len()));
+    }
+    // 調べた後に大きくなっても、上限より多くは読まない
+    let mut bytes = Vec::new();
+    std::fs::File::open(p)
+        .and_then(|f| f.take(MAX_BYTES + 1).read_to_end(&mut bytes))
+        .map_err(|e| format!("読めません: {e}"))?;
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err(too_large(bytes.len() as u64));
+    }
+    if files::is_binary(&bytes) {
+        return Err("バイナリのファイルは表示できません".into());
+    }
+    let lossy = std::str::from_utf8(&bytes).is_err();
+    Ok(FileText { text: String::from_utf8_lossy(&bytes).into_owned(), lossy, mtime: mtime_of(&meta), real: None })
 }
 
 /// ファイルに書き込み、新しい最終更新を返す。
@@ -101,12 +155,12 @@ pub async fn write_text_file(distro: String, path: String, text: String, expecte
 /// 保存しようとしたファイルが、開いた後にほかで書き換えられていた（画面はこの文で見分ける）
 const CONFLICT: &str = "ほかで書き換えられています";
 
-/// ファイルの最終更新（UNIX 時刻のミリ秒）。ないときは None
+/// ファイルの最終更新（UNIX 時刻のミリ秒）。ないときは None。たどれないリンクはリンクそのものの最終更新
 #[tauri::command]
 pub async fn file_mtime(distro: String, path: String) -> Result<Option<u64>, String> {
     crate::blocking(move || {
         let p = local_path(&distro, &path)?;
-        Ok(std::fs::metadata(p).ok().map(|m| mtime_of(&m)))
+        Ok(mtime_any(&p))
     })
     .await
 }

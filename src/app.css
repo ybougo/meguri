@@ -31,6 +31,8 @@
   --accent-text: #ffffff;
   /* 状態の色と、その色を背景にしたときの文字の色 */
   --warn: #b45c0a;
+  /* 変更（M）の色。警告のオレンジより黄色に寄せる（VS Code の変更の色に近い） */
+  --modified: #8a6a00;
   --danger: #c7395a;
   --ok: #0f7f63;
   --info: #1f6fd1;
@@ -72,6 +74,7 @@
   --accent: #4cc9f0;
   --accent-text: #06202a;
   --warn: #f5a65b;
+  --modified: #e5c07b;
   --danger: #ff7b8a;
   --ok: #5fd3a3;
   --info: #6cb6ff;

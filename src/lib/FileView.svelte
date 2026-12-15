@@ -1,11 +1,12 @@
 <script lang="ts">
   import { tr } from "./i18n.svelte";
-  import { EditorState, type Extension, type Text } from "@codemirror/state";
+  import { EditorState, Text, type Extension } from "@codemirror/state";
   import { EditorView } from "@codemirror/view";
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { revealLine, viewerExtensions } from "./editor";
+  import { setOriginal } from "./changeGutter";
   import { coalesce, pollWhileActive } from "./poll.svelte";
-  import { CONFLICT, fileMtime, readTextFile, writeTextFile } from "./files";
+  import { CONFLICT, fileMtime, gitHeadText, readTextFile, writeTextFile, type HeadRef } from "./files";
 
   interface Props {
     /** UNC で読むので、既定のディストリビューションでも名前を渡す */
@@ -23,8 +24,12 @@
     ondiff?: () => void;
     /** 画面に出ているか。出ている間だけ、ほかで書き換えられていないかを見に行く */
     active: boolean;
+    /** git の worktree の中のファイルなら、変わった行に印を付けるための HEAD の場所 */
+    head: HeadRef | null;
+    /** 開いたときにファイルがなかった（消したファイル・名前を変える前のパスなら、差分に切り替えられる） */
+    onmissing?: () => void;
   }
-  let { distro, path, label, line, oncopy, ondirty, ondiff, active }: Props = $props();
+  let { distro, path, label, line, oncopy, ondirty, ondiff, active, head, onmissing }: Props = $props();
 
   let host: HTMLDivElement;
   let view: EditorView | null = null;
@@ -41,6 +46,34 @@
   /** 保存しようとしたら、ほかで書き換えられていた */
   let conflict = $state(false);
   let saving = false;
+  /** HEAD の中身（HEAD にない・git の外なら null） */
+  let original: Text | null = null;
+  /** シンボリックリンクをたどって読んだときのリンク先（最終更新の確認と保存はこちらに対して行う） */
+  let real: string | null = null;
+
+  /** 変わった行の印を付け直す。リンクの HEAD の中身はリンクに書かれたパスなので、たどった中身とは比べない */
+  function applyOriginal() {
+    view?.dispatch({ effects: setOriginal.of(real === null ? original : null) });
+  }
+
+  /** HEAD の中身を読み、変わった行の印を付け直す */
+  async function loadHead(ref: HeadRef | null, key: string) {
+    let text: string | null = null;
+    if (ref) text = await gitHeadText(ref.gitDistro, ref.worktree, ref.path).catch(() => null);
+    if (key !== headKey) return;
+    original = text === null ? null : Text.of(text.split(/\r\n?|\n/));
+    applyOriginal();
+  }
+
+  // HEAD の場所かコミットが変わったら読み直す（コミット・ブランチの切り替えで変わる）
+  const headKey = $derived(head ? `${head.worktree}\0${head.path}\0${head.commit}` : "");
+  $effect(() => {
+    const key = headKey;
+    void loadHead(
+      untrack(() => head),
+      key,
+    );
+  });
 
   function setDirty(next: boolean) {
     if (next === dirty) return;
@@ -53,6 +86,7 @@
     if (!view) return;
     const top = view.scrollDOM.scrollTop;
     view.setState(EditorState.create({ doc: text, extensions }));
+    applyOriginal();
     view.scrollDOM.scrollTop = top;
     saved = view.state.doc;
   }
@@ -71,11 +105,13 @@
         return;
       }
       error = "";
+      real = f.real;
       if (how === "initial") {
         readOnly = f.lossy;
         extensions = [
           ...viewerExtensions(path, {
             readOnly: f.lossy,
+            changes: true,
             lineSeparator: f.text.includes("\r\n") ? "\r\n" : undefined,
             onSave: () => void save(),
           }),
@@ -85,6 +121,7 @@
         ];
         view = new EditorView({ parent: host, state: EditorState.create({ doc: f.text, extensions }) });
         saved = view.state.doc;
+        applyOriginal();
         if (line) revealLine(view, line);
       } else {
         setDoc(f.text);
@@ -96,6 +133,8 @@
       setDirty(false);
     } catch (e) {
       error = String(e);
+      // Rust 側のエラーを判定するため、画面の表示言語に合わせて変えない
+      if (how === "initial" && error.includes("開けません")) onmissing?.();
     }
   }
 
@@ -106,7 +145,7 @@
     const doc = view.state.doc;
     try {
       // doc.toString() は常に LF でつなぐ。sliceDoc() は設定した改行コード（CRLF のファイルは CRLF）でつなぐ
-      mtime = await writeTextFile(distro, path, view.state.sliceDoc(), force ? null : mtime);
+      mtime = await writeTextFile(distro, real ?? path, view.state.sliceDoc(), force ? null : mtime);
       saved = doc;
       setDirty(!view.state.doc.eq(doc));
       external = false;
@@ -127,7 +166,7 @@
   /** ほかで（ターミナルのエージェントが）書き換えたら読み直す。保存していない変更があるときは知らせるだけ */
   async function check() {
     if (document.visibilityState !== "visible" || !view || saving) return;
-    const m = await fileMtime(distro, path).catch(() => null);
+    const m = await fileMtime(distro, real ?? path).catch(() => null);
     if (m === null) error = tr("ファイルが見つかりません（消えたか、名前が変わりました）");
     else if (mtime !== null && m !== mtime) {
       if (dirty) external = true;
