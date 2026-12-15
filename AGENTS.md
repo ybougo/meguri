@@ -4,7 +4,7 @@ AI コーディングエージェント（Claude Code / Codex / Copilot CLI）�
 
 ## 概要
 
-Meguri（巡り）は、複数のワークグループ（リポジトリ・ブランチ・worktree）を巡りながら開発する Windows 向けデスクトップアプリ。リポジトリをタブ、ブランチや worktree を左の一覧に並べ、選んだ場所のターミナル（中は WSL のシェル）で Claude Code / Codex CLI / Copilot CLI を呼んで作業する。ブランチごとに上流との差・直前のコミットを出し、pull・reset・切り替えができる。ターミナルの中で動かす CLI はアプリが関知しない。旧名は Mimamori
+Meguri（巡り）は、複数のワークグループ（リポジトリ・ブランチ・worktree）を巡りながら開発する Windows 向けデスクトップアプリ。コーディングエージェントを動かして開発する ADE（Agentic Development Environment、エージェント型開発環境）の一種。リポジトリをタブ、ブランチや worktree を左の一覧に並べ、選んだ場所のターミナル（中は WSL のシェル）で Claude Code / Codex CLI / Copilot CLI を呼んで作業する。ブランチごとに上流との差・直前のコミットを出し、pull・reset・切り替えができる。ターミナルの中で動かす CLI はアプリが関知しない。旧名は Mimamori
 
 - **仕様は `docs/SPEC.md` が正。** 決定事項が変わったら同じ変更の中で SPEC も更新する。未決事項は SPEC の「未決事項」の節にある
 - 技術スタック: Tauri 2 + Svelte 5 + TypeScript + Vite、Rust edition 2024 の Cargo workspace、`rustfmt.toml`、`npm run lint` の中身、WSL からのクロスビルド `scripts/build-windows.sh`

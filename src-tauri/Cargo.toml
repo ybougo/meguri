@@ -1,6 +1,6 @@
 [package]
 name = "meguri"
-description = "Navigate git worktrees across repositories with embedded WSL terminals"
+description = "An agentic development environment (ADE) for navigating git worktrees across repositories with embedded WSL terminals"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-複数のリポジトリ・ブランチ・worktree を巡りながら開発するための Windows 向けデスクトップアプリです。
+複数のリポジトリ・ブランチ・worktree を巡りながら開発するための Windows 向けデスクトップアプリです。それぞれの場所でコーディングエージェントを動かして開発する、ADE（Agentic Development Environment、エージェント型開発環境）と呼ばれる種類のアプリです。
 
 リポジトリをタブに、ブランチや worktree を左の一覧に並べ、選んだ場所のターミナル（中は WSL のシェル）で作業します。Claude Code・Codex CLI・Copilot CLI などのコーディングエージェントを worktree ごとに動かしておき、行き来しながら様子を見る使い方を想定しています。ターミナルの中で何を動かすかには関知しません。
 

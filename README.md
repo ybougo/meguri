@@ -2,7 +2,7 @@
 
 [日本語](README-jp.md)
 
-Meguri (巡り) is a Windows desktop app for moving between Git repositories, branches, and worktrees. Open repositories as tabs, browse their branches and worktrees in the sidebar, and work in WSL terminals. Run Claude Code, Codex CLI, GitHub Copilot CLI, or any other tool in those terminals.
+Meguri (巡り) is an agentic development environment (ADE) for Windows: a desktop app for moving between Git repositories, branches, and worktrees while coding agents work in each of them. Open repositories as tabs, browse their branches and worktrees in the sidebar, and work in WSL terminals. Run Claude Code, Codex CLI, GitHub Copilot CLI, or any other tool in those terminals.
 
 ## Features
 
