@@ -7,8 +7,9 @@
 
 import { zoneAt, type Zone } from "./layout";
 
-/** ドラッグしているもの */
-export type DragSource = { kind: "term"; termId: number } | { kind: "worktree"; repoId: number; path: string };
+/** ドラッグしているもの。tab は上段のリポジトリのタブから始めたもの（タブの列に落とすと並べ替える） */
+export type DragSource =
+  { kind: "term"; termId: number } | { kind: "worktree"; repoId: number; path: string; tab?: boolean };
 
 export interface Rect {
   x: number;
@@ -24,6 +25,13 @@ export interface DropTarget {
   rect: Rect;
 }
 
+/** タブの並べ替え。index の前に入れる（タブの数なら末尾） */
+export interface ReorderTarget {
+  index: number;
+  /** 入る位置に出す縦線（画面の座標） */
+  rect: Rect;
+}
+
 /** ポインターがこれだけ動いたらドラッグを始める（それまではクリック） */
 const THRESHOLD = 6;
 
@@ -33,9 +41,13 @@ class Drag {
   x = $state(0);
   y = $state(0);
   target = $state<DropTarget | null>(null);
+  reorder = $state<ReorderTarget | null>(null);
   /** 画面の座標にある区画と、その区画の矩形（画面の座標） */
   paneAt: (x: number, y: number) => { paneId: number; rect: Rect } | null = () => null;
   ondrop: (paneId: number, zone: Zone, source: DragSource) => void = () => {};
+  /** 画面の座標がタブの列の上なら、並べ替えで入る位置。区画に落とすより先に見る */
+  reorderAt: (x: number, y: number, source: DragSource) => ReorderTarget | null = () => null;
+  onreorder: (index: number, source: DragSource) => void = () => {};
 
   /** pointerdown で呼ぶ。少し動いたらドラッグを始める。ボタンの上や左ボタン以外では始めない */
   start(e: PointerEvent, source: DragSource, label: string) {
@@ -57,11 +69,13 @@ class Drag {
       ev.preventDefault();
       this.x = ev.clientX;
       this.y = ev.clientY;
-      this.target = this.targetAt(ev.clientX, ev.clientY);
+      this.reorder = this.reorderAt(ev.clientX, ev.clientY, source);
+      this.target = this.reorder ? null : this.targetAt(ev.clientX, ev.clientY);
     };
     const finish = () => {
       this.source = null;
       this.target = null;
+      this.reorder = null;
       document.body.classList.remove("dragging");
     };
     const end = (ev: PointerEvent) => {
@@ -70,7 +84,9 @@ class Drag {
       window.removeEventListener("pointercancel", end);
       window.removeEventListener("keydown", key, true);
       if (!started) return;
-      const target = !canceled && ev.type === "pointerup" ? this.targetAt(ev.clientX, ev.clientY) : null;
+      const dropped = !canceled && ev.type === "pointerup";
+      const reorder = dropped ? this.reorderAt(ev.clientX, ev.clientY, source) : null;
+      const target = dropped && !reorder ? this.targetAt(ev.clientX, ev.clientY) : null;
       finish();
       // ドラッグの後に起きるクリック（タブの選択など）は止める
       const stop = (c: MouseEvent) => {
@@ -79,7 +95,8 @@ class Drag {
       };
       window.addEventListener("click", stop, { capture: true, once: true });
       setTimeout(() => window.removeEventListener("click", stop, { capture: true }), 0);
-      if (target) this.ondrop(target.paneId, target.zone, source);
+      if (reorder) this.onreorder(reorder.index, source);
+      else if (target) this.ondrop(target.paneId, target.zone, source);
     };
     const key = (ev: KeyboardEvent) => {
       if (ev.key !== "Escape" || !started) return;

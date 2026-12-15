@@ -641,6 +641,17 @@ export class Repos {
     void this.refresh(repoId);
   }
 
+  /** リポジトリのタブを並べ替える。index は動かす前の並びで、その位置の前に入れる（タブの数なら末尾） */
+  moveRepo(repoId: number, index: number) {
+    const from = this.list.findIndex((r) => r.id === repoId);
+    if (from < 0) return;
+    const to = from < index ? index - 1 : index;
+    if (to === from) return;
+    const [repo] = this.list.splice(from, 1);
+    this.list.splice(Math.max(0, Math.min(to, this.list.length)), 0, repo);
+    this.onchange();
+  }
+
   /** リポジトリを閉じる。そのリポジトリを出している区画も閉じる */
   closeRepo(repoId: number) {
     const i = this.list.findIndex((r) => r.id === repoId);

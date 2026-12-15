@@ -13,7 +13,7 @@ export const english = {
   シェル: "Shell",
   "リポジトリのプリセットを編集…": "Edit repository presets…",
   "「{0}」のターミナル {1} 個を閉じますか？": 'Close the terminals in "{0}" ({1})?',
-  "{0}:{1}（ドラッグで区画に出す）": "{0}:{1} (drag to show in a pane)",
+  "{0}:{1}（ドラッグでタブを並べ替える・区画に出す）": "{0}:{1} (drag to reorder or show in a pane)",
   閉じる: "Close",
   "フォルダを開く（Ctrl+Shift+O）": "Open folder (Ctrl+Shift+O)",
   "左の一覧を出す（Ctrl+Shift+B）": "Show sidebar (Ctrl+Shift+B)",

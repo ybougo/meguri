@@ -503,6 +503,24 @@
   };
   drag.ondrop = (paneId, zone, source) => repos.drop(paneId, zone, source);
 
+  let repoTabsEl = $state<HTMLElement>();
+  /** 上段のタブから始めたドラッグがタブの列の上にあれば、並べ替えで入る位置（タブの真ん中より左ならその前） */
+  drag.reorderAt = (x, y, source) => {
+    if (source.kind !== "worktree" || !source.tab || !repoTabsEl) return null;
+    const bar = repoTabsEl.getBoundingClientRect();
+    if (x < bar.left || x >= bar.right || y < bar.top || y >= bar.bottom) return null;
+    const tabs = [...repoTabsEl.querySelectorAll<HTMLElement>(":scope > .tab")].map((el) => el.getBoundingClientRect());
+    if (tabs.length === 0) return null;
+    let index = tabs.findIndex((r) => x < r.left + r.width / 2);
+    if (index < 0) index = tabs.length;
+    const edge = index < tabs.length ? tabs[index].left - 2 : tabs[tabs.length - 1].right + 1;
+    const ref = tabs[Math.min(index, tabs.length - 1)];
+    return { index, rect: { x: edge - 1, y: ref.top, w: 2, h: ref.height } };
+  };
+  drag.onreorder = (index, source) => {
+    if (source.kind === "worktree") repos.moveRepo(source.repoId, index);
+  };
+
   /** 区画の見出し（区画が 2 つ以上のとき） */
   function paneLabel(p: Pane): string {
     const repo = repos.find(p.repoId);
@@ -527,20 +545,21 @@
 <svelte:window bind:innerWidth={windowWidth} onkeydown={onKeydown} oncontextmenu={onContextMenu} />
 
 <main>
-  <nav class="tabs repo-tabs">
+  <nav class="tabs repo-tabs" bind:this={repoTabsEl}>
     {#each repos.list as r (r.id)}
       {@const mark = termsMark(r.groups.flatMap((g) => g.terms))}
       <div
         class="tab"
         class:active={r.id === repos.activeId}
         class:shown={r.id !== repos.activeId && repos.panes.some((p) => p.repoId === r.id)}
-        title={tr("{0}:{1}（ドラッグで区画に出す）", r.distro ?? home?.distro ?? "", r.path)}
+        title={tr("{0}:{1}（ドラッグでタブを並べ替える・区画に出す）", r.distro ?? home?.distro ?? "", r.path)}
         role="tab"
         tabindex="-1"
         aria-selected={r.id === repos.activeId}
         onclick={() => repos.select(r.id)}
         onkeydown={() => {}}
-        onpointerdown={(e) => drag.start(e, { kind: "worktree", repoId: r.id, path: r.selected }, baseName(r.path))}
+        onpointerdown={(e) =>
+          drag.start(e, { kind: "worktree", repoId: r.id, path: r.selected, tab: true }, baseName(r.path))}
         onauxclick={(e) => onAuxClick(e, () => closeRepo(r))}
       >
         <StatusMark status={mark.status} unread={mark.unread} />
@@ -742,6 +761,14 @@
     />
   {/if}
   {#if drag.source}
+    {#if drag.reorder}
+      <div
+        class="reorder-mark"
+        style:left="{drag.reorder.rect.x}px"
+        style:top="{drag.reorder.rect.y}px"
+        style:height="{drag.reorder.rect.h}px"
+      ></div>
+    {/if}
     {#if drag.target}
       <div
         class="drop-zone"
@@ -1007,6 +1034,15 @@
     border: 2px solid var(--accent);
     border-radius: 6px;
     background: color-mix(in srgb, var(--accent) 22%, transparent);
+    pointer-events: none;
+  }
+  /* タブを並べ替えるときに入る位置 */
+  .reorder-mark {
+    position: fixed;
+    z-index: 51;
+    width: 2px;
+    border-radius: 1px;
+    background: var(--accent);
     pointer-events: none;
   }
   .drag-ghost {
