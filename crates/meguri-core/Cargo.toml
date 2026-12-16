@@ -5,5 +5,13 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[lints]
+workspace = true
+
 [dependencies]
 serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+
+[dev-dependencies]
+# テストを動かすと、画面（TypeScript）で使う型を src/lib/ipc/bindings に書き出す
+ts-rs = { version = "12", features = ["serde-json-impl", "no-serde-warnings"] }

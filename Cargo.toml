@@ -8,6 +8,18 @@ edition = "2024"
 rust-version = "1.90"
 license = "MIT"
 
+# 両方のクレートに効かせる検査（npm run lint で -D warnings にする）
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+# 消し忘れ・書きかけを残さない
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+# unsafe には、なぜ安全かを SAFETY のコメントで書く
+undocumented_unsafe_blocks = "warn"
+
 [profile.release]
 codegen-units = 1
 lto = true

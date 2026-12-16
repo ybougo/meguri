@@ -1,0 +1,102 @@
+<script lang="ts">
+  import { tr } from "$lib/i18n/i18n.svelte";
+  import type { Repos } from "$lib/state/repos.svelte";
+  import type { Preferences } from "$lib/state/preferences.svelte";
+  import type { PaneGeometry } from "$lib/state/paneGeometry.svelte";
+  import { agentTargets, sendToAgent } from "$lib/state/agentRequests";
+  import { joinPath, relPath } from "$lib/domain/paths";
+  import PaneSlot from "$lib/components/layout/PaneSlot.svelte";
+  import Terminal from "$lib/components/terminal/Terminal.svelte";
+  import FileView from "$lib/components/document/FileView.svelte";
+  import DiffView from "$lib/components/document/DiffView.svelte";
+
+  interface Props {
+    repos: Repos;
+    prefs: Preferences;
+    geometry: PaneGeometry;
+    /** ターミナルのリンクを Ctrl+クリックした */
+    onopenurl: (uri: string) => void;
+  }
+  let { repos, prefs, geometry, onopenurl }: Props = $props();
+</script>
+
+<!--
+  ターミナルとファイル・差分を、区画の中に置かずにここ（右側全体に重ねた層）に置き、画面に出すものだけを区画の本体の
+  位置に重ねる。区画を分けたり移したりしても作り直さないので、裏でもシェルは動き続け、保存していない変更も消えない
+-->
+<div class="screens">
+  {#each repos.list as r (r.id)}
+    {#each r.groups as g (g.path)}
+      {#each g.terms as t (t.id)}
+        {@const rect = t.pane != null && repos.visible(t) ? geometry.bodyRects[t.pane] : undefined}
+        <PaneSlot {rect} onactivate={() => repos.focusPane(t.pane)}>
+          <Terminal
+            cwd={g.path}
+            distro={r.distro}
+            active={rect != null}
+            focused={rect != null && t.pane === repos.focusedPaneId}
+            focusRequest={t.focusRequest}
+            pasteRequest={t.paste}
+            onpasted={() => (t.paste = null)}
+            ontitle={(title) => repos.setTitle(r.id, g.path, t.id, title)}
+            onunread={() => repos.markUnread(r.id, g.path, t.id)}
+            onlink={(uri) => void repos.copy(uri, tr("リンク"))}
+            {onopenurl}
+            onstatus={(s) => repos.setStatus(r.id, g.path, t.id, s)}
+            onexit={() => repos.markExited(r.id, g.path, t.id)}
+            startupCommand={t.command}
+          />
+        </PaneSlot>
+      {/each}
+    {/each}
+  {/each}
+  {#each repos.panes as p (p.id)}
+    {#each p.docs as d (d.id)}
+      {@const rect = p.activeDocId === d.id ? geometry.bodyRects[p.id] : undefined}
+      <PaneSlot {rect} onactivate={() => repos.focusPane(p.id)}>
+        {#if d.kind === "file"}
+          <FileView
+            distro={repos.distroName(d.repoId)}
+            path={d.path}
+            label={relPath(p.path, d.path)}
+            line={d.line}
+            head={repos.headOf(d.repoId, d.path)}
+            onmissing={() => void repos.openMissing(d.id, repos.headOf(d.repoId, d.path))}
+            agentTargets={() => agentTargets(repos, prefs, d.repoId, repos.fileWorktree(d, p))}
+            notePath={relPath(repos.fileWorktree(d, p), d.path)}
+            onagent={(text, dest) => sendToAgent(repos, prefs, d.repoId, repos.fileWorktree(d, p), text, dest)}
+            active={rect != null}
+            oncopy={(text, what) => void repos.copy(text, what)}
+            ondirty={(dirty) => repos.setDocDirty(d.id, dirty)}
+          />
+        {:else}
+          <DiffView
+            distro={repos.distroName(d.repoId)}
+            gitDistro={repos.find(d.repoId)?.distro ?? null}
+            worktree={d.worktree}
+            path={d.path}
+            orig={d.orig}
+            status={d.status}
+            headCommit={repos.headCommitOf(d.repoId, d.worktree)}
+            active={rect != null}
+            onopen={() => repos.openFile(joinPath(d.worktree, d.path))}
+            ondiscard={() =>
+              repos.discard(d.repoId, d.worktree, { path: d.path, orig: d.orig, kind: d.status, staged: false })}
+            agentTargets={() => agentTargets(repos, prefs, d.repoId, d.worktree)}
+            onagent={(text, dest) => sendToAgent(repos, prefs, d.repoId, d.worktree, text, dest)}
+            onmode={(mode) => prefs.setDiffMode(mode)}
+          />
+        {/if}
+      </PaneSlot>
+    {/each}
+  {/each}
+</div>
+
+<style>
+  /* 区画の見出しの操作を邪魔しないよう、ターミナル以外は素通しにする */
+  .screens {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+</style>

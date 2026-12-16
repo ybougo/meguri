@@ -66,11 +66,19 @@ npm test
 npm run format
 ```
 
-| Directory             | Contents                                     |
-| --------------------- | -------------------------------------------- |
-| `crates/meguri-core/` | WSL command arguments and Git output parsing |
-| `src-tauri/`          | Tauri, ConPTY, WSL, settings, and logging    |
-| `src/`                | Svelte UI and xterm.js                       |
+`npm run lint` also type-checks the tests, checks the dependency direction in `architecture.config.js`, runs Clippy on `src-tauri` for Windows (`scripts/check-windows.sh`), and checks that the TypeScript types generated from Rust are up to date (`npm run gen:bindings` regenerates them). `npm test` runs the Rust tests and the Vitest tests.
+
+| Directory                 | Contents                                                   |
+| ------------------------- | ---------------------------------------------------------- |
+| `crates/meguri-core/`     | OS-independent logic: Git, files, settings, and errors     |
+| `src-tauri/src/commands/` | Commands called from the UI                                |
+| `src-tauri/src/system/`   | `wsl.exe` execution, logging, and window handling          |
+| `src/lib/ipc/`            | The boundary to the backend, including the generated types |
+| `src/lib/domain/`         | Pure logic                                                 |
+| `src/lib/state/`          | UI state                                                   |
+| `src/lib/app/`            | Wiring of the IPC calls into the UI state                  |
+| `src/lib/components/`     | Svelte components, grouped by feature                      |
+| `tests/`                  | Vitest tests for the UI logic                              |
 
 ## Settings, logs, and network access
 

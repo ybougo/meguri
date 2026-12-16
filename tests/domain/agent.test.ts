@@ -1,0 +1,26 @@
+import { execFileSync } from "node:child_process";
+import { describe, expect, it } from "vitest";
+import { agentCommand } from "$lib/domain/agent";
+
+/**
+ * 起動コマンドを、アプリと同じく bash の `eval -- "$1"` で動かし、CLI に届く最初の引数を返す
+ * （CLI の代わりに、受け取った引数をそのまま出す関数を置く）
+ */
+function firstArgument(command: string): string {
+  const script = 'claude() { printf "%s" "$1"; }; copilot() { printf "%s" "$2"; }; builtin eval -- "$1"';
+  return execFileSync("bash", ["--noprofile", "--norc", "-c", script, "meguri", command], { encoding: "utf8" });
+}
+
+describe("エージェントの起動コマンド", () => {
+  it("記号を含む依頼文も、そのまま 1 つの引数で渡る", () => {
+    const prompt = `It's "quoted" $HOME \`date\` !! \\ ; rm -rf / && echo 日本語`;
+    expect(firstArgument(agentCommand("claude", prompt))).toBe(prompt);
+    expect(firstArgument(agentCommand("copilot", prompt))).toBe(prompt);
+  });
+
+  it("制御文字と行の区切りは空白にして 1 行にする", () => {
+    const command = agentCommand("claude", "a\nb\r\n\tc\u2028d\u0007e");
+    expect(command).not.toMatch(/[\p{Cc}\u2028\u2029]/u);
+    expect(firstArgument(command)).toBe("a b c d e");
+  });
+});

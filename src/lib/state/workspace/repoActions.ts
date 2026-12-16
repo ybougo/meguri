@@ -1,0 +1,202 @@
+import { tr } from "$lib/i18n/i18n.svelte";
+import type { Change } from "$lib/ipc/files";
+import type { Location } from "$lib/ipc/folders";
+import type { GitOp, RepoStatus, Stash } from "$lib/ipc/git";
+import { paneIds } from "$lib/domain/layout";
+import { agentCommand, conflictPrompt, type AgentCli } from "$lib/domain/agent";
+import { errorLine } from "./labels";
+import { WorkspaceDocuments } from "./documents";
+
+/** リポジトリを開く・閉じる、git の操作（pull・reset・切り替え・stash・破棄など） */
+export abstract class WorkspaceRepoActions extends WorkspaceDocuments {
+  /**
+   * フォルダを開く。同じリポジトリがすでに開いていれば、そのタブの該当する worktree に切り替える。
+   * git なら、タブのパスはメインの作業ツリーにする
+   */
+  async open(loc: Location) {
+    const known = this.list.find((r) => this.sameDistro(r.distro, loc.distro) && r.path === loc.path);
+    if (known) {
+      this.select(known.id);
+      return;
+    }
+    let status: RepoStatus | null = null;
+    let error = "";
+    try {
+      status = await this.backend.repoStatus(loc.distro, loc.path);
+    } catch (e) {
+      error = String(e);
+    }
+    if (status?.kind === "no_dir") throw new Error(tr("フォルダが見つかりません: {0}", loc.path));
+
+    if (status?.kind === "repo") {
+      const common = status.common_dir;
+      const same = this.list.find(
+        (r) => r.status?.kind === "repo" && r.status.common_dir === common && this.sameDistro(r.distro, loc.distro),
+      );
+      if (same) {
+        this.setRepoStatus(same, status);
+        // .git の中を開いたときは作業ツリーのルートがないので、今選んでいる worktree のままにする
+        this.selectWorktree(same.id, status.toplevel || same.selected);
+        return;
+      }
+    }
+
+    // .git の中や bare のリポジトリを開いたときは作業ツリーのルートがない（toplevel が空）。そのときは
+    // メインの作業ツリー（bare ならほかの worktree）を選び、どれもなければ開いたフォルダのままにする
+    const worktrees = status?.kind === "repo" ? status.worktrees.filter((w) => !w.bare) : [];
+    const main = worktrees.find((w) => w.is_main);
+    const toplevel = status?.kind === "repo" ? status.toplevel : "";
+    const path = main?.path ?? (toplevel || loc.path);
+    const selected = toplevel || main?.path || worktrees[0]?.path || loc.path;
+    const repo = this.newRepo(loc.distro, path, selected);
+    repo.error = error;
+    this.list.push(repo);
+    this.setRepoStatus(this.list[this.list.length - 1], status);
+    this.select(repo.id);
+    this.onchange();
+  }
+
+  /**
+   * リポジトリを閉じる。そのリポジトリを出している区画と、ほかの区画に残っているそのリポジトリのファイル・差分のタブも
+   * 閉じる（保存していない変更の確認は呼ぶ側で）。フォーカスしていた区画を閉じたら、残った区画に移る
+   */
+  closeRepo(repoId: number) {
+    const i = this.list.findIndex((r) => r.id === repoId);
+    if (i < 0) return;
+    this.list.splice(i, 1);
+    this.forgetRefresh(repoId);
+    for (const key of this.popped.keys()) {
+      if (key.startsWith(`${repoId}\0`)) this.popped.delete(key);
+    }
+    const ids = paneIds(this.layout);
+    const focusedAt = ids.indexOf(this.focusedPaneId ?? -1);
+    for (const p of this.panes.filter((p) => p.repoId === repoId)) this.removePane(p.id);
+    for (const p of [...this.panes]) {
+      const left = p.docs.filter((d) => d.repoId !== repoId);
+      if (left.length === p.docs.length) continue;
+      p.docs = left;
+      if (!left.some((d) => d.id === p.activeDocId)) {
+        p.activeDocId = this.termsIn(p).length === 0 ? (left[0]?.id ?? null) : null;
+      }
+      if (this.isEmpty(p) && this.panes.length > 1) this.removePane(p.id);
+    }
+    if (this.panes.length === 0) {
+      this.layout = null;
+      this.activeId = null;
+      this.focusedPaneId = null;
+      const next = this.list[Math.min(i, this.list.length - 1)];
+      if (next) this.select(next.id);
+    } else if (!this.pane(this.focusedPaneId)) {
+      const rest = paneIds(this.layout);
+      this.focusPane(rest[Math.max(0, Math.min(focusedAt - 1, rest.length - 1))] ?? rest[0]);
+    }
+    this.onchange();
+  }
+
+  /**
+   * 変更を破棄して HEAD のときに戻す（確認は呼ぶ側で）。その変更の差分のタブは閉じる。
+   * 成功したら null、失敗したら理由の 1 行
+   */
+  async discard(repoId: number, worktree: string, change: Change): Promise<string | null> {
+    try {
+      await this.backend.gitDiscard(this.find(repoId)?.distro ?? null, worktree, change);
+      this.notify(`${change.kind === "U" ? tr("削除しました") : tr("変更を破棄しました")}: ${change.path}`);
+      for (const pane of [...this.panes]) {
+        for (const d of [...pane.docs]) {
+          if (d.kind === "diff" && d.worktree === worktree && d.path === change.path) this.closeDoc(d.id);
+        }
+      }
+      void this.refresh(repoId);
+      return null;
+    } catch (e) {
+      this.notifyError(tr("破棄できません"), e);
+      return tr("破棄できません: {0}", errorLine(e));
+    }
+  }
+
+  /** アプリで最後に pop した stash（リポジトリと worktree ごと）。conflict したら git が残すので、AI への依頼文に使う（描き直しには使わない） */
+  protected popped = new Map<string, Stash>();
+
+  /** stash を pop する（その worktree で最後に pop したものとして覚える） */
+  stashPop(repoId: number, path: string, stash: Stash): Promise<boolean> {
+    this.popped.set(`${repoId}\0${path}`, stash);
+    return this.runOp(repoId, path, { op: "stash_pop", hash: stash.hash }, "stash pop");
+  }
+
+  /**
+   * conflict の解決を AI に頼む。その worktree のターミナルを出している区画（フォーカスしている区画を優先）に
+   * 新しいターミナルを開き、依頼文を引数にして CLI を起動する。ターミナルの区画がなければ、フォーカスしている区画の下に作る
+   */
+  askToResolve(repoId: number, path: string, files: string[], cli: AgentCli) {
+    const repo = this.find(repoId);
+    if (!repo) return;
+    // pop の conflict なら git が stash を残している（消えていれば、もう pop の conflict ではない）
+    const popped = this.popped.get(`${repoId}\0${path}`);
+    const kept = repo.status?.kind === "repo" && popped && repo.status.stashes.some((s) => s.hash === popped.hash);
+    const command = agentCommand(cli, conflictPrompt(files, kept ? popped : null));
+
+    this.startAgent(repoId, path, cli, command);
+    this.notify(tr("{0} に conflict の解決を頼みました（{1} 件）", cli, files.length));
+  }
+
+  /** worktree で git の操作をして、結果を知らせる */
+  async runOp(repoId: number, path: string, op: GitOp, label: string): Promise<boolean> {
+    const repo = this.find(repoId);
+    if (!repo || repo.busy) return false;
+    repo.busy = label;
+    let ok = false;
+    try {
+      const out = await this.backend.repoOp(repo.distro, path, op);
+      this.notify(out ? `${label}: ${out}` : tr("{0}しました", label));
+      ok = true;
+    } catch (e) {
+      this.notifyError(tr("{0}に失敗", label), e);
+    } finally {
+      repo.busy = "";
+    }
+    await this.refresh(repoId);
+    return ok;
+  }
+
+  /**
+   * ブランチに切り替える。別の worktree で使っているブランチなら、その worktree に移る。
+   * 手元にないブランチ名でも、リモートに同じ名前があれば追跡ブランチを作って切り替える
+   */
+  async switchBranch(repoId: number, name: string) {
+    const repo = this.find(repoId);
+    const branch = name.trim();
+    if (!repo || !branch || repo.status?.kind !== "repo") return;
+    const known = repo.status.branches.find((b) => b.name === branch);
+    if (known?.worktree) {
+      if (known.worktree !== repo.selected) {
+        this.selectWorktree(repoId, known.worktree);
+        this.notify(tr("「{0}」は別の worktree で使っているので、そちらに移りました", branch));
+      }
+      return;
+    }
+    await this.runOp(repoId, repo.selected, { op: "switch", branch }, tr("「{0}」に切り替え", branch));
+  }
+
+  /** リモートのブランチから追跡ブランチを作って切り替える（`git switch --track origin/x`） */
+  async trackBranch(repoId: number, remoteBranch: string) {
+    const repo = this.find(repoId);
+    if (!repo) return;
+    await this.runOp(
+      repoId,
+      repo.selected,
+      { op: "track", remote_branch: remoteBranch },
+      tr("「{0}」に切り替え", remoteBranch),
+    );
+  }
+
+  async openGitKraken(repoId: number, path: string) {
+    const repo = this.find(repoId);
+    if (!repo) return;
+    try {
+      await this.backend.openInGitKraken(repo.distro, path);
+      this.notify(tr("GitKraken で開きます: {0}", path));
+    } catch (e) {
+      this.notifyError(tr("GitKraken を開けません"), e);
+    }
+  }
+}

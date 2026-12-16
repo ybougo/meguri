@@ -76,16 +76,22 @@ sudo は不要です。初回は Microsoft CRT と Windows SDK を [xwin](https:
 ## 開発
 
 ```sh
-npm run lint     # prettier・eslint・svelte-check・cargo fmt・clippy
-npm test         # meguri-core のテスト（Linux で動く）
+npm run lint     # prettier・eslint・svelte-check・テストの型検査・cargo fmt・clippy（src-tauri は Windows 向け）・生成した型の確認
+npm test         # meguri-core のテスト（Linux で動く）と画面の処理のテスト（vitest）
 npm run format
 ```
 
-| ディレクトリ          | 中身                                                                    |
-| --------------------- | ----------------------------------------------------------------------- |
-| `crates/meguri-core/` | OS に依存しない処理（`wsl.exe` の引数の組み立て、git の出力の解析）     |
-| `src-tauri/`          | Tauri 2 アプリ（ConPTY によるターミナル、`wsl.exe` の起動、設定、ログ） |
-| `src/`                | Svelte 5 の画面（xterm.js、タブ、左の一覧）                             |
+| ディレクトリ              | 中身                                                              |
+| ------------------------- | ----------------------------------------------------------------- |
+| `crates/meguri-core/`     | OS に依存しない処理（git・ファイル・設定・エラー）                |
+| `src-tauri/src/commands/` | 画面から呼ぶコマンド                                              |
+| `src-tauri/src/system/`   | `wsl.exe` の実行、ログ、ウィンドウ                                |
+| `src/lib/ipc/`            | バックエンドとの境界（Rust の型から作った TypeScript の型を含む） |
+| `src/lib/domain/`         | 純粋な処理                                                        |
+| `src/lib/state/`          | 画面の状態                                                        |
+| `src/lib/app/`            | 組み立て（画面の状態に、バックエンドの呼び出しをつなぐ）          |
+| `src/lib/components/`     | 画面の部品（機能ごと）                                            |
+| `tests/`                  | 画面の処理のテスト（vitest）                                      |
 
 ## データの保存先と通信
 

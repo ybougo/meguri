@@ -1,0 +1,196 @@
+import { appendRight, insertPane, paneIds, type Side, removePane } from "$lib/domain/layout";
+import type { Pane } from "./types";
+import { worktreeItems } from "./labels";
+import { WorkspaceStatus } from "./status";
+import { newId } from "./ids";
+
+/** エージェントの CLI を起動するコマンド（プリセット・conflict の解決の依頼） */
+const AGENT_COMMAND = /^(claude|codex|copilot)(\s|$)/;
+
+/** 区画（VS Code のエディタグループ）の並びと、区画に出す worktree・リポジトリの選び方 */
+export abstract class WorkspacePanes extends WorkspaceStatus {
+  /**
+   * リポジトリのタブを選ぶ。どこかの区画に出していればそこに移る。出していなければ、ほかの区画の中身は入れ替えずに
+   * 並びの右端に区画を足し、選んでいる worktree を出す（裏にあるターミナルを引き取り、なければ開く）
+   */
+  select(repoId: number) {
+    const repo = this.find(repoId);
+    if (!repo) return;
+    const shown =
+      this.panes.find((p) => p.repoId === repoId && p.path === repo.selected) ??
+      this.panes.find((p) => p.repoId === repoId);
+    if (shown) {
+      this.focusPane(shown.id);
+    } else if (!this.layout) {
+      this.selectWorktree(repoId, repo.selected);
+    } else {
+      const created = this.newPane(repoId, repo.selected);
+      this.layout = appendRight(this.layout, created.id);
+      this.show(created, repoId, repo.selected, "ifNone");
+      this.focusPane(created.id);
+      this.onchange();
+    }
+    void this.refresh(repoId);
+  }
+
+  /** リポジトリのタブを並べ替える。index は動かす前の並びで、その位置の前に入れる（タブの数なら末尾） */
+  moveRepo(repoId: number, index: number) {
+    const from = this.list.findIndex((r) => r.id === repoId);
+    if (from < 0) return;
+    const to = from < index ? index - 1 : index;
+    if (to === from) return;
+    const [repo] = this.list.splice(from, 1);
+    this.list.splice(Math.max(0, Math.min(to, this.list.length)), 0, repo);
+    this.onchange();
+  }
+
+  /**
+   * worktree を選ぶ。どこかの区画に出していればそこに移り、なければフォーカスしている区画に出す。
+   * 初めて選んだ worktree ではターミナルを 1 つ開く
+   */
+  selectWorktree(repoId: number, path: string) {
+    const repo = this.find(repoId);
+    if (!repo) return;
+    const focused = this.focusedPane;
+    if (focused && focused.repoId === repoId && focused.path === path) {
+      this.focusPane(focused.id);
+      return;
+    }
+    const shown = this.panes.find((p) => p.repoId === repoId && p.path === path);
+    if (shown) {
+      this.focusPane(shown.id);
+      return;
+    }
+    let pane = focused;
+    if (!pane) {
+      pane = this.newPane(repoId, path);
+      this.layout = { kind: "pane", id: pane.id };
+    }
+    this.show(pane, repoId, path, "ifNew");
+    this.focusPane(pane.id);
+  }
+
+  /**
+   * 区画に worktree を出す。区画にあったターミナルは裏に回し（動き続ける）、その worktree の裏にあるターミナルを引き取る。
+   * 引き取るものがないとき、open が ifNew なら初めての worktree だけ、ifNone なら必ずターミナルを開く
+   */
+  protected show(pane: Pane, repoId: number, path: string, open: "ifNew" | "ifNone" | "never") {
+    for (const t of this.termsIn(pane)) t.pane = null;
+    pane.repoId = repoId;
+    pane.path = path;
+    pane.activeTermId = null;
+    pane.activeDocId = null;
+    const repo = this.find(repoId);
+    if (!repo) return;
+    const group = this.group(repo, path);
+    const claimed = group?.terms.filter((t) => t.pane == null) ?? [];
+    for (const t of claimed) t.pane = pane.id;
+    const active = claimed.find((t) => t.id === group?.activeTermId) ?? claimed[0];
+    if (active) {
+      pane.activeTermId = active.id;
+      active.unread = false;
+    } else if (open === "ifNone" || (open === "ifNew" && !group)) {
+      this.addTerminal(pane.id);
+    }
+  }
+
+  /** 区画をフォーカスする。上のタブと左の一覧はフォーカスしている区画のリポジトリを出す */
+  focusPane(paneId: number | null) {
+    const pane = this.pane(paneId);
+    if (!pane) return;
+    const repo = this.find(pane.repoId);
+    const changed =
+      this.focusedPaneId !== pane.id || this.activeId !== pane.repoId || (repo && repo.selected !== pane.path);
+    this.focusedPaneId = pane.id;
+    this.activeId = pane.repoId;
+    if (repo) {
+      repo.selected = pane.path;
+      const group = this.group(repo, pane.path);
+      if (group && pane.activeTermId != null) group.activeTermId = pane.activeTermId;
+    }
+    if (changed) this.onchange();
+  }
+
+  /** 左上から順に、フォーカスを delta だけ移す（端で折り返す） */
+  cyclePane(delta: number) {
+    const ids = paneIds(this.layout);
+    if (ids.length < 2) return;
+    const i = ids.indexOf(this.focusedPaneId ?? -1);
+    this.focusPane(ids[(i + delta + ids.length) % ids.length]);
+  }
+
+  /** 表示中のリポジトリの worktree を delta だけ移動する（端で折り返す） */
+  cycleWorktree(delta: number) {
+    const repo = this.active;
+    if (!repo) return;
+    const items = worktreeItems(repo);
+    if (items.length === 0) return;
+    const i = items.findIndex((it) => it.path === repo.selected);
+    this.selectWorktree(repo.id, items[(i + delta + items.length) % items.length].path);
+  }
+
+  /** 区画にターミナルを開く（区画の worktree で） */
+  addTerminal(paneId: number | null, command: string | null = null, presetName: string | null = null) {
+    const pane = this.pane(paneId);
+    const repo = pane && this.find(pane.repoId);
+    if (!pane || !repo) return;
+    let group = this.group(repo, pane.path);
+    if (!group) {
+      repo.groups.push({ path: pane.path, terms: [], activeTermId: null, seq: 0 });
+      group = this.group(repo, pane.path)!;
+    }
+    group.seq += 1;
+    const id = newId();
+    group.terms.push({
+      id,
+      title: "",
+      presetName,
+      sequence: group.seq,
+      exited: false,
+      unread: false,
+      status: null,
+      pane: pane.id,
+      focusRequest: 0,
+      command,
+      agent: AGENT_COMMAND.test(command ?? ""),
+      paste: null,
+    });
+    group.activeTermId = id;
+    pane.activeTermId = id;
+    pane.activeDocId = null;
+    this.onchange();
+  }
+
+  /** 区画を閉じる。中のターミナルは裏に回る（止めない。左の一覧から選び直せる） */
+  closePane(paneId: number) {
+    if (this.panes.length < 2) return;
+    const ids = paneIds(this.layout);
+    const i = ids.indexOf(paneId);
+    this.removePane(paneId);
+    if (this.focusedPaneId === paneId || this.focusedPaneId == null) {
+      const rest = paneIds(this.layout);
+      this.focusPane(rest[Math.max(0, Math.min(i - 1, rest.length - 1))] ?? null);
+    }
+    this.onchange();
+  }
+
+  protected removePane(paneId: number) {
+    const pane = this.pane(paneId);
+    if (!pane) return;
+    for (const t of this.termsIn(pane)) t.pane = null;
+    this.panes.splice(this.panes.indexOf(pane), 1);
+    this.layout = this.layout && removePane(this.layout, paneId);
+    if (this.focusedPaneId === paneId) this.focusedPaneId = null;
+  }
+
+  /** 区画を分けて、同じ worktree のターミナルを新しく開く（VS Code の「エディターの分割」） */
+  splitPane(paneId: number, side: Side) {
+    const pane = this.pane(paneId);
+    if (!pane || !this.layout) return;
+    const created = this.newPane(pane.repoId, pane.path);
+    this.layout = insertPane(this.layout, paneId, side, created.id);
+    this.addTerminal(created.id);
+    this.focusPane(created.id);
+    this.onchange();
+  }
+}

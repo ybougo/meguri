@@ -1,0 +1,480 @@
+//! 設定（settings.json）の形と読み方。
+//!
+//! 一部の項目が読めない（壊れた・古い版や新しい版の形）ときも、ほかの項目は残す。読めない項目だけ既定値にし、
+//! どれを捨てたかを返す（呼ぶ側は、上書きで消える前に元のファイルを退避する）。
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(default)]
+pub struct Settings {
+    /// 開いているリポジトリ（上段のタブの順）
+    pub repos: Vec<RepoEntry>,
+    /// 最後に表示していたリポジトリ（repos の添字）
+    pub active: Option<usize>,
+    /// 画面の言語（"ja"・"en"）
+    pub language: String,
+    /// 画面の明るさ（"system"・"light"・"dark"）
+    pub theme: String,
+    /// 自動 fetch の間隔（分）。0 なら自動では fetch しない
+    pub fetch_interval_min: u32,
+    /// 左の一覧の表示（"branch"・"worktree"・"files"・"changes"）
+    pub sidebar_mode: String,
+    /// 左の一覧を隠している（左端に細い帯だけ出す）
+    pub sidebar_hidden: bool,
+    /// 左の一覧の幅（px）
+    pub sidebar_width: u32,
+    /// 差分の表示の形（"split"・"unified"）
+    pub diff_mode: String,
+    /// エージェントに頼むときに起動する CLI（"claude"・"codex"・"copilot"。最後に選んだもの）
+    pub agent_cli: String,
+    /// リポジトリを閉じても残す起動プリセット
+    pub terminal_presets: Vec<RepoTerminalPresets>,
+    /// 区画の並び（画面側の形のまま保存する。読めなければ区画 1 つで開く）
+    pub layout: Option<Value>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            repos: Vec::new(),
+            active: None,
+            language: "en".into(),
+            theme: "system".into(),
+            fetch_interval_min: 5,
+            sidebar_mode: "branch".into(),
+            sidebar_hidden: false,
+            sidebar_width: 300,
+            diff_mode: "split".into(),
+            agent_cli: "claude".into(),
+            terminal_presets: Vec::new(),
+            layout: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct RepoEntry {
+    /// None なら既定のディストリビューション
+    pub distro: Option<String>,
+    /// WSL 側のパス（git ならメインの作業ツリー）
+    pub path: String,
+    /// 最後に選んでいた worktree のパス
+    #[serde(default)]
+    pub selected: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct RepoTerminalPresets {
+    pub distro: Option<String>,
+    pub path: String,
+    pub presets: Vec<TerminalPreset>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct TerminalPreset {
+    pub name: String,
+    pub command: String,
+}
+
+/// 設定ファイルを読んだ結果
+#[derive(Debug, Clone, PartialEq)]
+pub struct Loaded {
+    pub settings: Settings,
+    /// 読めずに捨てた項目（`repos[2]` のように一覧の中の 1 件のこともある）。空でなければ元のファイルを退避する
+    pub dropped: Vec<String>,
+}
+
+/// 一覧の項目のうち、1 件ずつ読み、読めないものだけを捨てるもの
+const LISTS: [&str; 2] = ["repos", "terminal_presets"];
+
+/// 設定ファイルを読む。JSON のオブジェクトとして読めなければエラー（全体を既定値にするので、呼ぶ側で退避する）
+pub fn parse(text: &str) -> Result<Loaded, String> {
+    let Value::Object(file) = serde_json::from_str::<Value>(text).map_err(|e| e.to_string())? else {
+        return Err("設定ファイルが JSON のオブジェクトではありません".into());
+    };
+    let mut merged = match serde_json::to_value(Settings::default()) {
+        Ok(Value::Object(map)) => map,
+        _ => Map::new(),
+    };
+    let mut dropped = Vec::new();
+    // リポジトリの一覧から読めないものを除いて詰めたときの、元の添字 → 新しい添字
+    let mut repo_map: Option<RepoMap> = None;
+    let mut repos_dropped = false;
+    for (key, value) in file {
+        let value = if LISTS.contains(&key.as_str()) {
+            let (value, kept) = keep_readable(&key, value, &mut dropped);
+            if key == "repos" {
+                repo_map = kept;
+            }
+            value
+        } else {
+            value
+        };
+        let mut trial = merged.clone();
+        trial.insert(key.clone(), value);
+        if serde_json::from_value::<Settings>(Value::Object(trial.clone())).is_ok() {
+            merged = trial;
+        } else {
+            if key == "repos" {
+                repos_dropped = true;
+            }
+            dropped.push(key);
+        }
+    }
+    // 何も除かなかったときも、範囲の外を指す添字は除く（存在しないリポジトリの区画は開けない）
+    let repo_count = merged.get("repos").and_then(Value::as_array).map_or(0, Vec::len);
+    let map = if repos_dropped {
+        RepoMap::AllDropped
+    } else {
+        repo_map.unwrap_or_else(|| RepoMap::Kept { kept: (0..repo_count).collect(), total: repo_count })
+    };
+    remap_active(&mut merged, &map);
+    if clean_layout(&mut merged, &map) {
+        dropped.push("layout（壊れた区画）".into());
+    }
+    let settings = serde_json::from_value(Value::Object(merged)).map_err(|e| e.to_string())?;
+    Ok(Loaded { settings, dropped })
+}
+
+/// リポジトリの一覧を詰めたときの、元の添字から新しい添字への対応
+enum RepoMap {
+    /// 残したものの元の添字（新しい添字の順）と、元の数
+    Kept { kept: Vec<usize>, total: usize },
+    /// 一覧ごと読めなかった（どの添字も指せない）
+    AllDropped,
+}
+
+impl RepoMap {
+    fn get(&self, old: u64) -> Option<usize> {
+        match self {
+            Self::Kept { kept, .. } => kept.iter().position(|&k| k as u64 == old),
+            Self::AllDropped => None,
+        }
+    }
+
+    /// 元の一覧の範囲の外を指す（読めなかったリポジトリではなく、もともと存在しないリポジトリ）
+    fn out_of_range(&self, old: u64) -> bool {
+        matches!(self, Self::Kept { total, .. } if old >= *total as u64)
+    }
+}
+
+/// 最後に表示していたリポジトリを指す添字を、詰めた後の添字に付け直す（除いたリポジトリを指していたら外す）
+fn remap_active(settings: &mut Map<String, Value>, map: &RepoMap) {
+    if let Some(active) = settings.get_mut("active") {
+        *active = active.as_u64().and_then(|old| map.get(old)).map_or(Value::Null, Value::from);
+    }
+}
+
+/// 区画の並び（画面の形のまま保存している）を確かめる。
+///
+/// - 壊れた要素（null・形の違う区画・子のない分割）は除き、大きさの割合も同じ子の分を除く。壊れた要素があれば true
+/// - 区画がリポジトリを指す添字を詰めた後の添字に付け直し、除いたリポジトリと存在しないリポジトリの区画も除く
+///   （そのままだと後ろのリポジトリがずれて、別のリポジトリの区画として開くため）。存在しないものは壊れた要素とする
+/// - フォーカスしていた区画（左上から何番目か）も、除いた区画の分だけ前に詰める
+///
+/// 区画が 1 つも残らなければ、区画の並びごと外す（開き直すときに区画 1 つで開く）
+fn clean_layout(settings: &mut Map<String, Value>, map: &RepoMap) -> bool {
+    let Some(layout) = settings.get_mut("layout") else { return false };
+    if layout.is_null() {
+        return false;
+    }
+    let Some(root) = layout.get_mut("root") else {
+        *layout = Value::Null;
+        return true;
+    };
+    let mut kept = Vec::new();
+    pane_keeps(root, map, &mut kept);
+    let mut broken = false;
+    let keep_root = clean_node(root, map, &mut broken);
+    let focused = layout.get("focused").and_then(Value::as_u64).map_or(0, |f| f as usize);
+    let new_focused = match kept.get(focused) {
+        Some(true) => kept[..focused].iter().filter(|&&k| k).count(),
+        _ => 0,
+    };
+    if !keep_root {
+        *layout = Value::Null;
+    } else if let Some(obj) = layout.as_object_mut() {
+        obj.insert("focused".into(), Value::from(new_focused));
+    }
+    broken
+}
+
+/// 区画の形（`{ "pane": { "repo": 数, "path": 文字列, ... } }`）か。区画でなければ None
+fn pane_repo(node: &Value) -> Option<Option<u64>> {
+    let pane = node.as_object()?.get("pane")?;
+    let ok = pane.get("path").is_some_and(Value::is_string);
+    Some(pane.get("repo").and_then(Value::as_u64).filter(|_| ok))
+}
+
+/// 区画（葉）ごとに、残すかどうかを左上からの順に並べる
+fn pane_keeps(node: &Value, map: &RepoMap, out: &mut Vec<bool>) {
+    if let Some(repo) = pane_repo(node) {
+        out.push(repo.is_some_and(|old| map.get(old).is_some()));
+    } else if let Some(children) = node.get("children").and_then(Value::as_array) {
+        for child in children {
+            pane_keeps(child, map, out);
+        }
+    }
+}
+
+/// 区画の並びの要素を確かめて直す。残すなら true（壊れた要素・除いたリポジトリの区画・子がなくなった分割は false）
+fn clean_node(node: &mut Value, map: &RepoMap, broken: &mut bool) -> bool {
+    if let Some(repo) = pane_repo(node) {
+        let Some(old) = repo else {
+            *broken = true;
+            return false;
+        };
+        let Some(new) = map.get(old) else {
+            *broken |= map.out_of_range(old);
+            return false;
+        };
+        if let Some(pane) = node.get_mut("pane").and_then(Value::as_object_mut) {
+            pane.insert("repo".into(), Value::from(new));
+        }
+        return true;
+    }
+    let Some(obj) = node.as_object_mut() else {
+        *broken = true;
+        return false;
+    };
+    let Some(Value::Array(children)) = obj.remove("children") else {
+        *broken = true;
+        return false;
+    };
+    // 子のない分割は、もともと壊れている（子を除いた結果として空になったものとは分ける）
+    if children.is_empty() {
+        *broken = true;
+        return false;
+    }
+    let mut kept_children = Vec::new();
+    let mut keep_flags = Vec::new();
+    for mut child in children {
+        let keep = clean_node(&mut child, map, broken);
+        keep_flags.push(keep);
+        if keep {
+            kept_children.push(child);
+        }
+    }
+    // 大きさの割合も、残した子の分だけにする（合計は開き直すときに 1 にする）
+    if let Some(Value::Array(sizes)) = obj.get_mut("sizes")
+        && sizes.len() == keep_flags.len()
+    {
+        let mut flags = keep_flags.iter();
+        sizes.retain(|_| *flags.next().unwrap_or(&true));
+    }
+    let any = !kept_children.is_empty();
+    obj.insert("children".into(), Value::Array(kept_children));
+    any
+}
+
+/// 一覧のうち、読める項目だけを残す（読めないものは `key[i]` として dropped に足す）。
+/// 残したものの元の添字（元の添字 → 新しい添字の対応）も返す
+fn keep_readable(key: &str, value: Value, dropped: &mut Vec<String>) -> (Value, Option<RepoMap>) {
+    let Value::Array(items) = value else { return (value, None) };
+    let readable = |item: &Value| match key {
+        "repos" => serde_json::from_value::<RepoEntry>(item.clone()).is_ok(),
+        _ => serde_json::from_value::<RepoTerminalPresets>(item.clone()).is_ok(),
+    };
+    let total = items.len();
+    let mut kept = Vec::new();
+    let mut kept_index = Vec::new();
+    for (i, item) in items.into_iter().enumerate() {
+        if readable(&item) {
+            kept.push(item);
+            kept_index.push(i);
+        } else {
+            dropped.push(format!("{key}[{i}]"));
+        }
+    }
+    (Value::Array(kept), Some(RepoMap::Kept { kept: kept_index, total }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 保存した形をそのまま読む() {
+        let mut s = Settings::default();
+        s.repos.push(RepoEntry { distro: Some("Ubuntu".into()), path: "/r".into(), selected: Some("/r.wt/a".into()) });
+        s.language = "ja".into();
+        s.layout = Some(serde_json::json!({ "root": { "pane": { "repo": 0, "path": "/r" } }, "focused": 0 }));
+        let loaded = parse(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(loaded, Loaded { settings: s, dropped: Vec::new() });
+    }
+
+    #[test]
+    fn 読めない項目だけを既定値にしてほかは残す() {
+        let text = r#"{
+            "repos": [{ "distro": null, "path": "/a" }, { "path": 3 }, { "distro": "Ubuntu", "path": "/b" }],
+            "fetch_interval_min": -1,
+            "sidebar_width": 301.5,
+            "language": "ja",
+            "unknown_from_newer_version": true
+        }"#;
+        let loaded = parse(text).unwrap();
+        let paths: Vec<_> = loaded.settings.repos.iter().map(|r| r.path.as_str()).collect();
+        assert_eq!(paths, ["/a", "/b"]);
+        assert_eq!(loaded.settings.language, "ja");
+        assert_eq!(loaded.settings.fetch_interval_min, 5, "既定値に戻す");
+        assert_eq!(loaded.settings.sidebar_width, 300);
+        let mut dropped = loaded.dropped.clone();
+        dropped.sort();
+        assert_eq!(dropped, ["fetch_interval_min", "repos[1]", "sidebar_width"]);
+    }
+
+    #[test]
+    fn 項目のない古い設定は既定値で補う() {
+        let loaded = parse(r#"{ "repos": [] }"#).unwrap();
+        assert_eq!(loaded.settings, Settings::default());
+        assert!(loaded.dropped.is_empty());
+    }
+
+    #[test]
+    fn json_として読めなければエラー() {
+        for text in ["", "{", "[]", "null", "\"x\""] {
+            assert!(parse(text).is_err(), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn 読めないリポジトリを除いたら添字で指すものを付け直す() {
+        // [A, 読めない, C]。最後に表示していたのは C、区画は A・読めないもの・C の 3 つで、C にフォーカス
+        let text = r#"{
+            "repos": [{ "distro": null, "path": "/a" }, { "path": 3 }, { "distro": null, "path": "/c" }],
+            "active": 2,
+            "layout": {
+                "root": {
+                    "dir": "row",
+                    "sizes": [0.2, 0.3, 0.5],
+                    "children": [
+                        { "pane": { "repo": 0, "path": "/a" } },
+                        { "pane": { "repo": 1, "path": "/b" } },
+                        { "dir": "column", "sizes": [0.5, 0.5], "children": [
+                            { "pane": { "repo": 2, "path": "/c" } },
+                            { "pane": { "repo": 1, "path": "/b" } }
+                        ] }
+                    ]
+                },
+                "focused": 2
+            }
+        }"#;
+        let loaded = parse(text).unwrap();
+        let s = loaded.settings;
+        assert_eq!(s.repos.iter().map(|r| r.path.as_str()).collect::<Vec<_>>(), ["/a", "/c"]);
+        assert_eq!(s.active, Some(1), "C は詰めた後の 1");
+        assert_eq!(
+            s.layout,
+            Some(serde_json::json!({
+                "root": {
+                    "dir": "row",
+                    "sizes": [0.2, 0.5],
+                    "children": [
+                        { "pane": { "repo": 0, "path": "/a" } },
+                        { "dir": "column", "sizes": [0.5], "children": [{ "pane": { "repo": 1, "path": "/c" } }] }
+                    ]
+                },
+                "focused": 1
+            }))
+        );
+    }
+
+    #[test]
+    fn 除いたリポジトリを指していた項目は外す() {
+        let text = r#"{
+            "repos": [{ "path": 1 }, { "distro": null, "path": "/b" }],
+            "active": 0,
+            "layout": { "root": { "pane": { "repo": 0, "path": "/a" } }, "focused": 0 }
+        }"#;
+        let s = parse(text).unwrap().settings;
+        assert_eq!(s.active, None);
+        assert_eq!(s.layout, None);
+
+        // 一覧ごと読めなければ、どの添字も指せない
+        let s = parse(r#"{ "repos": 3, "active": 0, "layout": { "root": { "pane": { "repo": 0, "path": "/a" } } } }"#)
+            .unwrap()
+            .settings;
+        assert_eq!((s.repos.len(), s.active, s.layout), (0, None, None));
+    }
+
+    #[test]
+    fn 区画の並びの壊れた要素は除いて残りを開く() {
+        let text = r#"{
+            "repos": [{ "distro": null, "path": "/a" }, { "distro": null, "path": "/b" }],
+            "layout": {
+                "root": {
+                    "dir": "row",
+                    "sizes": [0.25, 0.25, 0.25, 0.25],
+                    "children": [
+                        null,
+                        { "pane": { "repo": 0, "path": "/a" } },
+                        { "pane": { "repo": "x", "path": "/b" } },
+                        { "dir": "column", "children": [7, { "pane": { "repo": 1, "path": "/b" } }] }
+                    ]
+                },
+                "focused": 2
+            }
+        }"#;
+        let loaded = parse(text).unwrap();
+        assert!(loaded.dropped.contains(&"layout（壊れた区画）".to_owned()), "{:?}", loaded.dropped);
+        assert_eq!(
+            loaded.settings.layout,
+            Some(serde_json::json!({
+                "root": {
+                    "dir": "row",
+                    "sizes": [0.25, 0.25],
+                    "children": [
+                        { "pane": { "repo": 0, "path": "/a" } },
+                        { "dir": "column", "children": [{ "pane": { "repo": 1, "path": "/b" } }] }
+                    ]
+                },
+                "focused": 1
+            }))
+        );
+        // 区画が 1 つも残らない・形が違うときは、区画の並びごと外す
+        for layout in [r#"{ "root": null }"#, r#"{ "root": { "children": [null] } }"#, r#"{ "focused": 0 }"#, "3"] {
+            let s = parse(&format!(r#"{{ "layout": {layout} }}"#)).unwrap().settings;
+            assert_eq!(s.layout, None, "{layout}");
+        }
+    }
+
+    #[test]
+    fn 存在しないリポジトリを指す区画は除きフォーカスを合わせる() {
+        // [A, 範囲外, B] の B にフォーカス
+        let text = r#"{
+            "repos": [{ "distro": null, "path": "/a" }, { "distro": null, "path": "/b" }],
+            "active": 5,
+            "layout": {
+                "root": {
+                    "dir": "row",
+                    "sizes": [1, 1, 1],
+                    "children": [
+                        { "pane": { "repo": 0, "path": "/a" } },
+                        { "pane": { "repo": 9, "path": "/x" } },
+                        { "pane": { "repo": 1, "path": "/b" } }
+                    ]
+                },
+                "focused": 2
+            }
+        }"#;
+        let loaded = parse(text).unwrap();
+        assert!(loaded.dropped.contains(&"layout（壊れた区画）".to_owned()), "{:?}", loaded.dropped);
+        assert_eq!(loaded.settings.active, None);
+        let layout = loaded.settings.layout.unwrap();
+        assert_eq!(layout["focused"], 1, "B は残った区画の 2 番目");
+        assert_eq!(layout["root"]["children"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn 子が空の分割も壊れた区画として記録する() {
+        let loaded = parse(r#"{ "layout": { "root": { "dir": "row", "sizes": [], "children": [] } } }"#).unwrap();
+        assert_eq!(loaded.settings.layout, None);
+        assert!(loaded.dropped.contains(&"layout（壊れた区画）".to_owned()), "{:?}", loaded.dropped);
+    }
+}

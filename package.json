@@ -7,13 +7,18 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+    "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings && tsc -p tests/tsconfig.json --noEmit",
     "tauri": "tauri",
-    "lint": "npm run lint:web && npm run lint:rust",
-    "lint:web": "prettier --check . && eslint . && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
-    "lint:rust": "cargo fmt --all --check && cargo clippy -p meguri-core --all-targets -- -D warnings",
+    "lint": "npm run lint:web && npm run lint:arch && npm run lint:rust && npm run lint:bindings",
+    "lint:web": "prettier --check . && eslint --max-warnings 0 . && npm run check",
+    "lint:rust": "cargo fmt --all --check && cargo clippy -p meguri-core --all-targets -- -D warnings && scripts/check-windows.sh",
+    "lint:bindings": "scripts/check-bindings.sh",
+    "gen:bindings": "rm -rf src/lib/ipc/bindings && cargo test -q -p meguri-core export_bindings",
     "format": "prettier --write . && cargo fmt --all",
-    "test": "cargo test -p meguri-core"
+    "test": "npm run test:rust && npm run test:web",
+    "test:rust": "cargo test -p meguri-core",
+    "test:web": "vitest run",
+    "lint:arch": "vitest run tests/architecture.test.ts"
   },
   "dependencies": {
     "@codemirror/commands": "6.11.2",
@@ -42,6 +47,7 @@
     "@sveltejs/vite-plugin-svelte": "7.3.2",
     "@tauri-apps/cli": "2.12.6",
     "@tsconfig/svelte": "5.0.9",
+    "@types/node": "^24.19.5",
     "eslint": "^10.15.0",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-svelte": "^3.24.1",
@@ -52,6 +58,7 @@
     "svelte-check": "4.7.8",
     "typescript": "6.0.3",
     "typescript-eslint": "^8.74.0",
-    "vite": "8.4.3"
+    "vite": "8.4.3",
+    "vitest": "5.1.2"
   }
 }

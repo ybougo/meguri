@@ -1,0 +1,19 @@
+import type { Change } from "$lib/ipc/files";
+import type { GitOp, RepoStatus } from "$lib/ipc/git";
+
+/**
+ * Repos が使うバックエンドの操作。画面の状態はこれを通してだけバックエンドを呼ぶ（Tauri の呼び出しに直接依存しない）。
+ * 本物は src/lib/app/backends.ts で組み立てて渡し、テストでは差し替える
+ */
+export interface WorkspaceBackend {
+  repoStatus(distro: string | null, path: string): Promise<RepoStatus>;
+  repoFetch(distro: string | null, path: string): Promise<void>;
+  repoOp(distro: string | null, path: string, op: GitOp): Promise<string>;
+  openInGitKraken(distro: string | null, path: string): Promise<void>;
+  gitChanges(distro: string | null, path: string): Promise<Change[]>;
+  gitDiscard(distro: string | null, worktree: string, change: Change): Promise<void>;
+  revealInExplorer(distro: string, path: string, select: boolean): Promise<void>;
+  writeText(text: string): Promise<void>;
+  /** Meguri を見ていないときに知らせる（タスクバーの点滅と音） */
+  alertUnseen(): void;
+}

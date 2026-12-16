@@ -1,0 +1,52 @@
+import { tr } from "$lib/i18n/i18n.svelte";
+import type { Change } from "$lib/ipc/bindings/Change";
+
+/** HEAD との差を取るための、ファイルのある worktree */
+export interface HeadRef {
+  /** git を動かすディストリビューション（null なら既定） */
+  gitDistro: string | null;
+  worktree: string;
+  /** worktree のルートからのパス */
+  path: string;
+  /** HEAD のコミット。変わったら HEAD の中身を読み直す */
+  commit: string;
+}
+
+/** 変更の種類の名前 */
+export function changeKindLabel(kind: Change["kind"]): string {
+  switch (kind) {
+    case "M":
+      return tr("変更");
+    case "A":
+      return tr("追加");
+    case "D":
+      return tr("削除");
+    case "R":
+      return tr("名前の変更");
+    case "U":
+      return "untracked";
+    case "C":
+      return "conflict";
+  }
+}
+
+/** 破棄の確認の文。破棄できない（conflict）なら null */
+export function discardQuestion(change: Change): string | null {
+  const name = change.orig ? `${change.orig} → ${change.path}` : change.path;
+  switch (change.kind) {
+    case "M":
+    case "D":
+      return tr(
+        "「{0}」の変更を破棄して HEAD の内容に戻しますか？\ngit add したものも含めて消え、元に戻せません。",
+        name,
+      );
+    case "R":
+      return tr("「{0}」の名前の変更を破棄して元に戻しますか？\n新しい名前のファイルは消え、元に戻せません。", name);
+    case "A":
+      return tr("追加した「{0}」を破棄しますか？\nファイルが消え（git rm -f）、元に戻せません。", name);
+    case "U":
+      return tr("untracked の「{0}」を削除しますか？\n元に戻せません。", name);
+    case "C":
+      return null;
+  }
+}

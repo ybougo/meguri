@@ -1,0 +1,207 @@
+//! ファイルを見る・差分を見る。
+//!
+//! ファイルは Windows 側から UNC（`\\wsl.localhost\<distro>\...`）で直接読む。一覧・変更・HEAD の中身は WSL 側の git で取る。
+//! ファイルの中身はログに書かない。
+
+use crate::system::{log, wslcmd};
+use meguri_core::error::AppError;
+use meguri_core::files::{self, Change, DirEntry, FileText, MAX_BYTES};
+use std::path::PathBuf;
+
+/// WSL のパスを、このプロセスから開けるパスにする（Windows では UNC。開発用の Linux ではそのまま）
+fn local_path(distro: &str, path: &str) -> Result<PathBuf, AppError> {
+    #[cfg(windows)]
+    {
+        Ok(files::unc_path(distro, path).map(PathBuf::from)?)
+    }
+    #[cfg(not(windows))]
+    {
+        files::check_distro(distro)?;
+        Ok(files::check_path(path).map(PathBuf::from)?)
+    }
+}
+
+/// WSL のシンボリックリンクか（Windows からは、たどれない reparse point に見える）
+fn is_link(meta: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        meta.file_type().is_symlink() || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    {
+        meta.file_type().is_symlink()
+    }
+}
+
+/// WSL 側でリンクを調べる（`readlink` でリンクに書かれたパス、`realpath -e` でたどった先）。出力の 1 行目を返す。
+/// 見つからないときは not_found（リンク先が消えた）
+fn link_query(distro: &str, program: &str, path: &str) -> Result<String, AppError> {
+    let args = meguri_core::wsl::exec_args(Some(distro), &[program, "--", path])?;
+    let output = wslcmd::run(args, None, wslcmd::QUERY_TIMEOUT)?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let line = text.strip_suffix('\n').unwrap_or(&text);
+    if !output.status.success() || line.is_empty() || line.contains('\n') {
+        return Err(AppError::not_found("開けません: リンク先が見つかりません"));
+    }
+    Ok(line.to_owned())
+}
+
+/// 最終更新。たどれないリンク（Windows から見た WSL のリンク）はリンクそのものの最終更新
+fn mtime_any(p: &std::path::Path) -> Option<u64> {
+    std::fs::metadata(p).or_else(|_| std::fs::symlink_metadata(p)).ok().map(|m| files::mtime_of(&m))
+}
+
+/// テキストのファイルを読む。大きすぎるもの・バイナリは読まない。ないときは not_found。
+///
+/// シンボリックリンクは、`link_text` ならリンクに書かれたパスを中身として返す（git と同じ。差分の表示で使う）。
+/// そうでなければリンク先を読む。Windows は WSL のリンクを UNC でたどれないので、WSL 側で `realpath` してから読む
+#[tauri::command]
+pub async fn read_text_file(distro: String, path: String, link_text: bool) -> Result<FileText, AppError> {
+    crate::system::blocking::blocking(move || {
+        let p = local_path(&distro, &path)?;
+        let meta = std::fs::symlink_metadata(&p).ok();
+        let link = meta.as_ref().is_some_and(is_link);
+        // reparse point の属性はリンクでないものにも付くことがあるので、たどれない・リンクと分かるものだけをリンクとして扱い、
+        // `readlink` で読めなければ普通のファイルとして読む
+        let followable = std::fs::metadata(&p).is_ok();
+        let symlink = meta.is_some_and(|m| m.file_type().is_symlink());
+        if link
+            && link_text
+            && (symlink || !followable)
+            && let Ok(target) = link_query(&distro, "readlink", &path)
+        {
+            return Ok(FileText { text: target, lossy: false, mtime: mtime_any(&p).unwrap_or(0), real: None });
+        }
+        if link && !followable {
+            let real = link_query(&distro, "realpath", &path)?;
+            if real == path {
+                return Err("開けません: リンクをたどれません".into());
+            }
+            let mut file = files::read_plain(&local_path(&distro, &real)?)?;
+            file.real = Some(real);
+            return Ok(file);
+        }
+        files::read_plain(&p)
+    })
+    .await
+}
+
+/// ファイルに書き込み、新しい最終更新を返す。`expected` と最終更新が違う・消えていたときは conflict
+#[tauri::command]
+pub async fn write_text_file(
+    distro: String,
+    path: String,
+    text: String,
+    expected: Option<u64>,
+) -> Result<u64, AppError> {
+    crate::system::blocking::blocking(move || files::write_plain(&local_path(&distro, &path)?, &text, expected)).await
+}
+
+/// ファイルの最終更新（UNIX 時刻のミリ秒）。ないときは None。たどれないリンクはリンクそのものの最終更新
+#[tauri::command]
+pub async fn file_mtime(distro: String, path: String) -> Result<Option<u64>, AppError> {
+    crate::system::blocking::blocking(move || Ok(mtime_any(&local_path(&distro, &path)?))).await
+}
+
+/// ディレクトリの中身（ディレクトリが先）。シンボリックリンクはリンク先で判定する
+#[tauri::command]
+pub async fn list_dir(distro: String, path: String) -> Result<Vec<DirEntry>, AppError> {
+    crate::system::blocking::blocking(move || {
+        let p = local_path(&distro, &path)?;
+        let read = std::fs::read_dir(&p).map_err(|e| files::open_error(&e))?;
+        let entries = read
+            .filter_map(Result::ok)
+            .map(|e| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                let dir = e.file_type().is_ok_and(|t| t.is_dir())
+                    || (e.file_type().is_ok_and(|t| t.is_symlink())
+                        && std::fs::metadata(e.path()).is_ok_and(|m| m.is_dir()));
+                DirEntry { name, dir }
+            })
+            .collect();
+        Ok(files::sort_entries(entries))
+    })
+    .await
+}
+
+/// worktree のファイルの一覧（ルートからのパス）。無視しているファイルは出さない
+#[tauri::command]
+pub async fn list_files(app: tauri::AppHandle, distro: Option<String>, path: String) -> Result<Vec<String>, AppError> {
+    let args = files::ls_files_args(distro.as_deref(), &path)?;
+    let output = wslcmd::run_async(args, None, wslcmd::QUERY_TIMEOUT).await?;
+    if !output.status.success() {
+        let stderr = wslcmd::failure(&app, "list_files", &output);
+        return Err(if stderr.contains("not a git repository") {
+            "git のリポジトリではないので一覧を出せません。左の一覧の「ファイル」から開いてください".into()
+        } else {
+            stderr.into()
+        });
+    }
+    Ok(files::parse_ls_files(&output.stdout))
+}
+
+/// worktree の変更（HEAD との差）
+#[tauri::command]
+pub async fn git_changes(app: tauri::AppHandle, distro: Option<String>, path: String) -> Result<Vec<Change>, AppError> {
+    let args = files::changes_args(distro.as_deref(), &path)?;
+    let output = wslcmd::run_async(args, None, wslcmd::QUERY_TIMEOUT).await?;
+    if !output.status.success() {
+        return Err(wslcmd::failure(&app, "git_changes", &output).into());
+    }
+    Ok(files::parse_changes(&output.stdout))
+}
+
+/// HEAD のときのファイルの中身。HEAD にない（追加したファイル・コミットがない）ときは None
+#[tauri::command]
+pub async fn git_head_text(distro: Option<String>, worktree: String, path: String) -> Result<Option<String>, AppError> {
+    let args = files::show_head_args(distro.as_deref(), &worktree, &path)?;
+    let output = wslcmd::run_async(args, None, wslcmd::QUERY_TIMEOUT).await?;
+    if !output.status.success() {
+        return Ok(None);
+    }
+    if output.stdout.len() as u64 > MAX_BYTES {
+        return Err(files::too_large(output.stdout.len() as u64));
+    }
+    if files::is_binary(&output.stdout) {
+        return Err("バイナリのファイルは表示できません".into());
+    }
+    Ok(Some(String::from_utf8_lossy(&output.stdout).into_owned()))
+}
+
+/// 変更を破棄して HEAD のときに戻す（元に戻せないので、確認は画面で出す）。
+///
+/// change は確認したときの変更。今の変更を調べ直し、種類が変わっていれば（確認している間にエージェントが git add・
+/// コミットしたなど）破棄せずに stale を返す
+#[tauri::command]
+pub async fn git_discard(
+    app: tauri::AppHandle,
+    distro: Option<String>,
+    worktree: String,
+    change: Change,
+) -> Result<(), AppError> {
+    let check = files::discard_check_args(distro.as_deref(), &worktree, &change)?;
+    let args = files::discard_args(distro.as_deref(), &worktree, &change)?;
+    crate::system::blocking::blocking(move || {
+        // ロック待ちでやり直すときも、そのたびに今の変更を調べ直す（待っている間にコミットされていることがある）
+        let make_args = || -> Result<Vec<String>, AppError> {
+            let status = wslcmd::run(check.clone(), None, wslcmd::QUERY_TIMEOUT)?;
+            if !status.status.success() {
+                return Err(wslcmd::failure(&app, "git_discard（確認）", &status).into());
+            }
+            files::check_unchanged(&change, &status.stdout)?;
+            Ok(args.clone())
+        };
+        let output = wslcmd::run_waiting_lock(make_args, wslcmd::QUERY_TIMEOUT)?;
+        if !output.status.success() {
+            return Err(wslcmd::failure_or(&app, "git_discard", &output, |status| {
+                format!("破棄できません（{status}）")
+            })
+            .into());
+        }
+        log::write(&app, &format!("git_discard: {} {}", change.kind.letter(), change.path));
+        Ok(())
+    })
+    .await
+}

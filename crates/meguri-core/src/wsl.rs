@@ -26,6 +26,12 @@ impl fmt::Display for WslError {
 
 impl std::error::Error for WslError {}
 
+impl From<WslError> for crate::error::AppError {
+    fn from(e: WslError) -> Self {
+        Self::other(e.to_string())
+    }
+}
+
 /// シェルの中のプログラムがブラウザを開くときに使うコマンド（環境変数 `BROWSER`）。WSL にはブラウザがなく、
 /// `xdg-open` などは `BROWSER` がないと失敗する（Claude Code の「Couldn't open your browser」など）。
 /// Windows の既定のブラウザに URL を渡す。`explorer.exe` は開けても終了コード 1 を返すので使わない

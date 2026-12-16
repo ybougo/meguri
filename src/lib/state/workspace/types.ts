@@ -1,0 +1,125 @@
+import type { AgentStatus } from "$lib/domain/agentStatus";
+import type { Change } from "$lib/ipc/files";
+import type { RepoStatus, Worktree } from "$lib/ipc/git";
+
+/** worktree の中の 1 つのターミナル */
+export interface TermTab {
+  id: number;
+  /** シェルが設定したタイトル（OSC 0/2）。未設定なら空 */
+  title: string;
+  /** プリセットから開いたタブに出す名前 */
+  presetName: string | null;
+  /** 既定の名前（ターミナル 1、2…） */
+  sequence: number;
+  exited: boolean;
+  /** 見ていない間に出力があった */
+  unread: boolean;
+  /** 中のプログラムが知らせた状態（OSC 7501）。知らせがなければ null */
+  status: AgentStatus | null;
+  /** 出している区画。どの区画にもなければ null（裏で動き続けている） */
+  pane: number | null;
+  /** 表に出ているターミナルにもキー入力を戻せるよう、対応待ちに移るたびに更新する */
+  focusRequest: number;
+  /** 起動時に実行するコマンド。なければ null */
+  command: string | null;
+  /**
+   * エージェントが動いているとみなす（状態を知らせてきた、またはエージェントの CLI を起動するコマンドで開いた）。
+   * シェルが終わったら外す。シェルに戻っただけでは分からないので、送り先を選ぶときの目安にだけ使う
+   */
+  agent: boolean;
+  /** 入力欄に貼る文（差分からエージェントへの指示）。貼ったら null に戻す */
+  paste: { id: number; text: string } | null;
+}
+
+/** 区画のファイル・差分のタブ */
+export type DocTab =
+  | {
+      id: number;
+      kind: "file";
+      repoId: number;
+      /** WSL の絶対パス */
+      path: string;
+      /** 開いたときに移る行（1 から） */
+      line: number | null;
+      /** 保存していない変更がある */
+      dirty: boolean;
+      /** 仮のタブ（一覧で 1 回クリックして開いた。次に開いたもので入れ替わる） */
+      preview: boolean;
+    }
+  | {
+      id: number;
+      kind: "diff";
+      repoId: number;
+      /** 差分を取る worktree */
+      worktree: string;
+      /** リポジトリのルートからのパス */
+      path: string;
+      /** 名前を変えたときの元のパス */
+      orig: string | null;
+      /** 変更の種類（M・A・D・R・U・C） */
+      status: Change["kind"];
+      dirty: false;
+      preview: boolean;
+    };
+
+/** 区画（VS Code のエディタグループ）。1 つの worktree のターミナルと、開いたファイル・差分を出す */
+export interface Pane {
+  id: number;
+  repoId: number;
+  /** 出している worktree のパス */
+  path: string;
+  /** 選んでいるターミナル（ファイルのタブを出している間も覚えておく） */
+  activeTermId: number | null;
+  /** ファイル・差分のタブ（worktree を切り替えても残す） */
+  docs: DocTab[];
+  /** 画面に出しているファイル・差分のタブ。null ならターミナルを出す */
+  activeDocId: number | null;
+}
+
+/** worktree（git でなければフォルダ）ごとのターミナル */
+export interface TermGroup {
+  path: string;
+  terms: TermTab[];
+  /** 最後に選んだターミナル（区画に出し直すときに選ぶ） */
+  activeTermId: number | null;
+  /** ターミナルの既定の名前に付ける番号 */
+  seq: number;
+}
+
+/** 上段のタブ 1 つ */
+export interface Repo {
+  id: number;
+  /** null なら既定のディストリビューション */
+  distro: string | null;
+  /** WSL 側のパス。git ならメインの作業ツリー */
+  path: string;
+  status: RepoStatus | null;
+  /** 状態を取れなかったときのエラー */
+  error: string;
+  fetchError: string;
+  /** 最後に fetch を試みた時刻（ms） */
+  fetchedAt: number | null;
+  fetching: boolean;
+  /** 実行中の操作（pull など）。なければ空 */
+  busy: string;
+  /** 選んでいる worktree のパス */
+  selected: string;
+  groups: TermGroup[];
+}
+
+/** ステータスバーに出す知らせ */
+export interface Notice {
+  text: string;
+  error: boolean;
+  /** マウスを乗せたときに出す全文 */
+  detail: string;
+}
+
+/** 左の一覧（worktree モード）の 1 項目 */
+export interface WorktreeItem {
+  path: string;
+  /** git の情報。git でないフォルダなら null */
+  wt: Worktree | null;
+  /** 一覧から消えたが、ターミナルが残っている */
+  missing: boolean;
+}

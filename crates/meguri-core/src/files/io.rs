@@ -1,0 +1,156 @@
+//! テキストのファイルの読み書き（Windows 側からは UNC のパスで呼ぶ）。
+
+use super::{MAX_BYTES, is_binary};
+use crate::error::AppError;
+use serde::Serialize;
+use std::io::{self, Read, Write};
+use std::path::Path;
+use std::time::UNIX_EPOCH;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct FileText {
+    pub text: String,
+    /// UTF-8 として読めない部分があった（保存すると壊れるので、画面では編集させない）
+    pub lossy: bool,
+    /// 最終更新（UNIX 時刻のミリ秒）。読み直すかどうかの判定に使う
+    pub mtime: u64,
+    /// シンボリックリンクをたどって読んだときの、リンク先の WSL のパス（最終更新の確認と保存はこちらに対して行う）
+    pub real: Option<String>,
+}
+
+/// 最終更新（UNIX 時刻のミリ秒）
+pub fn mtime_of(meta: &std::fs::Metadata) -> u64 {
+    meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64)
+}
+
+pub fn too_large(size: u64) -> AppError {
+    AppError::other(format!(
+        "大きすぎるので表示できません（{:.1} MB。上限 {} MB）",
+        size as f64 / 1_048_576.0,
+        MAX_BYTES / 1_048_576
+    ))
+}
+
+/// 開けなかったときのエラー。ないときは not_found（画面は、消したファイルなら差分に切り替える）
+pub fn open_error(e: &io::Error) -> AppError {
+    let message = format!("開けません: {e}");
+    if e.kind() == io::ErrorKind::NotFound { AppError::not_found(message) } else { AppError::other(message) }
+}
+
+/// テキストのファイルを読む。大きすぎるもの・バイナリ・普通のファイルでないものは読まない
+pub fn read_plain(p: &Path) -> Result<FileText, AppError> {
+    let meta = std::fs::metadata(p).map_err(|e| open_error(&e))?;
+    if meta.is_dir() {
+        return Err("フォルダです".into());
+    }
+    // /dev/zero や名前付きパイプなど、普通のファイルでないものは読まない（大きさが 0 と出ても終わりがない・止まる）
+    if !meta.is_file() {
+        return Err("普通のファイルではないので開けません".into());
+    }
+    if meta.len() > MAX_BYTES {
+        return Err(too_large(meta.len()));
+    }
+    // 調べた後に大きくなっても、上限より多くは読まない
+    let mut bytes = Vec::new();
+    std::fs::File::open(p)
+        .and_then(|f| f.take(MAX_BYTES + 1).read_to_end(&mut bytes))
+        .map_err(|e| AppError::other(format!("読めません: {e}")))?;
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err(too_large(bytes.len() as u64));
+    }
+    if is_binary(&bytes) {
+        return Err("バイナリのファイルは表示できません".into());
+    }
+    let lossy = std::str::from_utf8(&bytes).is_err();
+    Ok(FileText { text: String::from_utf8_lossy(&bytes).into_owned(), lossy, mtime: mtime_of(&meta), real: None })
+}
+
+/// 保存しようとしたファイルが、開いた後にほかで書き換えられていた・消えていた
+fn conflict() -> AppError {
+    AppError::conflict("ほかで書き換えられています")
+}
+
+/// ファイルに書き込み、新しい最終更新を返す。
+///
+/// `expected` を渡したときは、ファイルが消えたか最終更新が違えば書かずに conflict にする。
+/// 実行権限などの属性を変えないよう、一時ファイルを使わずに既存のファイルへ上書きする
+pub fn write_plain(path: &Path, text: &str, expected: Option<u64>) -> Result<u64, AppError> {
+    if text.len() as u64 > MAX_BYTES {
+        return Err(too_large(text.len() as u64));
+    }
+    let save_error = |e: io::Error| {
+        if expected.is_some() && e.kind() == io::ErrorKind::NotFound {
+            conflict()
+        } else {
+            AppError::other(format!("保存できません: {e}"))
+        }
+    };
+    let not_file = "普通のファイルではないので書き込めません";
+    if std::fs::metadata(path).is_ok_and(|m| !m.is_file()) {
+        return Err(not_file.into());
+    }
+    // 最終更新の確認と書き込みは同じファイルに対して行う。通常の保存では、開く直前に消えたファイルも作り直さない
+    let mut file = std::fs::File::options().write(true).create(expected.is_none()).open(path).map_err(save_error)?;
+    let meta = file.metadata().map_err(save_error)?;
+    if !meta.is_file() {
+        return Err(not_file.into());
+    }
+    if expected.is_some_and(|expected| mtime_of(&meta) != expected) {
+        return Err(conflict());
+    }
+    file.write_all(text.as_bytes()).and_then(|()| file.set_len(text.len() as u64)).map_err(save_error)?;
+    // Windows では、書き込み用のハンドルを閉じてから最終更新を読む
+    drop(file);
+    std::fs::metadata(path).map(|m| mtime_of(&m)).map_err(save_error)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error::ErrorCode;
+
+    fn temp(name: &str) -> std::path::PathBuf {
+        let suffix = std::time::SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        std::env::temp_dir().join(format!("meguri-{name}-{}-{suffix}", std::process::id()))
+    }
+
+    #[test]
+    fn 通常の保存は消えたファイルを作り直さない() {
+        let path = temp("save");
+        let mtime = write_plain(&path, "元の中身", None).unwrap();
+        assert_eq!(write_plain(&path, "変更", Some(mtime.wrapping_add(1))).unwrap_err().code, ErrorCode::Conflict);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "元の中身");
+        let mtime = write_plain(&path, "変更", Some(mtime)).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "変更");
+
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(write_plain(&path, "編集中", Some(mtime)).unwrap_err().code, ErrorCode::Conflict);
+        assert!(!path.exists());
+        write_plain(&path, "編集中", None).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "編集中");
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn 短くした中身で上書きしても前の中身が残らない() {
+        let path = temp("shrink");
+        let mtime = write_plain(&path, "長い長い中身", None).unwrap();
+        write_plain(&path, "短い", Some(mtime)).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "短い");
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn 読めない理由を種類で返す() {
+        let path = temp("read");
+        assert_eq!(read_plain(&path).unwrap_err().code, ErrorCode::NotFound);
+        std::fs::write(&path, b"a\0b").unwrap();
+        assert_eq!(read_plain(&path).unwrap_err().code, ErrorCode::Other);
+        std::fs::write(&path, b"\xff\xfe ok").unwrap();
+        let file = read_plain(&path).unwrap();
+        assert!(file.lossy);
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(read_plain(&std::env::temp_dir()).unwrap_err().code, ErrorCode::Other);
+    }
+}

@@ -1,0 +1,115 @@
+import { tr } from "$lib/i18n/i18n.svelte";
+/**
+ * ターミナルで動かす AI の CLI に作業を頼む（新しいターミナルを開き、依頼文を引数にして起動する）。
+ * Claude Code と Codex CLI は `<cli> "依頼文"`、Copilot CLI は `copilot -i "依頼文"` で対話の画面を開き、
+ * 依頼文を最初の入力として受け取る（Copilot CLI は引数をサブコマンドとして読むので -i が要る）。
+ */
+
+export type AgentCli = "claude" | "codex" | "copilot";
+
+export const AGENT_CLIS: AgentCli[] = ["claude", "codex", "copilot"];
+
+/** タブに出す名前（起動プリセットと同じ） */
+export const AGENT_NAMES: Record<AgentCli, string> = {
+  claude: "Claude Code",
+  codex: "Codex CLI",
+  copilot: "GitHub Copilot CLI",
+};
+
+/** 依頼文に並べるファイルの数（多いときは残りを数だけ書く） */
+const MAX_FILES = 20;
+
+/**
+ * 起動時にシェルが実行するコマンド。依頼文は単一引用符で囲む（中の `'` は `'\''` にする）。
+ * 起動コマンドは制御文字と行・段落の区切り（U+2028・U+2029）を含められないので、依頼文に入るファイル名や
+ * コミットの件名にあるものは、改行も含めてすべて空白にする
+ */
+export function agentCommand(cli: AgentCli, prompt: string): string {
+  const line = prompt.replace(/\s*[\p{Cc}\u2028\u2029][\s\p{Cc}\u2028\u2029]*/gu, " ").trim();
+  return `${cli === "copilot" ? "copilot -i" : cli} '${line.replaceAll("'", `'\\''`)}'`;
+}
+
+/** conflict したファイルの並び（多ければ残りは数だけ） */
+function fileList(files: string[]): string {
+  const shown = files.slice(0, MAX_FILES).join(", ");
+  return files.length > MAX_FILES ? tr("{0} ほか {1} 件", shown, files.length - MAX_FILES) : shown;
+}
+
+/**
+ * conflict の解決を頼む依頼文。stash は、アプリで pop して conflict したときに git が残した stash（なければ null）。
+ * pop の conflict なら、直した後に index から外して stash を drop するところまで頼む。
+ * それ以外（merge・rebase など）は、確認を取らずに --continue で最後まで進めてもらう
+ */
+export function conflictPrompt(files: string[], stash: { hash: string; subject: string } | null): string {
+  const fix = tr("conflict の印（<<<<<<< ======= >>>>>>>）を取り除き、両方の変更の意図が残るように直してください。");
+  if (stash) {
+    return (
+      tr(
+        "git stash pop で conflict しました（pop した stash: {0}、コミット {1}）。",
+        stash.subject,
+        stash.hash.slice(0, 10),
+      ) +
+      tr("conflict しているファイル: {0}。{1}", fileList(files), fix) +
+      tr("直したら git restore --staged で index から外し（コミットはしない）、") +
+      tr(
+        "git stash list でこの stash を探して git stash drop で消してください。終わったら、どう直したかを短く教えてください。",
+      )
+    );
+  }
+  return (
+    tr("この worktree で conflict しています。conflict しているファイル: {0}。", fileList(files)) +
+    tr("git status で merge・rebase・cherry-pick などの途中かを確かめてから、{0}", fix) +
+    tr("直したファイルは git add し、途中の操作は確認を取らずに --continue で最後まで進めてください") +
+    tr("（エディタが開いて止まらないよう GIT_EDITOR=true を付け、メッセージは git が用意したものを使う。") +
+    tr("rebase の途中でまた conflict したら、同じように直して続ける）。終わったら、どう直したかを短く教えてください。")
+  );
+}
+
+/** 指示の送り先の候補。value は `term:<ターミナルの id>`（入力欄に貼る）か `new:<CLI>`（新しく起動して渡す） */
+export interface AgentTargets {
+  options: { value: string; label: string }[];
+  /** 最初に選んでおく送り先 */
+  initial: string;
+}
+
+/** 差分・ファイルで選んだ行。side は HEAD の側か作業中のファイルの側か（行番号はその側のもの） */
+export interface LineRef {
+  /** worktree からのパス */
+  path: string;
+  side: "head" | "work";
+  /** 1 から。from ≦ to */
+  from: number;
+  to: number;
+  /** 選んだ行の中身（HEAD の側・保存していない編集を含むときだけ文に入れる。エージェントがファイルから読めないため） */
+  text: string;
+  /** ファイルの表示で、保存していない編集がある（行番号と中身がファイルと違うことがある） */
+  unsaved?: boolean;
+}
+
+/** 行の場所の書き方（`src/a.ts:10-12`）。画面にも文にも使う */
+export function lineLabel(ref: LineRef): string {
+  const lines = ref.from === ref.to ? `${ref.from}` : `${ref.from}-${ref.to}`;
+  const label = `${ref.path}:${lines}`;
+  return ref.side === "head" ? tr("{0}（HEAD）", label) : label;
+}
+
+/**
+ * エージェントの入力欄に貼る、選んだ行への指示。ファイル名・行番号・HEAD の中身には制御文字を含められ、
+ * 貼った文は端末が読むので、改行とタブのほかの制御文字は空白にする
+ */
+export function lineNote(ref: LineRef, comment: string): string {
+  const clean = (s: string) => s.replace(/[^\P{Cc}\n\t]/gu, " ");
+  const where =
+    ref.side === "head"
+      ? tr("{0} の HEAD での {1} 行目（作業中のファイルでは消した・書き換えた行）", ref.path, rangeText(ref))
+      : ref.unsaved
+        ? tr("{0} の {1} 行目（まだ保存していない編集を含む。中身は下のとおり）", ref.path, rangeText(ref))
+        : tr("{0} の {1} 行目", ref.path, rangeText(ref));
+  const body = tr("{0}について: {1}", where, comment.trim());
+  const quote = ref.side === "head" || ref.unsaved;
+  return clean(quote ? `${body}\n\n\`\`\`\n${ref.text}\n\`\`\`` : body);
+}
+
+function rangeText(ref: LineRef): string {
+  return ref.from === ref.to ? `${ref.from}` : tr("{0}〜{1}", ref.from, ref.to);
+}

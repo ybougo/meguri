@@ -1,0 +1,498 @@
+//! worktree・ブランチ・状態を 1 回の `wsl.exe` でまとめて取り、その出力を読む。
+
+use crate::wsl::{self, WslError};
+use serde::Serialize;
+
+/// WSL 側で `bash -s` の標準入力に渡すスクリプト。引数 $1 は調べるフォルダ（`~` も可）。
+///
+/// Windows のコマンドライン経由で複数行の引数を渡すと引用符や改行の扱いが崩れうるので、標準入力で渡す。
+/// 途中で動かすコマンドが標準入力を読んでも残りが壊れないよう、全体を関数にして読み終えてから実行する。
+/// 定期的に動かすので、`GIT_OPTIONAL_LOCKS=0` で index のロックを取らない（ターミナルで動いている
+/// エージェントの git 操作とぶつからないように）。
+///
+/// 出力は NUL 区切りのフィールドの並び:
+/// - `NODIR` / `NOGIT`
+/// - `REPO` 共通の .git ディレクトリ, 指定フォルダの作業ツリーのルート
+/// - worktree ごとに `WT` パス, フラグ（d=detached b=bare p=prunable l=locked）, ブランチ, HEAD,
+///   直前のコミット（`短いハッシュ \x1f 日時 \x1f 件名`）, 上流, `ahead\tbehind`, 上流のコミット（40 桁）,
+///   未コミットの変更の数（untracked はファイルごとに数える。変更の一覧と同じ数になるように）
+/// - ローカルブランチごとに `BR` `名前 \x1f 上流 \x1f 差（ahead 1, behind 2 / gone）\x1f 短いハッシュ \x1f 日時
+///   \x1f 使っている worktree \x1f 件名`（新しいコミットの順）
+/// - リモートのブランチごとに `RB` `refs/remotes/<remote>/<名前> \x1f 短いハッシュ \x1f 日時 \x1f 件名`
+///   （新しいコミットの順。`origin/HEAD` のような別名は除く）
+/// - stash ごとに `SH` `ハッシュ \x1f 日時 \x1f 説明（WIP on <ブランチ>: …）`（新しい順。worktree で共有）
+pub const STATUS_SCRIPT: &str = r#"
+meguri_status() {
+export GIT_OPTIONAL_LOCKS=0
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=log.showSignature GIT_CONFIG_VALUE_1=false
+p=$1
+[ "$p" = "~" ] && p=$HOME
+cd -- "$p" 2>/dev/null || { printf 'NODIR\0'; exit 0; }
+common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || { printf 'NOGIT\0'; exit 0; }
+top=$(git rev-parse --show-toplevel 2>/dev/null)
+printf 'REPO\0%s\0%s\0' "$common" "$top"
+wt= flags= branch= head=
+emit() {
+  [ -n "$wt" ] || return 0
+  local log= up= counts= uphash= dirty=
+  if [[ $flags != *[bp]* ]]; then
+    log=$(git -C "$wt" log -1 --format='%h%x1f%ct%x1f%s' 2>/dev/null)
+    up=$(git -C "$wt" rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2>/dev/null)
+    if [ -n "$up" ]; then
+      counts=$(git -C "$wt" rev-list --left-right --count 'HEAD...@{upstream}' 2>/dev/null)
+      uphash=$(git -C "$wt" rev-parse --verify --quiet '@{upstream}' 2>/dev/null)
+    fi
+    dirty=$(git -C "$wt" status --porcelain --untracked-files=all 2>/dev/null | wc -l)
+  fi
+  printf 'WT\0%s\0%s\0%s\0%s\0%s\0%s\0%s\0%s\0%s\0' "$wt" "$flags" "$branch" "$head" "$log" "$up" "$counts" "$uphash" "$dirty"
+  wt= flags= branch= head=
+}
+while IFS= read -r -d '' line; do
+  case $line in
+    '') emit ;;
+    'worktree '*) wt=${line#worktree } ;;
+    'HEAD '*) head=${line#HEAD } ;;
+    'branch '*) branch=${line#branch }; branch=${branch#refs/heads/} ;;
+    detached) flags+=d ;;
+    bare) flags+=b ;;
+    prunable*) flags+=p ;;
+    locked*) flags+=l ;;
+  esac
+done < <(git worktree list --porcelain -z)
+emit
+git for-each-ref --sort=-committerdate refs/heads \
+  --format='%(refname:short)%1f%(upstream:short)%1f%(upstream:track,nobracket)%1f%(objectname:short)%1f%(committerdate:unix)%1f%(worktreepath)%1f%(subject)' \
+  | while IFS= read -r l; do printf 'BR\0%s\0' "$l"; done
+git for-each-ref --sort=-committerdate refs/remotes \
+  --format='%(symref)%1f%(refname)%1f%(objectname:short)%1f%(committerdate:unix)%1f%(subject)' \
+  | while IFS= read -r l; do [ "${l%%$'\x1f'*}" = "" ] && printf 'RB\0%s\0' "${l#*$'\x1f'}"; done
+git stash list --format='%H%x1f%ct%x1f%gs' 2>/dev/null | while IFS= read -r l; do printf 'SH\0%s\0' "$l"; done
+}
+meguri_status "$@"
+"#;
+
+/// [`STATUS_SCRIPT`] を動かす `wsl.exe` の引数。スクリプトは標準入力に渡す
+pub fn status_args(distro: Option<&str>, path: &str) -> Result<Vec<String>, WslError> {
+    wsl::exec_args(distro, &["bash", "-s", "--", path])
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RepoStatus {
+    /// フォルダがない
+    NoDir,
+    /// git の管理下にない（フォルダ 1 つとして扱う）
+    NotGit,
+    Repo {
+        /// 共通の .git ディレクトリ。同じリポジトリかどうかの判定に使う
+        common_dir: String,
+        /// 指定したフォルダの作業ツリーのルート
+        toplevel: String,
+        worktrees: Vec<Worktree>,
+        /// ローカルブランチ（新しいコミットの順）
+        branches: Vec<Branch>,
+        /// リモートのブランチ（新しいコミットの順）
+        remote_branches: Vec<RemoteBranch>,
+        /// stash（新しい順。すべての worktree で共有している）
+        stashes: Vec<Stash>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct Stash {
+    /// stash のコミット（40 桁）。pop するものを取り違えないよう、番号（stash@{n}）ではなくこれで指す
+    pub hash: String,
+    /// UNIX 時刻（しまった日時）
+    pub time: i64,
+    /// しまったときのブランチ。detached HEAD でしまったものは None
+    pub branch: Option<String>,
+    /// git が付けた説明（例: `WIP on main: 1a2b3c4 件名`）
+    pub subject: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct Worktree {
+    pub path: String,
+    /// 一覧の先頭（メインの作業ツリー）
+    pub is_main: bool,
+    pub detached: bool,
+    pub bare: bool,
+    pub prunable: bool,
+    pub locked: bool,
+    /// ブランチ名（refs/heads/ を除いたもの）。detached なら None
+    pub branch: Option<String>,
+    /// HEAD のコミット（40 桁）
+    pub head: Option<String>,
+    pub commit: Option<Commit>,
+    pub upstream: Option<Upstream>,
+    /// 未コミットの変更（未追跡を含む）の数
+    pub dirty: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct Branch {
+    pub name: String,
+    pub upstream: Option<Upstream>,
+    /// 上流のブランチが消えている
+    pub upstream_gone: bool,
+    pub commit: Option<Commit>,
+    /// このブランチを使っている worktree のパス
+    pub worktree: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct RemoteBranch {
+    /// 例: origin/feat/x
+    pub name: String,
+    /// 例: origin
+    pub remote: String,
+    /// remote を除いた名前。例: feat/x
+    pub branch: String,
+    pub commit: Option<Commit>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct Commit {
+    pub hash: String,
+    /// UNIX 時刻（コミット日時）
+    pub time: i64,
+    pub subject: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct Upstream {
+    /// 例: origin/main
+    pub name: String,
+    pub ahead: u32,
+    pub behind: u32,
+    /// 上流のコミット（40 桁）。worktree の上流だけで、ブランチの一覧では None。
+    /// reset は名前でなくこのコミットに合わせる（確認している間に fetch で上流が進んでも、確認した所に合わせる）
+    pub hash: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParseError(pub String);
+
+impl std::fmt::Display for ParseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "git の出力を読み取れません: {}", self.0)
+    }
+}
+
+impl std::error::Error for ParseError {}
+
+/// [`STATUS_SCRIPT`] の出力を読む
+pub fn parse_status(stdout: &[u8]) -> Result<RepoStatus, ParseError> {
+    let text = String::from_utf8_lossy(stdout);
+    let mut fields = text.split('\0');
+    match fields.next() {
+        Some("NODIR") => return Ok(RepoStatus::NoDir),
+        Some("NOGIT") => return Ok(RepoStatus::NotGit),
+        Some("REPO") => {}
+        other => return Err(ParseError(format!("先頭が {other:?}"))),
+    }
+    let common_dir = take(&mut fields, "共通の .git")?;
+    let toplevel = take(&mut fields, "作業ツリーのルート")?;
+
+    let mut worktrees = Vec::new();
+    let mut branches = Vec::new();
+    let mut remote_branches = Vec::new();
+    let mut stashes = Vec::new();
+    loop {
+        match fields.next() {
+            Some("WT") => {
+                let path = take(&mut fields, "パス")?;
+                let flags = take(&mut fields, "フラグ")?;
+                let branch = take(&mut fields, "ブランチ")?;
+                let head = take(&mut fields, "HEAD")?;
+                let log = take(&mut fields, "コミット")?;
+                let upstream = take(&mut fields, "上流")?;
+                let counts = take(&mut fields, "差")?;
+                let upstream_hash = take(&mut fields, "上流のコミット")?;
+                let dirty = take(&mut fields, "変更の数")?;
+                worktrees.push(Worktree {
+                    is_main: worktrees.is_empty() && !flags.contains('b'),
+                    detached: flags.contains('d'),
+                    bare: flags.contains('b'),
+                    prunable: flags.contains('p'),
+                    locked: flags.contains('l'),
+                    branch: non_empty(branch),
+                    head: non_empty(head),
+                    commit: parse_commit(&log),
+                    upstream: parse_upstream(upstream, &counts, upstream_hash),
+                    dirty: dirty.trim().parse().unwrap_or(0),
+                    path,
+                });
+            }
+            Some("BR") => branches.push(parse_branch(&take(&mut fields, "ブランチ")?)?),
+            Some("RB") => remote_branches.push(parse_remote_branch(&take(&mut fields, "リモートのブランチ")?)?),
+            Some("SH") => stashes.extend(parse_stash(&take(&mut fields, "stash")?)),
+            None | Some("") => break,
+            Some(other) => return Err(ParseError(format!("WT・BR・RB・SH のはずが {other:?}"))),
+        }
+    }
+    Ok(RepoStatus::Repo { common_dir, toplevel, worktrees, branches, remote_branches, stashes })
+}
+
+fn take<'a>(fields: &mut impl Iterator<Item = &'a str>, name: &str) -> Result<String, ParseError> {
+    fields.next().map(str::to_owned).ok_or_else(|| ParseError(format!("{name} がない")))
+}
+
+fn non_empty(s: String) -> Option<String> {
+    (!s.is_empty()).then_some(s)
+}
+
+fn parse_commit(log: &str) -> Option<Commit> {
+    let mut parts = log.trim_end_matches('\n').splitn(3, '\x1f');
+    commit(parts.next()?, parts.next()?, parts.next().unwrap_or(""))
+}
+
+/// ハッシュがない・日時が読めないときは None
+fn commit(hash: &str, time: &str, subject: &str) -> Option<Commit> {
+    let time = time.parse().ok().filter(|_| !hash.is_empty())?;
+    Some(Commit { hash: hash.into(), time, subject: subject.into() })
+}
+
+fn parse_upstream(name: String, counts: &str, hash: String) -> Option<Upstream> {
+    if name.is_empty() {
+        return None;
+    }
+    let mut nums = counts.split_whitespace().map(|n| n.parse::<u32>().unwrap_or(0));
+    let ahead = nums.next().unwrap_or(0);
+    let behind = nums.next().unwrap_or(0);
+    Some(Upstream { name, ahead, behind, hash: non_empty(hash) })
+}
+
+/// `ハッシュ \x1f 日時 \x1f 説明`。説明は git が付けたもの（`WIP on <ブランチ>: …`、メッセージを付けたら
+/// `On <ブランチ>: …`）。ブランチ名に `:` は使えないので、最初の `:` までをブランチ名とする
+fn parse_stash(line: &str) -> Option<Stash> {
+    let mut parts = line.splitn(3, '\x1f');
+    let hash = parts.next().filter(|h| !h.is_empty())?.to_owned();
+    let time = parts.next()?.parse().ok()?;
+    let subject = parts.next().unwrap_or("").to_owned();
+    let branch = subject
+        .strip_prefix("WIP on ")
+        .or_else(|| subject.strip_prefix("On "))
+        .and_then(|rest| rest.split_once(':'))
+        .map(|(b, _)| b)
+        .filter(|b| *b != "(no branch)")
+        .map(str::to_owned);
+    Some(Stash { hash, time, branch, subject })
+}
+
+/// `refs/remotes/<remote>/<名前> \x1f ハッシュ \x1f 日時 \x1f 件名`
+fn parse_remote_branch(line: &str) -> Result<RemoteBranch, ParseError> {
+    let parts: Vec<&str> = line.splitn(4, '\x1f').collect();
+    let [refname, hash, time, subject] = parts[..] else {
+        return Err(ParseError(format!("リモートのブランチの行のフィールドが {} 個", parts.len())));
+    };
+    let name = refname.strip_prefix("refs/remotes/").unwrap_or(refname);
+    // remote の名前に / を含むことはまれなので、最初の / で分ける
+    let (remote, branch) = name.split_once('/').unwrap_or((name, ""));
+    Ok(RemoteBranch {
+        name: name.into(),
+        remote: remote.into(),
+        branch: branch.into(),
+        commit: commit(hash, time, subject),
+    })
+}
+
+/// `名前 \x1f 上流 \x1f 差 \x1f ハッシュ \x1f 日時 \x1f worktree \x1f 件名`
+fn parse_branch(line: &str) -> Result<Branch, ParseError> {
+    let parts: Vec<&str> = line.splitn(7, '\x1f').collect();
+    let [name, upstream, track, hash, time, worktree, subject] = parts[..] else {
+        return Err(ParseError(format!("ブランチの行のフィールドが {} 個", parts.len())));
+    };
+    let gone = track == "gone";
+    let (mut ahead, mut behind) = (0, 0);
+    for part in track.split(", ") {
+        if let Some(n) = part.strip_prefix("ahead ") {
+            ahead = n.parse().unwrap_or(0);
+        } else if let Some(n) = part.strip_prefix("behind ") {
+            behind = n.parse().unwrap_or(0);
+        }
+    }
+    Ok(Branch {
+        name: name.into(),
+        upstream: (!upstream.is_empty() && !gone).then(|| Upstream {
+            name: upstream.into(),
+            ahead,
+            behind,
+            hash: None,
+        }),
+        upstream_gone: gone,
+        commit: commit(hash, time, subject),
+        worktree: non_empty(worktree.into()),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::fetch_args;
+    use crate::git::testutil::{Sandbox, run_like_wsl};
+
+    #[test]
+    fn 出力を読む() {
+        let out = b"REPO\0/r/.git\0/r\0\
+WT\0/r\0\0main\0aaaa\0abc1234\x1f1700000000\x1fFix: a\x1fb\0origin/main\x002\t3\0aaaabbbb\0      4\n\0\
+WT\0/r.wt/feat\0l\0feat/x\0bbbb\0def5678\x1f1700000100\x1f\xe6\x97\xa5\xe6\x9c\xac\0\0\0\x000\n\0\
+WT\0/r.wt/det\0d\0\0cccc\0\0\0\0\0\0\
+BR\0main\x1forigin/main\x1fahead 2, behind 3\x1fabc1234\x1f1700000000\x1f/r\x1fFix: a\x1fb\0\
+BR\0old\x1forigin/old\x1fgone\x1f1111111\x1f1600000000\x1f\x1f\0\
+BR\0local\x1f\x1f\x1f2222222\x1f1500000000\x1f\x1fwip\0\
+RB\0refs/remotes/origin/feat/gh\x1f5555555\x1f1700000200\x1fgh \xe3\x81\xae\0\
+SH\0aaaa1111\x1f1700000300\x1fWIP on feat/x: def5678 a: b\0\
+SH\0bbbb2222\x1f1700000250\x1fOn main: \xe3\x83\xa1\xe3\x83\xa2\0\
+SH\0cccc3333\x1f1700000200\x1fWIP on (no branch): 1234567 x\0";
+        let RepoStatus::Repo { common_dir, toplevel, worktrees, branches, remote_branches, stashes } =
+            parse_status(out).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(
+            stashes[0],
+            Stash {
+                hash: "aaaa1111".into(),
+                time: 1_700_000_300,
+                branch: Some("feat/x".into()),
+                subject: "WIP on feat/x: def5678 a: b".into(),
+            }
+        );
+        assert_eq!(stashes[1].branch.as_deref(), Some("main"));
+        assert_eq!(stashes[1].subject, "On main: メモ");
+        assert_eq!(stashes[2].branch, None);
+        assert_eq!(
+            remote_branches,
+            [RemoteBranch {
+                name: "origin/feat/gh".into(),
+                remote: "origin".into(),
+                branch: "feat/gh".into(),
+                commit: Some(Commit { hash: "5555555".into(), time: 1_700_000_200, subject: "gh の".into() }),
+            }]
+        );
+        assert_eq!((common_dir.as_str(), toplevel.as_str()), ("/r/.git", "/r"));
+        assert_eq!(worktrees.len(), 3);
+        let main = &worktrees[0];
+        assert!(main.is_main && !main.detached);
+        assert_eq!(main.branch.as_deref(), Some("main"));
+        assert_eq!(
+            main.commit,
+            Some(Commit { hash: "abc1234".into(), time: 1_700_000_000, subject: "Fix: a\x1fb".into() })
+        );
+        assert_eq!(
+            main.upstream,
+            Some(Upstream { name: "origin/main".into(), ahead: 2, behind: 3, hash: Some("aaaabbbb".into()) })
+        );
+        assert_eq!(main.dirty, 4);
+        assert!(!worktrees[1].is_main && worktrees[1].locked);
+        assert_eq!(worktrees[1].commit.as_ref().unwrap().subject, "日本");
+        assert_eq!((worktrees[1].upstream.as_ref(), worktrees[1].dirty), (None, 0));
+        assert!(worktrees[2].detached);
+        assert_eq!((worktrees[2].branch.as_ref(), worktrees[2].commit.as_ref()), (None, None));
+
+        assert_eq!(branches.len(), 3);
+        assert_eq!(branches[0].name, "main");
+        assert_eq!(
+            branches[0].upstream,
+            Some(Upstream { name: "origin/main".into(), ahead: 2, behind: 3, hash: None })
+        );
+        assert_eq!(branches[0].worktree.as_deref(), Some("/r"));
+        assert_eq!(branches[0].commit.as_ref().unwrap().subject, "Fix: a\x1fb");
+        assert!(branches[1].upstream_gone && branches[1].upstream.is_none());
+        assert_eq!(branches[1].worktree, None);
+        assert_eq!(branches[2].upstream, None);
+        assert_eq!(branches[2].commit.as_ref().unwrap().subject, "wip");
+    }
+
+    #[test]
+    fn git_でないフォルダ() {
+        assert_eq!(parse_status(b"NOGIT\0").unwrap(), RepoStatus::NotGit);
+        assert_eq!(parse_status(b"NODIR\0").unwrap(), RepoStatus::NoDir);
+        assert!(parse_status(b"").is_err());
+        assert!(parse_status(b"REPO\0/r/.git").is_err());
+    }
+
+    #[test]
+    fn スクリプトで_worktree_と上流との差を取る() {
+        let sb = Sandbox::new("status");
+        std::fs::create_dir_all(sb.0.join("repo")).unwrap();
+        sb.git("repo", &["init", "-q", "-b", "main"]);
+        sb.git("repo", &["commit", "-q", "--allow-empty", "-m", "最初のコミット"]);
+        sb.git(".", &["init", "-q", "--bare", "-b", "main", "origin.git"]);
+        sb.git("repo", &["remote", "add", "origin", &sb.path("origin.git")]);
+        sb.git("repo", &["push", "-q", "-u", "origin", "main"]);
+        // ほかの場所から origin に 2 コミット足す → main は 2 つ遅れる
+        sb.git(".", &["clone", "-q", &sb.path("origin.git"), "other"]);
+        sb.git("other", &["commit", "-q", "--allow-empty", "-m", "a"]);
+        sb.git("other", &["commit", "-q", "--allow-empty", "-m", "b"]);
+        sb.git("other", &["push", "-q"]);
+        // 手元で 1 コミット進める → 1 つ先行
+        sb.git("repo", &["commit", "-q", "--allow-empty", "-m", "手元の変更"]);
+        sb.git("repo", &["worktree", "add", "-q", "-b", "feat/x", &sb.path("wt 空白/feat")]);
+        sb.git("repo", &["worktree", "add", "-q", "--detach", &sb.path("det"), "HEAD~1"]);
+        sb.git("repo", &["branch", "topic", "HEAD~1"]);
+        std::fs::write(sb.0.join("repo/未追跡.txt"), "x").unwrap();
+
+        // fetch（上流との差は fetch の後に変わる）
+        let out = run_like_wsl(&fetch_args(None, &sb.path("repo")).unwrap(), "", &sb.0);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+
+        // worktree の中から調べても、全 worktree が返る
+        let out = run_like_wsl(&status_args(None, &sb.path("wt 空白/feat")).unwrap(), STATUS_SCRIPT, &sb.0);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let RepoStatus::Repo { common_dir, toplevel, worktrees, branches, .. } = parse_status(&out.stdout).unwrap()
+        else {
+            panic!("{:?}", String::from_utf8_lossy(&out.stdout))
+        };
+        assert_eq!(common_dir, sb.path("repo/.git"));
+        assert_eq!(toplevel, sb.path("wt 空白/feat"));
+        // メインが先頭、ほかは git がパスの順に並べる
+        let paths: Vec<_> = worktrees.iter().map(|w| w.path.as_str()).collect();
+        assert_eq!(paths, [sb.path("repo"), sb.path("det"), sb.path("wt 空白/feat")]);
+
+        let main = &worktrees[0];
+        assert!(main.is_main);
+        assert_eq!(main.branch.as_deref(), Some("main"));
+        assert_eq!(main.commit.as_ref().unwrap().subject, "手元の変更");
+        let origin_main = sb.git("repo", &["rev-parse", "origin/main"]).trim().to_owned();
+        assert_eq!(
+            main.upstream,
+            Some(Upstream { name: "origin/main".into(), ahead: 1, behind: 2, hash: Some(origin_main) })
+        );
+        assert_eq!(main.dirty, 1);
+
+        assert!(worktrees[1].detached && worktrees[1].branch.is_none());
+        assert_eq!(worktrees[1].commit.as_ref().unwrap().subject, "最初のコミット");
+
+        assert_eq!(worktrees[2].branch.as_deref(), Some("feat/x"));
+        assert_eq!((worktrees[2].upstream.as_ref(), worktrees[2].dirty), (None, 0));
+
+        // ブランチ: 使っている worktree と上流との差
+        let find = |name: &str| branches.iter().find(|b| b.name == name).unwrap_or_else(|| panic!("{name}"));
+        assert_eq!(branches.len(), 3);
+        assert_eq!(find("main").worktree.as_deref(), Some(sb.path("repo").as_str()));
+        assert_eq!(
+            find("main").upstream,
+            Some(Upstream { name: "origin/main".into(), ahead: 1, behind: 2, hash: None })
+        );
+        assert_eq!(find("feat/x").worktree.as_deref(), Some(sb.path("wt 空白/feat").as_str()));
+        assert_eq!((find("topic").worktree.as_ref(), find("topic").upstream.as_ref()), (None, None));
+    }
+
+    #[test]
+    fn スクリプトで_git_でないフォルダとないフォルダを見分ける() {
+        let sb = Sandbox::new("plain");
+        let out = run_like_wsl(&status_args(None, &sb.path("")).unwrap(), STATUS_SCRIPT, &sb.0);
+        assert_eq!(parse_status(&out.stdout).unwrap(), RepoStatus::NotGit);
+        let out = run_like_wsl(&status_args(None, &sb.path("ない")).unwrap(), STATUS_SCRIPT, &sb.0);
+        assert_eq!(parse_status(&out.stdout).unwrap(), RepoStatus::NoDir);
+    }
+}

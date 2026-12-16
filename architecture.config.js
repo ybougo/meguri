@@ -1,0 +1,83 @@
+// @ts-check
+/**
+ * 依存の向き。どの一覧も下（先頭）から順に並べ、後ろのものは前のものだけを使える（前のものから後ろのものは使わない）。
+ * 循環も作らない。
+ *
+ * - eslint.config.js: 層の間の import を、書いている間に止める
+ * - tests/architecture.test.ts: 層の中の順番・循環・一覧に入っていないファイル（Rust のモジュールも）を検査する
+ *
+ * ファイルやディレクトリを足したら、ここのどこかに入れる（入っていないものはテストが止める）
+ */
+
+/** 画面（src/ からのパス） */
+export const frontend = {
+  layers: [
+    // Rust の型から作った型（バックエンドとの約束）
+    "lib/ipc/bindings",
+    "lib/i18n",
+    // 純粋な処理
+    "lib/domain",
+    // バックエンドとの境界
+    "lib/ipc",
+    "lib/editor",
+    // 画面の状態
+    "lib/state",
+    // 組み立て（state が使うインターフェースに ipc をつなぐ）
+    "lib/app",
+    "lib/components",
+    "App.svelte",
+    "main.ts",
+  ],
+  /** Rust の型から作った型を使ってよい層（ほかの層は ipc のモジュールから使う） */
+  bindingsUsers: ["lib/domain", "lib/ipc"],
+  /**
+   * 前の層でも、型としてだけ使えるもの（実行時には呼ばない）。state はバックエンドを直接呼ばず、
+   * 使う操作をインターフェースで受け取る（本物は lib/app でつなぐ）
+   */
+  typeOnly: { "lib/state": ["lib/ipc"] },
+  /** lib/state の中の順（拡張子の .ts を除いたもの） */
+  state: [
+    "theme.svelte",
+    "confirm.svelte",
+    "poll.svelte",
+    "drag.svelte",
+    // Repos の層（workspace/ の中は、この順に継ぐ）
+    "workspace/backend",
+    "workspace/ids",
+    "workspace/types",
+    "workspace/labels",
+    "workspace/base.svelte",
+    "workspace/status",
+    "workspace/panes",
+    "workspace/terminals",
+    "workspace/documents",
+    "workspace/repoActions",
+    "workspace/persistence",
+    "repos.svelte",
+    // Repos を使うもの
+    "preferences.svelte",
+    "paneGeometry.svelte",
+    "presetCommands",
+    "presetMenu",
+    "closing",
+    "tabMenu",
+    "agentRequests",
+  ],
+  /** lib/components の中のグループの順（同じグループの中は循環だけを止める） */
+  components: ["common", "document", "terminal", "sidebar", "layout"],
+};
+
+/** Rust（クレートのルートからのパス） */
+export const rust = {
+  /** meguri-core のモジュールの順 */
+  core: {
+    root: "crates/meguri-core/src",
+    modules: ["error", "wsl", "path", "apps", "git", "files", "settings"],
+  },
+  /** src-tauri。system はコマンドの下の部品で、commands を使わない。commands どうしは使い合わない */
+  app: {
+    root: "src-tauri/src",
+    layers: ["system", "commands"],
+    system: ["blocking", "log", "focus", "window_state", "wslcmd"],
+  },
+};

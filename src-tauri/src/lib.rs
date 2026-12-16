@@ -1,25 +1,9 @@
-mod attention;
-mod browser;
-mod clipboard;
-mod explorer;
-mod files;
-mod focus;
-mod folders;
-mod git;
-mod log;
-mod pty;
-mod settings;
-mod window_state;
-mod wslcmd;
+mod commands;
+mod system;
 
+use commands::{attention, browser, clipboard, explorer, files, folders, git, pty, settings};
+use system::window_state;
 use tauri::Manager;
-
-/// 待つ処理（ファイル・クリップボード・`wsl.exe`）を、画面のスレッドや非同期の処理を止めないよう別のスレッドで動かす
-pub(crate) async fn blocking<T: Send + 'static>(
-    f: impl FnOnce() -> Result<T, String> + Send + 'static,
-) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())?
-}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {

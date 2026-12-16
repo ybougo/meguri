@@ -1,0 +1,211 @@
+import { tr } from "$lib/i18n/i18n.svelte";
+import type { AgentStatus } from "$lib/domain/agentStatus";
+import type { DragSource } from "$lib/state/drag.svelte";
+import { insertPane, type Zone } from "$lib/domain/layout";
+import { AGENT_NAMES, type AgentCli } from "$lib/domain/agent";
+import type { TermTab, Pane, TermGroup, Repo } from "./types";
+import { WorkspacePanes } from "./panes";
+import { newId } from "./ids";
+
+/** 見ていないときに知らせる状態（こちらが何かするのを待っている・終わった） */
+const ALERT_STATES = new Set<AgentStatus["state"]>(["blocked", "error", "done"]);
+
+/** ターミナルのタブ（選ぶ・閉じる・区画の間で動かす）、中のプログラムの状態、エージェントへの依頼 */
+export abstract class WorkspaceTerminals extends WorkspacePanes {
+  /** 対応を待っているターミナルをリポジトリ・worktree・タブの順に並べる */
+  get blockedTerminals() {
+    return this.list.flatMap((repo) =>
+      repo.groups.flatMap((group) =>
+        group.terms
+          .filter((term) => !term.exited && term.status?.state === "blocked")
+          .map((term) => ({ repo, group, term })),
+      ),
+    );
+  }
+
+  selectTerminal(termId: number) {
+    const found = this.termById(termId);
+    const pane = found && this.pane(found.term.pane);
+    if (!found || !pane) return;
+    pane.activeTermId = termId;
+    pane.activeDocId = null;
+    found.group.activeTermId = termId;
+    found.term.unread = false;
+    this.focusPane(pane.id);
+    this.onchange();
+  }
+
+  jumpToBlockedTerminal(termId: number) {
+    const found = this.termById(termId);
+    if (!found || found.term.exited || found.term.status?.state !== "blocked") return;
+    this.bringTerminal(found);
+  }
+
+  /** ターミナルを表に出してキー入力を渡す。裏にあるときは、その worktree を表示して引き取る */
+  protected bringTerminal({ repo, group, term }: { repo: Repo; group: TermGroup; term: TermTab }) {
+    if (term.pane === null) {
+      this.selectWorktree(repo.id, group.path);
+      term.pane = this.focusedPaneId;
+    }
+    this.selectTerminal(term.id);
+    term.focusRequest += 1;
+  }
+
+  /**
+   * 指示の送り先にできる、worktree の動いているターミナル。preferred はエージェントが動いているもののうち最後に選んだもの
+   * （なければ null。新しくエージェントを起動して渡す）
+   */
+  agentTargets(repoId: number, worktree: string): { terms: TermTab[]; preferred: TermTab | null } {
+    const repo = this.find(repoId);
+    const group = repo && this.group(repo, worktree);
+    const terms = group?.terms.filter((t) => !t.exited) ?? [];
+    const agents = terms.filter((t) => t.agent);
+    const preferred =
+      agents.find((t) => t.id === group?.activeTermId) ?? agents.find((t) => t.pane !== null) ?? agents[0] ?? null;
+    return { terms, preferred };
+  }
+
+  /** ターミナルの入力欄に文を貼り、そのターミナルに移る（Enter は押さない。確かめてから利用者が送る） */
+  pasteToTerminal(termId: number, text: string) {
+    const found = this.termById(termId);
+    if (!found || found.term.exited) {
+      this.notify(tr("送り先のターミナルが閉じています"), true);
+      return;
+    }
+    found.term.paste = { id: newId(), text };
+    this.bringTerminal(found);
+  }
+
+  /** 今のターミナルの次に並ぶ対応待ちへ移る。末尾から先頭へ戻る */
+  nextBlockedTerminal() {
+    const blocked = this.blockedTerminals;
+    if (blocked.length === 0) return;
+    const pane = this.focusedPane;
+    const current = pane?.activeDocId == null ? pane?.activeTermId : null;
+    const i = blocked.findIndex(({ term }) => term.id === current);
+    this.jumpToBlockedTerminal(blocked[(i + 1) % blocked.length].term.id);
+  }
+
+  /** ターミナルを閉じる（シェルも止まる）。区画が空になり、ほかに区画があれば区画も閉じる */
+  closeTerminal(termId: number) {
+    const found = this.termById(termId);
+    if (!found) return;
+    const { group, term } = found;
+    const pane = this.pane(term.pane);
+    const before = pane ? this.termsIn(pane) : [];
+    group.terms.splice(group.terms.indexOf(term), 1);
+    if (group.activeTermId === termId) group.activeTermId = group.terms[0]?.id ?? null;
+    if (!pane) return;
+    if (pane.activeTermId === termId) {
+      const rest = this.termsIn(pane);
+      const i = before.findIndex((t) => t.id === termId);
+      const next = rest[Math.min(i, rest.length - 1)];
+      pane.activeTermId = next?.id ?? null;
+      if (next) next.unread = false;
+    }
+    if (this.isEmpty(pane) && this.panes.length > 1) this.closePane(pane.id);
+    this.onchange();
+  }
+
+  /** ドラッグしたものを区画に落とす。端なら区画を分け、真ん中ならその区画に出す */
+  drop(paneId: number, zone: Zone, source: DragSource) {
+    const target = this.pane(paneId);
+    if (!target || !this.layout) return;
+    if (zone === "center") {
+      if (source.kind === "term") {
+        const found = this.termById(source.termId);
+        if (!found || found.term.pane === target.id) return this.selectTerminal(source.termId);
+        if (target.repoId !== found.repo.id || target.path !== found.group.path) {
+          for (const t of this.termsIn(target)) t.pane = null;
+          target.repoId = found.repo.id;
+          target.path = found.group.path;
+        }
+        this.moveTerm(found.term, target);
+      } else if (target.repoId !== source.repoId || target.path !== source.path) {
+        this.show(target, source.repoId, source.path, "ifNone");
+      }
+      this.focusPane(target.id);
+    } else {
+      const repoId = source.kind === "term" ? this.termById(source.termId)?.repo.id : source.repoId;
+      const path = source.kind === "term" ? this.termById(source.termId)?.group.path : source.path;
+      if (repoId == null || path == null) return;
+      const created = this.newPane(repoId, path);
+      this.layout = insertPane(this.layout, paneId, zone, created.id);
+      if (source.kind === "term") {
+        // 区画の最後のターミナルを自分の区画の端に落としたときは、元の区画に新しいシェルを開いて分割にする
+        this.moveTerm(this.termById(source.termId)!.term, created, paneId);
+      } else {
+        this.show(created, repoId, path, "ifNone");
+      }
+      this.focusPane(created.id);
+    }
+    this.onchange();
+  }
+
+  /**
+   * ターミナルを別の区画（同じ worktree を出している）に移す。元の区画が空になれば閉じる。
+   * ただし元の区画が keep なら閉じずに新しいシェルを開く
+   */
+  protected moveTerm(term: TermTab, to: Pane, keep: number | null = null) {
+    const from = this.pane(term.pane);
+    term.pane = to.id;
+    to.activeTermId = term.id;
+    to.activeDocId = null;
+    term.unread = false;
+    if (!from || from === to) return;
+    if (from.activeTermId === term.id) from.activeTermId = this.termsIn(from)[0]?.id ?? null;
+    if (!this.isEmpty(from)) return;
+    if (from.id === keep) this.addTerminal(from.id);
+    else this.removePane(from.id);
+  }
+
+  setTitle(repoId: number, path: string, termId: number, title: string) {
+    const t = this.findTerm(repoId, path, termId);
+    if (t) t.title = title.trim();
+  }
+
+  setStatus(repoId: number, path: string, termId: number, status: AgentStatus | null) {
+    const t = this.findTerm(repoId, path, termId);
+    if (!t) return;
+    const before = t.status?.state;
+    t.status = status;
+    if (status) t.agent = true;
+    // 入力待ち・エラー・完了に変わったら、見ていなければ知らせる（同じ状態のままなら知らせ直さない）
+    if (status && ALERT_STATES.has(status.state) && status.state !== before) this.backend.alertUnseen();
+  }
+
+  markExited(repoId: number, path: string, termId: number) {
+    const t = this.findTerm(repoId, path, termId);
+    if (t) {
+      t.exited = true;
+      t.agent = false;
+    }
+  }
+
+  markUnread(repoId: number, path: string, termId: number) {
+    const t = this.findTerm(repoId, path, termId);
+    if (t && !t.unread && !this.visible(t)) t.unread = true;
+  }
+
+  /**
+   * worktree の新しいターミナルでコマンド（依頼文を渡してエージェントを起動する）を動かす。その worktree を出している
+   * 区画にターミナルがあればそこに、なければ下に区画を足して開く。
+   * 起動プリセットと同じく、プロンプトを出す前にシェルの引数として実行する（シェルに打ち込むと、エージェントが
+   * 画面を描くまでの間、長いコマンドが見えてしまう）。タブには CLI の名前を出す
+   */
+  startAgent(repoId: number, path: string, cli: AgentCli, command: string) {
+    const focused = this.focusedPane;
+    if (!this.find(repoId) || !focused || !this.layout) return;
+    const showing = this.panes.filter((p) => p.repoId === repoId && p.path === path);
+    let pane =
+      [focused, ...showing].find((p) => showing.includes(p) && this.termsIn(p).length > 0) ??
+      (showing.includes(focused) && focused.docs.length === 0 ? focused : undefined);
+    if (!pane) {
+      pane = this.newPane(repoId, path);
+      this.layout = insertPane(this.layout, focused.id, "bottom", pane.id);
+      this.show(pane, repoId, path, "never");
+    }
+    this.addTerminal(pane.id, command, AGENT_NAMES[cli]);
+    this.focusPane(pane.id);
+  }
+}
