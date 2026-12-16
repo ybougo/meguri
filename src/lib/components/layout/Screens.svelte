@@ -62,6 +62,8 @@
             line={d.line}
             reveal={d.reveal}
             find={d.find}
+            fileFind={p.fileFind}
+            onfilefind={(query) => (p.fileFind = query)}
             head={repos.headOf(d.repoId, d.path)}
             onmissing={() => void repos.openMissing(d.id, repos.headOf(d.repoId, d.path))}
             agentTargets={() => agentTargets(repos, prefs, d.repoId, repos.fileWorktree(d, p))}

@@ -17,12 +17,65 @@ import {
   searchPanelOpen,
   setSearchQuery,
 } from "@codemirror/search";
-import { Prec, type Extension } from "@codemirror/state";
-import { EditorView, keymap } from "@codemirror/view";
+import { Prec, RangeSetBuilder, StateEffect, StateField, type EditorState, type Extension } from "@codemirror/state";
+import { Decoration, EditorView, keymap, ViewPlugin, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import type { FindOptions, FindQuery, FindResults } from "$lib/domain/find";
 
 /** 一致を数える上限 */
 const MAX_COUNT = 1000;
+
+const setWorkspaceQuery = StateEffect.define<SearchQuery | null>();
+const workspaceQuery = StateField.define<SearchQuery | null>({
+  create: () => null,
+  update(query, transaction) {
+    for (const effect of transaction.effects) {
+      if (effect.is(setWorkspaceQuery)) query = effect.value;
+    }
+    return query;
+  },
+});
+
+const workspaceMark = Decoration.mark({ class: "cm-workspaceSearchMatch" });
+
+/** 画面に出ている範囲を強調する。行頭・行末を使う正規表現のため、照合は行の端まで行う */
+function workspaceMatches(view: EditorView): DecorationSet {
+  const { state } = view;
+  const query = state.field(workspaceQuery);
+  if (!query?.valid) return Decoration.none;
+  const builder = new RangeSetBuilder<Decoration>();
+  for (const { from, to } of view.visibleRanges) {
+    const start = state.doc.lineAt(from).from;
+    const end = state.doc.lineAt(to).to;
+    const cursor = query.getCursor(state, start, end);
+    for (let hit = cursor.next(); !hit.done && hit.value.from < to; hit = cursor.next()) {
+      const left = Math.max(hit.value.from, from);
+      const right = Math.min(hit.value.to, to);
+      if (left < right) builder.add(left, right, workspaceMark);
+    }
+  }
+  return builder.finish();
+}
+
+const workspaceHighlighter = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+
+    constructor(view: EditorView) {
+      this.decorations = workspaceMatches(view);
+    }
+
+    update(update: ViewUpdate) {
+      if (
+        update.docChanged ||
+        update.viewportChanged ||
+        update.startState.field(workspaceQuery) !== update.state.field(workspaceQuery)
+      ) {
+        this.decorations = workspaceMatches(update.view);
+      }
+    }
+  },
+  { decorations: (plugin) => plugin.decorations },
+);
 
 /** 検索のバーを開く・閉じる（FindBar を置いた部品が受ける） */
 export interface FindHandlers {
@@ -39,21 +92,41 @@ function hiddenPanel() {
   return { dom, top: true };
 }
 
+/** 開いている検索の一致へ移る。CodeMirror のコマンドは検索語が無効だとパネルを開く */
+function stepFind(view: EditorView, backward: boolean): boolean {
+  return searchPanelOpen(view.state) && getSearchQuery(view.state).valid && (backward ? findPrevious : findNext)(view);
+}
+
 /** 検索の設定。handlers がなければ CodeMirror の検索の画面をそのまま使う */
 export function findExtensions(handlers?: FindHandlers): Extension[] {
   if (!handlers) return [search({ top: true }), keymap.of(searchKeymap)];
   return [
     search({ createPanel: hiddenPanel }),
+    workspaceQuery,
+    workspaceHighlighter,
     Prec.high(
       keymap.of([
         { key: "Mod-f", preventDefault: true, run: (v) => (handlers.onopen(v, findSeed(v)), true) },
         { key: "Escape", run: handlers.onclose },
       ]),
     ),
-    // F3・Ctrl+G（次・前へ）などはそのまま使う
-    keymap.of(searchKeymap.filter((b) => b.key !== "Mod-f" && b.key !== "Escape")),
+    keymap.of(
+      searchKeymap.flatMap((binding) => {
+        if (binding.key === "Mod-f" || binding.key === "Escape") return [];
+        if (binding.key === "F3" || binding.key === "Mod-g") {
+          return [{ ...binding, run: (v) => stepFind(v, false), shift: (v) => stepFind(v, true) }];
+        }
+        return [binding];
+      }),
+    ),
     // 中身を見せない画面だけのとき、画面の並びの下の線を出さない
-    EditorView.theme({ ".cm-panels-top": { borderBottom: "none" } }),
+    EditorView.theme({
+      ".cm-panels-top": { borderBottom: "none" },
+      ".cm-workspaceSearchMatch": {
+        textDecoration: "underline solid #ecbd65 2px",
+        textUnderlineOffset: "2px",
+      },
+    }),
   ];
 }
 
@@ -76,14 +149,21 @@ function toQuery(text: string, o: FindOptions): SearchQuery {
 }
 
 /** 探す語を決めて強調する（空なら強調を消す） */
-function setQuery(view: EditorView, query: SearchQuery) {
-  if (!query.search) {
-    clearFind(view);
-    return;
-  }
+function setQuery(view: EditorView, query: SearchQuery): boolean {
+  if (!query.search) return closeSearchPanel(view);
   // 開くと選んでいる文字を探す語にするので、開いてから入れ替える
-  if (!searchPanelOpen(view.state)) openSearchPanel(view);
-  if (!query.eq(getSearchQuery(view.state))) view.dispatch({ effects: setSearchQuery.of(query) });
+  const wasOpen = searchPanelOpen(view.state);
+  if (!wasOpen) openSearchPanel(view);
+  const current = getSearchQuery(view.state);
+  // eq はバックスラッシュを含む文字列の解釈を決める literal を比較しない
+  if (query.literal === current.literal && query.eq(current)) return !wasOpen;
+  view.dispatch({ effects: setSearchQuery.of(query) });
+  return true;
+}
+
+/** 区画の検索を引き継いで強調する。表示する行はそのままにする */
+export function syncFileFind(view: EditorView, query: FindQuery | null): boolean {
+  return query ? setQuery(view, toQuery(query.text, query)) : closeSearchPanel(view);
 }
 
 /**
@@ -110,23 +190,39 @@ export function applyFind(
 }
 
 /**
- * 全文検索から開いたとき: 探した語を強調し、その行の最初の一致を選んで真ん中に出す（行に一致がなければ行の頭）
+ * 全文検索から開いたとき: 探した語に下線を引き、その行の最初の一致にカーソルを置く（行に一致がなければ行の頭）
  */
-export function showMatch(view: EditorView, find: FindQuery, line: number) {
+export function showWorkspaceMatch(view: EditorView, find: FindQuery, line: number) {
   const query = toQuery(find.text, find);
-  setQuery(view, query);
   const doc = view.state.doc;
   const target = doc.line(Math.min(Math.max(1, line), doc.lines));
-  let from = target.from;
-  let to = target.from;
+  let at = target.from;
   if (query.valid) {
     const found = query.getCursor(view.state, target.from, target.to).next();
-    if (!found.done) ({ from, to } = found.value);
+    if (!found.done) at = found.value.from;
   }
-  view.dispatch({ selection: { anchor: from, head: to }, effects: EditorView.scrollIntoView(from, { y: "center" }) });
+  view.dispatch({
+    selection: { anchor: at },
+    effects: [setWorkspaceQuery.of(query), EditorView.scrollIntoView(at, { y: "center" })],
+  });
 }
 
-/** 強調を消す */
+/** 全文検索から付けた下線を消す */
+export function clearWorkspaceFind(view: EditorView): boolean {
+  if (!view.state.field(workspaceQuery)) return false;
+  view.dispatch({ effects: setWorkspaceQuery.of(null) });
+  return true;
+}
+
+/** ファイルを読み直した後も両方の検索を保つ */
+export function reloadFindState(view: EditorView, state: EditorState) {
+  const local = currentFind(view);
+  const workspace = view.state.field(workspaceQuery);
+  view.setState(workspace ? state.update({ effects: setWorkspaceQuery.of(workspace) }).state : state);
+  if (local) applyFind(view, local.text, local, "none");
+}
+
+/** ファイル内検索の強調を消す */
 export function clearFind(view: EditorView) {
   closeSearchPanel(view);
 }

@@ -82,6 +82,8 @@ export interface Pane {
   docs: DocTab[];
   /** 画面に出しているファイル・差分のタブ。null ならターミナルを出す */
   activeDocId: number | null;
+  /** ファイル内検索の語と条件。null なら検索バーを閉じている。区画のファイル間で引き継ぐ */
+  fileFind: FindQuery | null;
 }
 
 /** worktree（git でなければフォルダ）ごとのターミナル */

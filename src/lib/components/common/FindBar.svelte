@@ -6,39 +6,26 @@
 
   interface Props {
     /** Ctrl+F を押したときに選んでいた 1 行。入力欄に入れる（空なら入力欄の文字を変えない） */
-    seed: string;
-    /** seed と一緒に入れる条件（今探している語の条件。なければ条件は変えない） */
-    seedOptions?: FindOptions | null;
+    seed?: string;
     /** Ctrl+F の後に届いた選択。Ctrl+F の後に打っていなければ入れ替える（打った文字は消さない） */
-    late: string;
-    /** 全文検索の結果を開き、エディタで強調した語と条件。入力欄にフォーカスを移さずに表示を合わせる */
-    current?: FindQuery | null;
+    late?: string;
+    /** 区画で共有するファイル内検索の語と条件。ターミナルではバー自身が持つ */
+    query?: FindQuery;
     results: FindResults | null;
     /** 探す。backward なら前へ。incremental なら今の一致から広げる（打っている間） */
     onfind: (text: string, options: FindOptions, backward: boolean, incremental: boolean) => void;
     onreplace?: (replacement: string, all: boolean) => void;
     onclose: () => void;
     /** 入力欄にフォーカスを移す（Ctrl+F のたびに増える） */
-    focusRequest: number;
+    focusRequest?: number;
     placeholder: string;
   }
-  let {
-    seed,
-    seedOptions = null,
-    late,
-    current = null,
-    results,
-    onfind,
-    onreplace,
-    onclose,
-    focusRequest,
-    placeholder,
-  }: Props = $props();
+  let { seed = "", late = "", query, results, onfind, onreplace, onclose, focusRequest, placeholder }: Props = $props();
 
-  let text = $state("");
+  let terminalFind = $state<FindQuery>({ text: "", caseSensitive: false, wholeWord: false, regex: false });
+  const search = $derived(query ?? terminalFind);
   let acceptLate = false;
   let focusedRequest: number | undefined;
-  let options = $state<FindOptions>({ caseSensitive: false, wholeWord: false, regex: false });
   let input = $state<HTMLInputElement>();
   let replacing = $state(false);
   let replacement = $state("");
@@ -50,54 +37,45 @@
     untrack(() => {
       acceptLate = !seed;
       if (!seed) return;
-      text = seed;
-      if (seedOptions) options = { ...seedOptions };
-      onfind(text, { ...options }, false, true);
+      updateFind({ ...terminalFind, text: seed });
     });
-    void tick().then(() => {
-      input?.focus();
-      input?.select();
-    });
+    void tick().then(focus);
   });
 
   $effect(() => {
     const s = late;
     untrack(() => {
       if (!s || !acceptLate) return;
-      acceptLate = false;
-      text = s;
-      onfind(text, { ...options }, false, true);
+      updateFind({ ...terminalFind, text: s });
       // 続けて打てば置き換わるよう選んでおく
       void tick().then(() => input?.select());
     });
   });
 
-  $effect(() => {
-    if (!current) return;
-    const { text: query, caseSensitive, wholeWord, regex } = current;
-    acceptLate = false;
-    text = query;
-    options = { caseSensitive, wholeWord, regex };
-  });
+  export function focus() {
+    input?.focus();
+    input?.select();
+  }
 
-  function updateFind() {
+  function updateFind(next: FindQuery) {
     acceptLate = false;
-    onfind(text, { ...options }, false, true);
+    if (!query) terminalFind = next;
+    const { text, ...options } = next;
+    onfind(text, options, false, true);
   }
 
   function edit(e: Event & { currentTarget: HTMLInputElement }) {
-    text = e.currentTarget.value;
-    updateFind();
+    updateFind({ ...search, text: e.currentTarget.value });
   }
 
   function toggleOption(option: keyof FindOptions) {
-    options[option] = !options[option];
-    updateFind();
+    updateFind({ ...search, [option]: !search[option] });
   }
 
   function find(backward: boolean) {
     acceptLate = false;
-    onfind(text, { ...options }, backward, false);
+    const { text, ...options } = search;
+    onfind(text, options, backward, false);
   }
 
   /** バーのボタンにフォーカスがあっても、Esc で閉じ、Ctrl+F で入力欄に戻る */
@@ -108,8 +86,7 @@
     } else if (isFindKey(e)) {
       // WebView のページ内検索を出さない
       e.preventDefault();
-      input?.focus();
-      input?.select();
+      focus();
     }
   }
 
@@ -132,8 +109,8 @@
   }
 
   function countLabel(): string {
-    if (!text) return "";
-    if (!results || results.count === 0) return tr("結果なし");
+    if (!search.text || !results) return "";
+    if (results.count === 0) return tr("結果なし");
     if (results.more) return tr("{0} 件以上", results.count);
     if (results.index < 0) return tr("{0} 件", results.count);
     return `${results.index + 1}/${results.count}`;
@@ -162,22 +139,22 @@
     {/if}
     <input
       bind:this={input}
-      value={text}
+      value={search.text}
       oninput={edit}
       onkeydown={onKey}
       {placeholder}
       spellcheck="false"
       autocomplete="off"
     />
-    {@render option(options.caseSensitive, "Aa", tr("大文字と小文字を区別する"), () => toggleOption("caseSensitive"))}
-    {@render option(options.wholeWord, "ab", tr("単語単位で探す"), () => toggleOption("wholeWord"))}
-    {@render option(options.regex, ".*", tr("正規表現"), () => toggleOption("regex"))}
-    <span class="count" class:none={!!text && (!results || results.count === 0)}>{countLabel()}</span>
+    {@render option(search.caseSensitive, "Aa", tr("大文字と小文字を区別する"), () => toggleOption("caseSensitive"))}
+    {@render option(search.wholeWord, "ab", tr("単語単位で探す"), () => toggleOption("wholeWord"))}
+    {@render option(search.regex, ".*", tr("正規表現"), () => toggleOption("regex"))}
+    <span class="count" class:none={!!search.text && results?.count === 0}>{countLabel()}</span>
     <button
       class="nav"
       onkeydown={onButtonKey}
       title={tr("前へ（Shift+Enter）")}
-      disabled={!text}
+      disabled={!search.text}
       onclick={() => find(true)}
     >
       ↑
@@ -186,7 +163,7 @@
       class="nav"
       onkeydown={onButtonKey}
       title={tr("次へ（Enter）")}
-      disabled={!text}
+      disabled={!search.text}
       onclick={() => find(false)}
     >
       ↓

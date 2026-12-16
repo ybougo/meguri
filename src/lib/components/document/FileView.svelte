@@ -2,9 +2,19 @@
   import { tr } from "$lib/i18n/i18n.svelte";
   import { EditorState, Text } from "@codemirror/state";
   import { EditorView } from "@codemirror/view";
-  import { onMount, untrack } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { revealLine, selectedLines, viewerExtensions } from "$lib/editor/editor";
-  import { applyFind, clearFind, currentFind, findResults, replaceFind, showMatch } from "$lib/editor/find";
+  import {
+    applyFind,
+    clearFind,
+    clearWorkspaceFind,
+    currentFind,
+    findResults,
+    reloadFindState,
+    replaceFind,
+    showWorkspaceMatch,
+    syncFileFind,
+  } from "$lib/editor/find";
   import type { FindOptions, FindQuery, FindResults } from "$lib/domain/find";
   import FindBar from "$lib/components/common/FindBar.svelte";
   import AgentNote from "$lib/components/document/AgentNote.svelte";
@@ -28,6 +38,9 @@
     reveal: number;
     /** 全文検索から開いたときの探した語。強調して、行の一致を選ぶ */
     find: FindQuery | null;
+    /** 区画で引き継ぐファイル内検索。null なら検索バーを閉じている */
+    fileFind: FindQuery | null;
+    onfilefind: (query: FindQuery | null) => void;
     oncopy: (text: string, what: string) => void;
     /** 保存していない変更があるかが変わった */
     ondirty: (dirty: boolean) => void;
@@ -51,6 +64,8 @@
     line,
     reveal,
     find,
+    fileFind,
+    onfilefind,
     oncopy,
     ondirty,
     active,
@@ -75,21 +90,28 @@
   let host: HTMLDivElement;
   let view: EditorView | null = null;
 
-  /**
-   * 検索のバー（Ctrl+F）。開いていなければ null。seed は入れる文字と条件（選んでいた 1 行、なければ今探している語）、
-   * focus は Ctrl+F のたびに増やす
-   */
-  let finding = $state<{ seed: string; seedOptions: FindOptions | null; focus: number } | null>(null);
-  let sidebarFind = $state<FindQuery | null>(null);
+  let findBar = $state<{ focus(): void }>();
   let findState = $state<FindResults | null>(null);
 
   function openFind(seed: string) {
-    const current = view && currentFind(view);
-    finding = { seed, seedOptions: current, focus: (finding?.focus ?? -1) + 1 };
-    if (view) findState = findResults(view);
+    const current = fileFind ?? (view && currentFind(view));
+    onFind(
+      seed || current?.text || "",
+      {
+        caseSensitive: current?.caseSensitive ?? false,
+        wholeWord: current?.wholeWord ?? false,
+        regex: current?.regex ?? false,
+      },
+      false,
+      true,
+    );
+    void tick().then(() => {
+      if (active) findBar?.focus();
+    });
   }
 
   function onFind(text: string, options: FindOptions, backward: boolean, incremental: boolean) {
+    if (incremental) onfilefind({ text, ...options });
     if (!view) return;
     applyFind(view, text, options, backward ? "prev" : incremental ? "near" : "next");
     findState = findResults(view);
@@ -101,25 +123,22 @@
     findState = findResults(view);
   }
 
-  /** 検索のバーを閉じ、強調を消してエディタにキー入力を戻す */
+  /** 検索のバーを閉じる。バーが閉じていれば全文検索の下線を消す */
   function closeFind(): boolean {
-    if (!view || (!finding && !currentFind(view))) return false;
-    finding = null;
-    sidebarFind = null;
+    if (!fileFind) return view ? clearWorkspaceFind(view) : false;
+    onfilefind(null);
     findState = null;
-    clearFind(view);
-    view.focus();
+    if (view) {
+      clearFind(view);
+      view.focus();
+    }
     return true;
   }
 
-  /** 行に移る。全文検索から開いたときは、探した語を強調してその行の一致を選ぶ */
+  /** 行に移る。全文検索から開いたときは、探した語に下線を引く */
   function goToLine(v: EditorView, target: number, query: FindQuery | null) {
-    if (query) showMatch(v, query, target);
+    if (query) showWorkspaceMatch(v, query, target);
     else revealLine(v, target);
-    if (finding) {
-      if (query) sidebarFind = { ...query };
-      findState = findResults(v);
-    }
   }
   let closed = false;
   /** 最後に読んだ・保存した中身（保存していない変更があるかの判定に使う） */
@@ -185,7 +204,7 @@
           },
         }),
         EditorView.updateListener.of((u) => {
-          if (finding && (u.selectionSet || u.docChanged)) findState = findResults(u.view);
+          if (fileFind && active && (u.selectionSet || u.docChanged)) findState = findResults(u.view);
           if (u.docChanged && saved) setDirty(!u.state.doc.eq(saved));
           if (u.selectionSet || u.docChanged) {
             const lines = selectedLines(u.state);
@@ -197,17 +216,15 @@
     selection = null;
     if (view) {
       const top = view.scrollDOM.scrollTop;
-      // 状態を作り直すと検索も消えるので、探していた語の強調を戻す
-      const kept = currentFind(view);
-      view.setState(state);
-      if (kept) applyFind(view, kept.text, kept, "none");
-      if (finding) findState = findResults(view);
+      reloadFindState(view, state);
       view.scrollDOM.scrollTop = top;
       note = tr("読み直しました {0}", new Date().toLocaleTimeString());
     } else {
       view = new EditorView({ parent: host, state });
       if (line) goToLine(view, line, find);
     }
+    if (active) syncFileFind(view, fileFind);
+    findState = active && fileFind ? findResults(view) : null;
     readOnly = file.lossy;
     applyOriginal();
     saved = view.state.doc;
@@ -310,6 +327,17 @@
     2000,
   );
 
+  // 別のファイルから戻ったときも、区画で現在選んでいる語を使う
+  $effect(() => {
+    const query = fileFind;
+    if (!active) return;
+    untrack(() => {
+      if (view && (syncFileFind(view, query) || findState === null)) {
+        findState = query ? findResults(view) : null;
+      }
+    });
+  });
+
   // 同じファイルを開き直したら（同じ行でも、スクロールした後なら）、その行に移る
   $effect(() => {
     void reveal;
@@ -374,17 +402,14 @@
   {#if error}<p class="error">{error}</p>{/if}
   <div class="editor-area">
     <div class="editor" bind:this={host}></div>
-    {#if finding}
+    {#if fileFind}
       <FindBar
-        seed={finding.seed}
-        seedOptions={finding.seedOptions}
-        late=""
-        current={sidebarFind}
+        bind:this={findBar}
+        query={fileFind}
         results={findState}
         onfind={onFind}
         onreplace={readOnly ? undefined : onReplace}
         onclose={closeFind}
-        focusRequest={finding.focus}
         placeholder={tr("ファイルの中を検索")}
       />
     {/if}

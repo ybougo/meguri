@@ -180,7 +180,7 @@ export abstract class WorkspaceBase {
   }
 
   protected newPane(repoId: number, path: string): Pane {
-    this.panes.push({ id: newId(), repoId, path, activeTermId: null, docs: [], activeDocId: null });
+    this.panes.push({ id: newId(), repoId, path, activeTermId: null, docs: [], activeDocId: null, fileFind: null });
     return this.panes[this.panes.length - 1];
   }
 
