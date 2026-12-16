@@ -49,8 +49,12 @@ export abstract class WorkspacePersistence extends WorkspaceRepoActions {
 
   /** 保存したリポジトリと区画の並びを開き直す。ターミナルは区画に出す worktree の分だけ開く */
   async restore(entries: RepoEntry[], active: number | null, saved: SavedLayout | null) {
+    // ホームを `~` のまま保存していたら（初めての起動で開いたもの）、ホームの絶対パスにする。区画もパスで結び付くので、
+    // ターミナルを開く前に合わせる
+    const homeOf = (distro: string | null, path: string) =>
+      path === "~" && this.defaultHome && this.sameDistro(distro, null) ? this.defaultHome : path;
     for (const e of entries) {
-      this.list.push(this.newRepo(e.distro, e.path, e.selected ?? e.path));
+      this.list.push(this.newRepo(e.distro, homeOf(e.distro, e.path), homeOf(e.distro, e.selected ?? e.path)));
     }
     await Promise.all(this.list.map((r) => this.refresh(r.id)));
 
@@ -67,8 +71,9 @@ export abstract class WorkspacePersistence extends WorkspaceRepoActions {
           bySavedIndex.push(null);
           return null;
         }
-        const pane = this.newPane(repo.id, saved.path);
-        shows.push({ pane, saved });
+        const path = homeOf(repo.distro, saved.path);
+        const pane = this.newPane(repo.id, path);
+        shows.push({ pane, saved: { ...saved, path } });
         bySavedIndex.push(pane.id);
         return { kind: "pane", id: pane.id };
       }

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AppSettings } from "$lib/ipc/settings";
+import type { Repo } from "$lib/state/repos.svelte";
 import { Preferences, type SavedWorkspace, type SettingsBackend } from "$lib/state/preferences.svelte";
 
 // 表示言語と明るさは document に書くので、ここでは何もしない
@@ -10,6 +11,7 @@ const workspace: SavedWorkspace = {
   entries: () => ({ repos: [], active: null, layout: null }),
   sameDistro: (a, b) => a === b,
   defaultDistro: "Ubuntu",
+  defaultHome: null,
 };
 
 const stored: AppSettings = {
@@ -43,6 +45,49 @@ describe("画面の設定", () => {
     expect(prefs.sidebarWidth).toBe(180);
     expect(prefs.diffMode).toBe("unified");
     expect(prefs.agentCli).toBe("claude");
+  });
+
+  it("~ のまま保存した起動プリセットは、ディストリビューションの指定を変えずにホームの絶対パスのものにする", async () => {
+    let defaultDistro = "Ubuntu";
+    const home: SavedWorkspace = {
+      ...workspace,
+      sameDistro: (a, b) => (a ?? defaultDistro) === (b ?? defaultDistro),
+      defaultHome: "/home/me",
+    };
+    const dev = { name: "dev", command: "bin/dev" };
+    const log = { name: "log", command: "tail -f log" };
+    const test = { name: "test", command: "make test" };
+    const prefs = new Preferences(
+      home,
+      backend(async () => ({
+        ...stored,
+        terminal_presets: [
+          { distro: "Ubuntu", path: "~", presets: [dev, log] },
+          { distro: null, path: "/home/me", presets: [dev] },
+          { distro: null, path: "~", presets: [dev, test] },
+          { distro: "Debian", path: "~", presets: [dev] },
+          // ホームと関係のない組は、既定と同じディストリビューションでもまとめない
+          { distro: null, path: "/work", presets: [dev] },
+          { distro: "Ubuntu", path: "/work", presets: [test] },
+        ],
+      })),
+      vi.fn(),
+    );
+    await prefs.load();
+    expect(prefs.terminalPresets).toEqual([
+      { distro: null, path: "/home/me", presets: [dev, test] },
+      { distro: "Debian", path: "~", presets: [dev] },
+      { distro: null, path: "/work", presets: [dev] },
+      { distro: "Ubuntu", path: "/work", presets: [test] },
+      { distro: "Ubuntu", path: "/home/me", presets: [dev, log] },
+    ]);
+
+    // メニューには、当たる組をまとめて出す
+    const homeTab = { distro: null, path: "/home/me" } as Repo;
+    expect(prefs.presetsFor(homeTab)).toEqual([dev, test, log]);
+    // 既定を変えると、Ubuntu を名前で書いた組は当たらなくなる
+    defaultDistro = "Debian";
+    expect(prefs.presetsFor(homeTab)).toEqual([dev, test]);
   });
 
   it("読み終えるまでは保存しない", async () => {

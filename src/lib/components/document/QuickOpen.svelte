@@ -2,6 +2,13 @@
   /** worktree ごとのファイルの一覧（30 秒は使い回す。画面の描き直しには使わない） */
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
   const cache = new Map<string, { at: number; files: string[] }>();
+  /**
+   * worktree ごとの、いちばん新しい取得の番号。遅れて届いた前の取得の一覧で、使い回す一覧を上書きしない
+   * （ダイアログを閉じて開き直した後に届くこともあるので、ダイアログの外で持つ）
+   */
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  const latest = new Map<string, number>();
+  let requests = 0;
 </script>
 
 <script lang="ts">
@@ -16,11 +23,13 @@
     gitDistro: string | null;
     /** worktree のパス */
     root: string;
+    /** WSL に git がないと分かっている（使い回した一覧は出さず、問い合わせ直して理由を出す。変われば取り直す） */
+    gitMissing: boolean;
     /** 選んだ。path はルートからのパス（/ で始まれば絶対パス） */
     onpick: (path: string, line: number | null) => void;
     onclose: () => void;
   }
-  let { gitDistro, root, onpick, onclose }: Props = $props();
+  let { gitDistro, root, gitMissing, onpick, onclose }: Props = $props();
 
   const LIMIT = 100;
   let files = $state<string[] | null>(null);
@@ -101,23 +110,55 @@
     }
   }
 
-  onMount(() => {
-    input.focus();
+  /** このダイアログで最後に頼んだ取得（遅れて届いた前の取得の結果で、表示を上書きしない） */
+  let request = 0;
+
+  /**
+   * 一覧を取る。`fresh` なら使い回さずに問い合わせ直し、届くまで前の候補を消しておく（git がないと分かった後に、
+   * 古い一覧から開けないように）
+   */
+  function load(fresh: boolean) {
     const key = `${gitDistro ?? ""}:${root}`;
+    if (fresh) {
+      cache.delete(key);
+      files = null;
+      error = "";
+      index = 0;
+    }
     const hit = cache.get(key);
+    const id = ++requests;
+    request = id;
     if (hit && Date.now() - hit.at < 30_000) {
       files = hit.files;
+      error = "";
       return;
     }
+    latest.set(key, id);
     listFiles(gitDistro, root)
       .then((f) => {
-        cache.set(key, { at: Date.now(), files: f });
+        if (latest.get(key) === id) cache.set(key, { at: Date.now(), files: f });
+        if (id !== request) return;
         files = f;
+        error = "";
       })
-      .catch((e) => {
+      .catch((e: unknown) => {
+        if (id !== request) return;
         error = String(e);
         files = [];
       });
+  }
+
+  onMount(() => input.focus());
+
+  // 開いたときに取り、開いている間に git の有無が変わったら（git を入れた・見つからなくなった）取り直す。
+  // git がないと分かっているときは、使い回した一覧を出さずに問い合わせ直して理由を出す
+  let loadedMissing: boolean | null = null;
+  $effect(() => {
+    const missing = gitMissing;
+    if (missing === loadedMissing) return;
+    const first = loadedMissing === null;
+    loadedMissing = missing;
+    load(missing || !first);
   });
 </script>
 

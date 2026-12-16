@@ -2,7 +2,7 @@
   import "$lib/components/common/tabs.css";
   import { getLanguage, setLanguage, tr } from "$lib/i18n/i18n.svelte";
   import { getTheme, setTheme, THEMES, type Theme } from "$lib/state/theme.svelte";
-  import { baseName, termsMark, type Repos } from "$lib/state/repos.svelte";
+  import { baseName, gitMissingText, termsMark, type Repos } from "$lib/state/repos.svelte";
   import type { Preferences } from "$lib/state/preferences.svelte";
   import { closeRepo } from "$lib/state/closing";
   import { drag } from "$lib/state/drag.svelte";
@@ -54,6 +54,7 @@
 <nav class="tabs repo-tabs" bind:this={tabsEl}>
   {#each repos.list as r (r.id)}
     {@const mark = termsMark(r.groups.flatMap((g) => g.terms))}
+    {@const warning = r.error || r.fetchError || gitMissingText(r, r.distro ?? defaultDistro ?? "")}
     <div
       class="tab"
       class:active={r.id === repos.activeId}
@@ -70,7 +71,7 @@
     >
       <StatusMark status={mark.status} unread={mark.unread} />
       <span class="label">{baseName(r.path)}</span>
-      {#if r.error || r.fetchError}<span class="warn" title={r.error || r.fetchError}>⚠</span>{/if}
+      {#if warning}<span class="warn" title={warning}>⚠</span>{/if}
       <button
         class="close"
         title={tr("閉じる")}

@@ -133,7 +133,9 @@ pub async fn list_files(app: tauri::AppHandle, distro: Option<String>, path: Str
     let output = wslcmd::run_async(args, None, wslcmd::QUERY_TIMEOUT).await?;
     if !output.status.success() {
         let stderr = wslcmd::failure(&app, "list_files", &output);
-        return Err(if stderr.contains("not a git repository") {
+        return Err(if meguri_core::git::is_command_missing(output.status.code()) {
+            "WSL に git が見つからないので一覧を出せません。左の一覧の「ファイル」から開いてください".into()
+        } else if stderr.contains("not a git repository") {
             "git のリポジトリではないので一覧を出せません。左の一覧の「ファイル」から開いてください".into()
         } else {
             stderr.into()

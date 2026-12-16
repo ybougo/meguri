@@ -292,4 +292,18 @@ export const english = {
   "{0} との分岐点 {1} から": "Since merge base {1} with {0}",
   "origin/HEAD・origin/main・main などを探しました": "Looked for origin/HEAD, origin/main, main and others",
   比べるブランチが見つかりません: "No branch to compare with",
+  "{0} に git が見つかりません": "git not found in {0}",
+  "branch・worktree・変更の一覧・fetch などの git の機能は使えません。ターミナルとファイルは使えます。":
+    "git features such as branch, worktree, changes and fetch are unavailable. Terminals and files still work.",
+  "このディストリビューションでは、次のコマンドで入れられます:": "You can install it in this distribution with:",
+  ターミナルで入れる: "Install in a terminal",
+  "ディストリビューションのパッケージ管理で git を入れてください。":
+    "Install git with the distribution's package manager.",
+  "入れると、git の機能を自動で使えるようになります。": "Once installed, git features become available automatically.",
+  "git のインストール": "Install git",
+  "このフォルダは git のリポジトリ {0} の中にあります。git の機能は、リポジトリを開くと使えます。":
+    "This folder is inside the git repository {0}. Open the repository to use git features.",
+  リポジトリを開く: "Open repository",
+  リポジトリを開けません: "Unable to open the repository",
+  "git のリポジトリ {0} の中": "Inside git repository {0}",
 };

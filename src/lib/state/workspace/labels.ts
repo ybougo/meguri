@@ -42,6 +42,11 @@ export function currentWorktree(repo: Repo): Worktree | null {
   return s?.kind === "repo" ? (s.worktrees.find((w) => w.path === repo.selected) ?? null) : null;
 }
 
+/** WSL に git がないときの知らせ（git の管理外のフォルダとは分けて出す）。git があれば null */
+export function gitMissingText(repo: Repo, distro: string): string | null {
+  return repo.status?.kind === "git_missing" ? tr("{0} に git が見つかりません", distro || "WSL") : null;
+}
+
 /** エラーの理由の 1 行（git の `fatal:` / `error:` の行、なければ最初の行） */
 export function errorLine(e: unknown): string {
   const lines = String(e).split("\n");

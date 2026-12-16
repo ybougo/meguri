@@ -7,12 +7,13 @@
   import type { AgentCli } from "$lib/domain/agent";
   import type { ChangesScope } from "$lib/domain/changes";
   import { stash, stashesOf, type BranchMenuContext } from "$lib/state/branchMenu";
-  import { currentWorktree, type Repo, type Repos } from "$lib/state/repos.svelte";
+  import { currentWorktree, gitMissingText, type Repo, type Repos } from "$lib/state/repos.svelte";
   import ContextMenu from "$lib/components/common/ContextMenu.svelte";
   import FileTree from "$lib/components/sidebar/FileTree.svelte";
   import ChangesList from "$lib/components/sidebar/ChangesList.svelte";
   import BranchList, { newBranchListView } from "$lib/components/sidebar/BranchList.svelte";
   import WorktreeList from "$lib/components/sidebar/WorktreeList.svelte";
+  import GitMissing from "$lib/components/sidebar/GitMissing.svelte";
   import SidebarHeader from "$lib/components/sidebar/SidebarHeader.svelte";
 
   interface Props {
@@ -36,6 +37,8 @@
   let changesScope = $state<ChangesScope>("head");
 
   const isGit = $derived(repo.status?.kind === "repo");
+  /** WSL に git がないときの知らせ */
+  const gitMissing = $derived(gitMissingText(repo, repos.distroName(repo.id)));
   const current = $derived(currentWorktree(repo));
   /** フォーカスしている区画で出しているファイル・差分（一覧で目印を付ける） */
   const activeDoc = $derived(repos.activeDoc(repos.focusedPane));
@@ -78,6 +81,23 @@
   />
   {#if repo.error}<p class="error" title={repo.error}>{repo.error}</p>{/if}
   {#if repo.fetchError}<p class="error" title={repo.fetchError}>{tr("fetch に失敗:")} {repo.fetchError}</p>{/if}
+  {#if repo.enclosingRepo}
+    <p class="info">
+      {tr(
+        "このフォルダは git のリポジトリ {0} の中にあります。git の機能は、リポジトリを開くと使えます。",
+        repo.enclosingRepo,
+      )}
+      <button onclick={() => void repos.openEnclosingRepo(repo.id)}>{tr("リポジトリを開く")}</button>
+    </p>
+  {/if}
+  {#if gitMissing && repo.status?.kind === "git_missing"}
+    <GitMissing
+      text={gitMissing}
+      install={repo.status.install}
+      oninstall={() => repos.installGit(repo.id)}
+      oncopy={(text) => repos.copy(text, tr("コマンド"))}
+    />
+  {/if}
 
   {#if mode === "files"}
     <FileTree
@@ -129,6 +149,18 @@
     min-height: 0;
     border-right: 1px solid var(--border);
     background: var(--sidebar);
+  }
+  .info {
+    margin: 0 8px 6px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--info) 12%, transparent);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .info button {
+    display: block;
+    margin-top: 4px;
   }
   .error {
     margin: 0 8px 6px;

@@ -12,6 +12,9 @@ use serde::Serialize;
 ///
 /// 出力は NUL 区切りのフィールドの並び:
 /// - `NODIR` / `NOGIT`
+/// - `NOGITCMD` ディストリビューションの種類（`/etc/os-release` の `ID` と `ID_LIKE` を空白でつないだもの）。
+///   アプリが git を動かすのと同じ環境（`wsl.exe -e`。ログインシェルではない）に git がない。git の管理外の
+///   フォルダ（`NOGIT`）と見分けるため、git を動かす前に調べる
 /// - `REPO` 共通の .git ディレクトリ, 指定フォルダの作業ツリーのルート
 /// - worktree ごとに `WT` パス, フラグ（d=detached b=bare p=prunable l=locked）, ブランチ, HEAD,
 ///   直前のコミット（`短いハッシュ \x1f 日時 \x1f 件名`）, 上流, `ahead\tbehind`, 上流のコミット（40 桁）,
@@ -28,6 +31,10 @@ export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=fal
 p=$1
 [ "$p" = "~" ] && p=$HOME
 cd -- "$p" 2>/dev/null || { printf 'NODIR\0'; exit 0; }
+if ! command -v git >/dev/null 2>&1; then
+  printf 'NOGITCMD\0%s\0' "$( . /etc/os-release 2>/dev/null; printf '%s %s' "$ID" "$ID_LIKE")"
+  exit 0
+fi
 common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || { printf 'NOGIT\0'; exit 0; }
 top=$(git rev-parse --show-toplevel 2>/dev/null)
 printf 'REPO\0%s\0%s\0' "$common" "$top"
@@ -84,6 +91,11 @@ pub enum RepoStatus {
     NoDir,
     /// git の管理下にない（フォルダ 1 つとして扱う）
     NotGit,
+    /// WSL 側に git がない（git の管理下かは分からない。フォルダ 1 つとして扱い、git の機能は使わない）
+    GitMissing {
+        /// git を入れるコマンド（ディストリビューションの種類から決める）。分からなければ None
+        install: Option<String>,
+    },
     Repo {
         /// 共通の .git ディレクトリ。同じリポジトリかどうかの判定に使う
         common_dir: String,
@@ -195,6 +207,9 @@ pub fn parse_status(stdout: &[u8]) -> Result<RepoStatus, ParseError> {
     match fields.next() {
         Some("NODIR") => return Ok(RepoStatus::NoDir),
         Some("NOGIT") => return Ok(RepoStatus::NotGit),
+        Some("NOGITCMD") => {
+            return Ok(RepoStatus::GitMissing { install: install_command(fields.next().unwrap_or("")) });
+        }
         Some("REPO") => {}
         other => return Err(ParseError(format!("先頭が {other:?}"))),
     }
@@ -239,6 +254,22 @@ pub fn parse_status(stdout: &[u8]) -> Result<RepoStatus, ParseError> {
         }
     }
     Ok(RepoStatus::Repo { common_dir, toplevel, worktrees, branches, remote_branches, stashes })
+}
+
+/// git を入れるコマンド。`os` は `/etc/os-release` の `ID` と `ID_LIKE` を空白でつないだもの（`ubuntu debian` など）。
+/// 先に書いたもの（`ID`）から順に、知っている種類を探す
+fn install_command(os: &str) -> Option<String> {
+    os.split_whitespace().find_map(|id| {
+        let command = match id {
+            "debian" | "ubuntu" => "sudo apt install git",
+            "fedora" | "rhel" | "centos" | "rocky" | "almalinux" | "amzn" | "ol" => "sudo dnf install git",
+            "arch" | "archlinux" | "manjaro" => "sudo pacman -S git",
+            "opensuse" | "suse" | "sles" | "opensuse-leap" | "opensuse-tumbleweed" => "sudo zypper install git",
+            "alpine" => "sudo apk add git",
+            _ => return None,
+        };
+        Some(command.to_owned())
+    })
 }
 
 fn take<'a>(fields: &mut impl Iterator<Item = &'a str>, name: &str) -> Result<String, ParseError> {
@@ -416,8 +447,42 @@ SH\0cccc3333\x1f1700000200\x1fWIP on (no branch): 1234567 x\0";
     fn git_でないフォルダ() {
         assert_eq!(parse_status(b"NOGIT\0").unwrap(), RepoStatus::NotGit);
         assert_eq!(parse_status(b"NODIR\0").unwrap(), RepoStatus::NoDir);
+        assert_eq!(
+            parse_status(b"NOGITCMD\0ubuntu debian\0").unwrap(),
+            RepoStatus::GitMissing { install: Some("sudo apt install git".into()) }
+        );
+        assert_eq!(parse_status(b"NOGITCMD\0 \0").unwrap(), RepoStatus::GitMissing { install: None });
         assert!(parse_status(b"").is_err());
         assert!(parse_status(b"REPO\0/r/.git").is_err());
+    }
+
+    #[test]
+    fn ディストリビューションの種類から_git_を入れるコマンドを決める() {
+        assert_eq!(install_command("linuxmint ubuntu debian").as_deref(), Some("sudo apt install git"));
+        assert_eq!(install_command("rocky rhel centos fedora").as_deref(), Some("sudo dnf install git"));
+        assert_eq!(install_command("opensuse-tumbleweed opensuse suse").as_deref(), Some("sudo zypper install git"));
+        assert_eq!(install_command("arch").as_deref(), Some("sudo pacman -S git"));
+        assert_eq!(install_command("alpine").as_deref(), Some("sudo apk add git"));
+        assert_eq!(install_command("nixos"), None);
+        assert_eq!(install_command(""), None);
+    }
+
+    #[test]
+    fn git_がない環境では_git_の管理外と見分ける() {
+        let sb = Sandbox::new("nogitcmd");
+        sb.git(".", &["init", "-q"]);
+        // bash の組み込みのコマンドだけで調べるので、PATH に何もなくても動く
+        let mut child = std::process::Command::new("/bin/bash")
+            .args(["-s", "--", &sb.path(".")])
+            .env("PATH", sb.path("no-such-dir"))
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        use std::io::Write;
+        child.stdin.take().unwrap().write_all(STATUS_SCRIPT.as_bytes()).unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(matches!(parse_status(&out.stdout).unwrap(), RepoStatus::GitMissing { .. }));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tr } from "$lib/i18n/i18n.svelte";
-  import { currentWorktree, shortRef, type Repo, type Repos } from "$lib/state/repos.svelte";
+  import { currentWorktree, gitMissingText, shortRef, type Repo, type Repos } from "$lib/state/repos.svelte";
   import { relativeTime } from "$lib/domain/time";
 
   interface Props {
@@ -38,6 +38,10 @@
         {tr("変更")}
         {wt.dirty}
       </span>{/if}
+  {:else if repo?.status?.kind === "git_missing"}
+    <span class="item warn">{gitMissingText(repo, repo.distro ?? defaultDistro ?? "")}</span>
+  {:else if repo?.enclosingRepo}
+    <span class="item muted">{tr("git のリポジトリ {0} の中", repo.enclosingRepo)}</span>
   {:else if repo}
     <span class="item muted">{tr("git の管理外")}</span>
   {/if}
@@ -142,6 +146,10 @@
   }
   .muted {
     opacity: 0.85;
+  }
+  /* WSL に git がない（左の一覧に入れ方を出す） */
+  .warn {
+    color: var(--warn);
   }
   .spacer {
     flex: 1;

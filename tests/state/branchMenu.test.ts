@@ -56,6 +56,7 @@ function repo(w: Worktree, over: Partial<Repo> = {}): Repo {
     distro: null,
     path: "/r",
     status,
+    enclosingRepo: null,
     error: "",
     fetchError: "",
     fetchedAt: null,

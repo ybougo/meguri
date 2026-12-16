@@ -37,6 +37,9 @@ export abstract class WorkspaceBase {
   /** 既定のディストリビューション名（distro が null のリポジトリと同じものか比べるのに使う） */
   defaultDistro: string | null = null;
 
+  /** 既定のディストリビューションのホームの絶対パス（`~` の代わりに使う。ファイルの一覧は `~` を読めない） */
+  defaultHome: string | null = null;
+
   /** 設定を保存したいときに呼ばれる */
   onchange: () => void = () => {};
 
@@ -165,6 +168,7 @@ export abstract class WorkspaceBase {
       distro,
       path,
       status: null,
+      enclosingRepo: null,
       error: "",
       fetchError: "",
       fetchedAt: null,

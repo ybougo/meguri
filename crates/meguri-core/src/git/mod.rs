@@ -54,6 +54,12 @@ pub(crate) fn with_git_env<'a>(argv: &[&'a str]) -> Vec<&'a str> {
     with_env
 }
 
+/// [`git_args`] で動かした git の終了コードが、git が見つからなかったこと（`env` の 127）を示すか。
+/// `wsl.exe` は WSL 側のプロセスの終了コードをそのまま返す
+pub fn is_command_missing(code: Option<i32>) -> bool {
+    code == Some(127)
+}
+
 pub fn fetch_args(distro: Option<&str>, path: &str) -> Result<Vec<String>, WslError> {
     git_args(distro, path, &["fetch", "--quiet"])
 }
@@ -71,6 +77,19 @@ mod tests {
         }
         let git = args.iter().position(|a| a == "git").unwrap();
         assert!(args.iter().position(|a| a == "GIT_CONFIG_COUNT=2").unwrap() < git, "env の後に git");
+    }
+
+    #[test]
+    fn git_が見つからないことを終了コードで見分ける() {
+        let args = fetch_args(None, "/r").unwrap();
+        let env = args.iter().position(|a| a == "env").unwrap();
+        let out = std::process::Command::new("/usr/bin/env")
+            .args(&args[env + 1..])
+            .env("PATH", "/meguri-no-such-dir")
+            .output()
+            .unwrap();
+        assert!(is_command_missing(out.status.code()), "{:?}", out.status);
+        assert!(!is_command_missing(Some(128)));
     }
 
     #[test]

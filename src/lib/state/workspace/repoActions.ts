@@ -6,6 +6,7 @@ import { paneIds } from "$lib/domain/layout";
 import { agentCommand, conflictPrompt, type AgentCli } from "$lib/domain/agent";
 import { errorLine } from "./labels";
 import { WorkspaceDocuments } from "./documents";
+import { repoRoots } from "./status";
 
 /** リポジトリを開く・閉じる、git の操作（pull・reset・切り替え・stash・破棄など） */
 export abstract class WorkspaceRepoActions extends WorkspaceDocuments {
@@ -41,13 +42,7 @@ export abstract class WorkspaceRepoActions extends WorkspaceDocuments {
       }
     }
 
-    // .git の中や bare のリポジトリを開いたときは作業ツリーのルートがない（toplevel が空）。そのときは
-    // メインの作業ツリー（bare ならほかの worktree）を選び、どれもなければ開いたフォルダのままにする
-    const worktrees = status?.kind === "repo" ? status.worktrees.filter((w) => !w.bare) : [];
-    const main = worktrees.find((w) => w.is_main);
-    const toplevel = status?.kind === "repo" ? status.toplevel : "";
-    const path = main?.path ?? (toplevel || loc.path);
-    const selected = toplevel || main?.path || worktrees[0]?.path || loc.path;
+    const { path, selected } = repoRoots(status, loc.path);
     const repo = this.newRepo(loc.distro, path, selected);
     repo.error = error;
     this.list.push(repo);
@@ -187,6 +182,27 @@ export abstract class WorkspaceRepoActions extends WorkspaceDocuments {
       { op: "track", remote_branch: remoteBranch },
       tr("「{0}」に切り替え", remoteBranch),
     );
+  }
+
+  /**
+   * WSL に git がないとき、git を入れるコマンドを新しいターミナルで動かす（sudo のパスワードはそこで聞かれる）。
+   * 入れば、定期的な状態の取り直しで git の機能を使えるようになる
+   */
+  installGit(repoId: number) {
+    const repo = this.find(repoId);
+    if (repo?.status?.kind !== "git_missing" || !repo.status.install) return;
+    this.runInTerminal(repoId, repo.selected, repo.status.install, tr("git のインストール"));
+  }
+
+  /** フォルダとして開いているタブを含む git のリポジトリを、別のタブとして開く */
+  async openEnclosingRepo(repoId: number) {
+    const repo = this.find(repoId);
+    if (!repo?.enclosingRepo) return;
+    try {
+      await this.open({ distro: repo.distro, path: repo.enclosingRepo });
+    } catch (e) {
+      this.notifyError(tr("リポジトリを開けません"), e);
+    }
   }
 
   async openGitKraken(repoId: number, path: string) {

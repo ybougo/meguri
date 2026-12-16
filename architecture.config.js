@@ -80,6 +80,7 @@ export const frontend = {
       "ChangesList",
       "BranchList",
       "WorktreeList",
+      "GitMissing",
       "SidebarHeader",
       "Sidebar",
       "SidebarResize",

@@ -97,6 +97,11 @@ export interface Repo {
   /** WSL 側のパス。git ならメインの作業ツリー */
   path: string;
   status: RepoStatus | null;
+  /**
+   * フォルダ 1 つとして開いた後に、git のリポジトリの中と分かった（開いたときは git がなかった）ときの、
+   * リポジトリの作業ツリーのルート。git の機能はそのリポジトリを開くと使える
+   */
+  enclosingRepo: string | null;
   /** 状態を取れなかったときのエラー */
   error: string;
   fetchError: string;

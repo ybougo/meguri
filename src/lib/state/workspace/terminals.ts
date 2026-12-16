@@ -187,13 +187,18 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
     if (t && !t.unread && !this.visible(t)) t.unread = true;
   }
 
-  /**
-   * worktree の新しいターミナルでコマンド（依頼文を渡してエージェントを起動する）を動かす。その worktree を出している
-   * 区画にターミナルがあればそこに、なければ下に区画を足して開く。
-   * 起動プリセットと同じく、プロンプトを出す前にシェルの引数として実行する（シェルに打ち込むと、エージェントが
-   * 画面を描くまでの間、長いコマンドが見えてしまう）。タブには CLI の名前を出す
-   */
+  /** 依頼文を渡してエージェントを起動する（{@link runInTerminal}）。タブには CLI の名前を出す */
   startAgent(repoId: number, path: string, cli: AgentCli, command: string) {
+    this.runInTerminal(repoId, path, command, AGENT_NAMES[cli]);
+  }
+
+  /**
+   * worktree の新しいターミナルでコマンドを動かす。その worktree を出している区画にターミナルがあればそこに、
+   * なければ下に区画を足して開く。
+   * 起動プリセットと同じく、プロンプトを出す前にシェルの引数として実行する（シェルに打ち込むと、エージェントが
+   * 画面を描くまでの間、長いコマンドが見えてしまう）。タブには `name` を出す
+   */
+  runInTerminal(repoId: number, path: string, command: string, name: string) {
     const focused = this.focusedPane;
     if (!this.find(repoId) || !focused || !this.layout) return;
     const showing = this.panes.filter((p) => p.repoId === repoId && p.path === path);
@@ -205,7 +210,7 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
       this.layout = insertPane(this.layout, focused.id, "bottom", pane.id);
       this.show(pane, repoId, path, "never");
     }
-    this.addTerminal(pane.id, command, AGENT_NAMES[cli]);
+    this.addTerminal(pane.id, command, name);
     this.focusPane(pane.id);
   }
 }

@@ -13,7 +13,7 @@ export interface SettingsBackend {
 }
 
 /** 設定と一緒に保存する、開いているリポジトリと区画の並び（Repos のうち使うところだけ） */
-export type SavedWorkspace = Pick<Repos, "entries" | "sameDistro" | "defaultDistro">;
+export type SavedWorkspace = Pick<Repos, "entries" | "sameDistro" | "defaultDistro" | "defaultHome">;
 
 /** 左の一覧の幅の下限（px） */
 export const SIDEBAR_MIN = 180;
@@ -76,8 +76,30 @@ export class Preferences {
     this.sidebarWidth = Math.max(SIDEBAR_MIN, settings.sidebar_width);
     this.diffMode = toDiffMode(settings.diff_mode);
     this.agentCli = AGENT_CLIS.find((c) => c === settings.agent_cli) ?? "claude";
-    this.terminalPresets = settings.terminal_presets;
+    this.terminalPresets = this.presetsWithHome(settings.terminal_presets);
     return settings;
+  }
+
+  /**
+   * `~` のまま保存した起動プリセット（初めての起動で開いたホームのもの）を、ホームの絶対パスのものにする。
+   * 開き直すときにタブのパスをホームの絶対パスにするので、合わせないと見つからない。
+   * ディストリビューションの指定（名前で書いたものか、既定か）は変えない。既定を変えると別のものになるため。
+   * 指定まで同じホームの絶対パスのものがあるときだけ、そちらに足す（同じ名前とコマンドのものは足さない）
+   */
+  private presetsWithHome(entries: RepoTerminalPresets[]): RepoTerminalPresets[] {
+    const home = this.workspace.defaultHome;
+    if (!home) return entries;
+    const isHome = (entry: RepoTerminalPresets) => entry.path === "~" && this.workspace.sameDistro(entry.distro, null);
+    const kept = entries.filter((entry) => !isHome(entry));
+    for (const entry of entries.filter(isHome)) {
+      const same = kept.find((k) => k.path === home && k.distro === entry.distro);
+      if (same) {
+        same.presets = mergePresets(same.presets, entry.presets);
+      } else {
+        kept.push({ ...entry, path: home });
+      }
+    }
+    return kept;
   }
 
   /** 保存をやめる（開き直せなかったときなど。途中まで開いた状態で、保存した設定を上書きしないように） */
@@ -140,17 +162,25 @@ export class Preferences {
     this.scheduleSave();
   }
 
-  /** リポジトリの起動プリセット（ディストリビューションとパスの組で覚えている） */
-  presetsFor(repo: Repo): RepoTerminalPresets | undefined {
-    return this.terminalPresets.find(
+  /** リポジトリに当たる起動プリセットの組（ディストリビューションを名前で書いたものと既定にしたものがあれば両方） */
+  private entriesFor(repo: Repo): RepoTerminalPresets[] {
+    return this.terminalPresets.filter(
       (entry) => entry.path === repo.path && this.workspace.sameDistro(entry.distro, repo.distro),
     );
   }
 
-  /** リポジトリの起動プリセットを保存する。空なら消す */
+  /**
+   * リポジトリの起動プリセット（ディストリビューションとパスの組で覚えている）。当たる組が複数あれば、
+   * 書いた順にまとめて出す（同じ名前とコマンドのものは 1 つ）
+   */
+  presetsFor(repo: Repo): TerminalPreset[] {
+    return this.entriesFor(repo).reduce<TerminalPreset[]>((all, entry) => mergePresets(all, entry.presets), []);
+  }
+
+  /** リポジトリの起動プリセットを保存する。空なら消す。まとめて出していた組は、1 つの組にして書く */
   savePresets(repo: Repo, presets: TerminalPreset[]) {
-    const previous = this.presetsFor(repo);
-    this.terminalPresets = this.terminalPresets.filter((entry) => entry !== previous);
+    const previous = this.entriesFor(repo);
+    this.terminalPresets = this.terminalPresets.filter((entry) => !previous.includes(entry));
     if (presets.length > 0) {
       this.terminalPresets.push({ distro: repo.distro ?? this.workspace.defaultDistro, path: repo.path, presets });
     }
@@ -171,4 +201,10 @@ export class Preferences {
       terminal_presets: this.terminalPresets,
     };
   }
+}
+
+/** `extra` のうち、`base` に同じ名前とコマンドのものがないものを後ろに足す */
+function mergePresets(base: TerminalPreset[], extra: TerminalPreset[]): TerminalPreset[] {
+  const added = extra.filter((p) => !base.some((q) => q.name === p.name && q.command === p.command));
+  return [...base, ...added];
 }

@@ -59,6 +59,7 @@
       try {
         home = await wslHome();
         repos.defaultDistro = home.distro;
+        repos.defaultHome = home.home;
         void gitKrakenAvailable().then((v) => (repos.hasGitKraken = v));
       } catch (e) {
         error = String(e);
@@ -73,8 +74,9 @@
           prefs.blockSaving(tr("前回の画面を開き直せないので、このあいだの変更は保存しません: {0}", e));
         }
       } else {
-        // 初めての起動（と設定を読めなかったとき）はホームを開く
-        await repos.open({ distro: null, path: "~" }).catch((e) => (error = String(e)));
+        // 初めての起動（と設定を読めなかったとき）はホームを開く。git のリポジトリでなければ開いたパスをそのまま使い、
+        // ファイルの一覧は絶対パスしか読めないので、分かっていればホームの絶対パスで開く
+        await repos.open({ distro: null, path: home?.home ?? "~" }).catch((e) => (error = String(e)));
       }
       prefs.markLoaded();
       await repos.fetchDue(prefs.fetchIntervalMin);
@@ -195,7 +197,7 @@
       presetMenuItems({
         available,
         checked,
-        custom: prefs.presetsFor(repo)?.presets ?? [],
+        custom: prefs.presetsFor(repo),
         launch: (preset) => {
           // 選ぶまでの間に区画の worktree が変わっていたら開かない
           const current = repos.pane(id);
@@ -367,7 +369,7 @@
     <TerminalPresets
       repoName={baseName(repo.path)}
       repoPath={repo.path}
-      presets={prefs.presetsFor(repo)?.presets ?? []}
+      presets={prefs.presetsFor(repo)}
       onsave={(presets) => prefs.savePresets(repo, presets)}
       onclose={() => (presetEditor = null)}
     />
@@ -377,6 +379,7 @@
     <QuickOpen
       gitDistro={repos.find(fp.repoId)?.distro ?? null}
       root={fp.path}
+      gitMissing={repos.find(fp.repoId)?.status?.kind === "git_missing"}
       onpick={(path, line) => {
         quickOpen = false;
         repos.openFile(path.startsWith("/") ? path : joinPath(fp.path, path), line);

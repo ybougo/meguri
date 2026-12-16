@@ -4,7 +4,11 @@ import type { RemoteBranch } from "./RemoteBranch";
 import type { Stash } from "./Stash";
 import type { Worktree } from "./Worktree";
 
-export type RepoStatus = { "kind": "no_dir" } | { "kind": "not_git" } | { "kind": "repo", 
+export type RepoStatus = { "kind": "no_dir" } | { "kind": "not_git" } | { "kind": "git_missing", 
+/**
+ * git を入れるコマンド（ディストリビューションの種類から決める）。分からなければ None
+ */
+install: string | null, } | { "kind": "repo", 
 /**
  * 共通の .git ディレクトリ。同じリポジトリかどうかの判定に使う
  */

@@ -4,6 +4,34 @@ import { coalesce } from "$lib/state/poll.svelte";
 import type { Repo } from "./types";
 import { WorkspaceBase } from "./base.svelte";
 
+/**
+ * git の状態から、タブのパス（メインの作業ツリー）と選ぶ worktree を決める。`folder` は開いたフォルダ。
+ * .git の中や bare のリポジトリを開いたときは作業ツリーのルートがない（toplevel が空）。そのときは
+ * メインの作業ツリー（bare ならほかの worktree）を選び、どれもなければ開いたフォルダのままにする。git でなければ開いたフォルダ
+ */
+export function repoRoots(status: RepoStatus | null, folder: string): { path: string; selected: string } {
+  const worktrees = status?.kind === "repo" ? status.worktrees.filter((w) => !w.bare) : [];
+  const main = worktrees.find((w) => w.is_main);
+  const toplevel = status?.kind === "repo" ? status.toplevel : "";
+  return {
+    path: main?.path ?? (toplevel || folder),
+    selected: toplevel || main?.path || worktrees[0]?.path || folder,
+  };
+}
+
+/**
+ * フォルダ 1 つとして開いたタブ（開いたときは git がなかった）が、git のリポジトリの中のサブフォルダと分かったら、
+ * そのリポジトリの作業ツリーのルート。そうでなければ null。
+ * git の機能は worktree のルートからのパスを使うので、サブフォルダのままでは使えない。区画とターミナルはパスで
+ * 結び付いているので、後からルートに移すと、動いているターミナルを作り直してしまう。そこで、このタブはフォルダのまま
+ * にして、リポジトリを別に開くよう案内する。git のタブのパスはメインの作業ツリー（bare なら開いたフォルダ）なので当たらない
+ */
+export function enclosingRepo(status: RepoStatus, path: string): string | null {
+  if (status.kind !== "repo" || status.worktrees.some((w) => w.path === path)) return null;
+  const roots = repoRoots(status, path);
+  return roots.path === path ? null : roots.selected;
+}
+
 /** リポジトリの git の状態の取り直しと fetch */
 export abstract class WorkspaceStatus extends WorkspaceBase {
   /** リポジトリごとの、最後に入れ替えた状態の JSON（画面の描き直しには使わない） */
@@ -35,7 +63,8 @@ export abstract class WorkspaceStatus extends WorkspaceBase {
         if (!repo) return;
         try {
           const status = await this.backend.repoStatus(repo.distro, repo.path);
-          this.setRepoStatus(repo, status);
+          repo.enclosingRepo = enclosingRepo(status, repo.path);
+          this.setRepoStatus(repo, repo.enclosingRepo === null ? status : { kind: "not_git" });
           repo.error = status.kind === "no_dir" ? tr("フォルダが見つかりません: {0}", repo.path) : "";
         } catch (e) {
           repo.error = String(e);
