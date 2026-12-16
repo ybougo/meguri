@@ -136,7 +136,15 @@ export interface SavedPane {
 
 export type SavedDoc =
   | { kind: "file"; path: string }
-  | { kind: "diff"; worktree: string; path: string; orig: string | null; status: string };
+  | {
+      kind: "diff";
+      worktree: string;
+      path: string;
+      orig: string | null;
+      status: string;
+      /** 比べる相手（なければ HEAD） */
+      base?: { rev: string; label: string } | null;
+    };
 
 export interface SavedLayout {
   root: SavedNode;

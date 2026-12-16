@@ -78,6 +78,7 @@
             orig={d.orig}
             status={d.status}
             headCommit={repos.headCommitOf(d.repoId, d.worktree)}
+            base={d.base}
             active={rect != null}
             onopen={() => repos.openFile(joinPath(d.worktree, d.path))}
             ondiscard={() =>

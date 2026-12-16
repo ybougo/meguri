@@ -5,7 +5,7 @@
 
 use crate::system::{log, wslcmd};
 use meguri_core::error::AppError;
-use meguri_core::files::{self, Change, DirEntry, FileText, MAX_BYTES};
+use meguri_core::files::{self, BranchChanges, Change, DirEntry, FileText, MAX_BYTES};
 use std::path::PathBuf;
 
 /// WSL のパスを、このプロセスから開けるパスにする（Windows では UNC。開発用の Linux ではそのまま）
@@ -153,13 +153,49 @@ pub async fn git_changes(app: tauri::AppHandle, distro: Option<String>, path: St
     Ok(files::parse_changes(&output.stdout))
 }
 
-/// HEAD のときのファイルの中身。HEAD にない（追加したファイル・コミットがない）ときは None
+/// ブランチの変更（既定のブランチとの分岐点から、今の作業ツリーまでの差）。比べる相手がないときは None
 #[tauri::command]
-pub async fn git_head_text(distro: Option<String>, worktree: String, path: String) -> Result<Option<String>, AppError> {
-    let args = files::show_head_args(distro.as_deref(), &worktree, &path)?;
-    let output = wslcmd::run_async(args, None, wslcmd::QUERY_TIMEOUT).await?;
+pub async fn git_branch_changes(
+    app: tauri::AppHandle,
+    distro: Option<String>,
+    path: String,
+) -> Result<Option<BranchChanges>, AppError> {
+    let args = files::branch_changes_args(distro.as_deref(), &path)?;
+    let output = wslcmd::run_async(args, Some(files::BRANCH_CHANGES_SCRIPT), wslcmd::QUERY_TIMEOUT).await?;
     if !output.status.success() {
+        return Err(wslcmd::failure(&app, "git_branch_changes", &output).into());
+    }
+    Ok(files::parse_branch_changes(&output.stdout)?)
+}
+
+/// rev（`HEAD` かコミットのハッシュ）のときのファイルの中身。そのときになかった（追加したファイル・コミットがない）ときは None。
+/// rev のコミットそのものがないときは not_found、ファイルはあるのに中身を読めないときはエラー
+#[tauri::command]
+pub async fn git_show_text(
+    app: tauri::AppHandle,
+    distro: Option<String>,
+    worktree: String,
+    rev: String,
+    path: String,
+) -> Result<Option<String>, AppError> {
+    let args = files::show_args(distro.as_deref(), &worktree, &rev, &path)?;
+    let output = wslcmd::run_async(args, None, wslcmd::QUERY_TIMEOUT).await?;
+    // コミットそのものがないときは、ファイルがなかった（全体が追加）と見せないようエラーにする
+    if output.status.code() == Some(files::SHOW_NO_COMMIT) {
+        return Err(AppError::not_found(
+            "比べるコミットが見つかりません（履歴を書き換えたのかもしれません）。変更の一覧から差分を開き直してください",
+        ));
+    }
+    // そのコミットにファイルがなかった（追加したファイル）
+    if output.status.code() == Some(files::SHOW_NO_FILE) {
         return Ok(None);
+    }
+    // ファイルはあるのに読めない（オブジェクトが欠けているなど）。なかったとは見せずにエラーにする
+    if !output.status.success() {
+        return Err(wslcmd::failure_or(&app, "git_show_text", &output, |status| {
+            format!("比べる側の中身を読めません（{status}）")
+        })
+        .into());
     }
     if output.stdout.len() as u64 > MAX_BYTES {
         return Err(files::too_large(output.stdout.len() as u64));

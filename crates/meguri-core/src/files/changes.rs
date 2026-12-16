@@ -95,12 +95,6 @@ pub fn parse_changes(stdout: &[u8]) -> Vec<Change> {
     changes
 }
 
-/// HEAD のときのファイルの中身を出す `wsl.exe` の引数。path はリポジトリのルートからのパス
-pub fn show_head_args(distro: Option<&str>, worktree: &str, path: &str) -> Result<Vec<String>, AppError> {
-    let spec = format!("HEAD:{}", check_rel(path)?);
-    Ok(git::git_args(distro, worktree, &["show", &spec])?)
-}
-
 /// 破棄するファイルのパスを検査する。[`check_rel`] に加え、オプションと取り違えないよう `-` 始まりも拒む
 fn check_discard_path(path: &str) -> Result<&str, PathError> {
     match check_rel(path) {
@@ -205,16 +199,6 @@ mod tests {
         assert_eq!(get("added.rs").kind, A);
         assert_eq!(get("conflict.rs").kind, C);
         assert_eq!(c[0].path, "added.rs");
-    }
-
-    #[test]
-    fn head_の中身の引数() {
-        let args = show_head_args(None, "/r", "src/a b.ts").unwrap();
-        assert_eq!(args.last().unwrap(), "HEAD:src/a b.ts");
-        assert_eq!(show_head_args(None, "/r", "-a.ts").unwrap().last().unwrap(), "HEAD:-a.ts");
-        for p in ["", "/etc/passwd", "../x", "a/../../b", "a\nb"] {
-            assert!(show_head_args(None, "/r", p).is_err(), "{p:?}");
-        }
     }
 
     #[test]

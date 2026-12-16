@@ -2,11 +2,13 @@
 //!
 //! ファイルは Windows 側から UNC（`\\wsl.localhost\<distro>\...`）で直接読む（`wsl.exe` を起動しない分速い）。
 //! ここでは、読む場所の検査、バイナリの判定、ファイルの一覧（`git ls-files`）の引数と出力の読み取りを行う。
-//! 変更の一覧と破棄は [`changes`]、ファイルの読み書きは [`io`]。
+//! 変更の一覧と破棄は [`changes`]、ブランチの変更（分岐点との差）とコミットのときの中身は [`branch`]、ファイルの読み書きは [`io`]。
 
+pub mod branch;
 pub mod changes;
 pub mod io;
 
+pub use branch::*;
 pub use changes::*;
 pub use io::*;
 

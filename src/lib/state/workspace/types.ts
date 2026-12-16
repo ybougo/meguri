@@ -1,4 +1,5 @@
 import type { AgentStatus } from "$lib/domain/agentStatus";
+import type { DiffBase } from "$lib/domain/changes";
 import type { Change } from "$lib/ipc/files";
 import type { RepoStatus, Worktree } from "$lib/ipc/git";
 
@@ -58,6 +59,8 @@ export type DocTab =
       orig: string | null;
       /** 変更の種類（M・A・D・R・U・C） */
       status: Change["kind"];
+      /** 比べる相手。null なら HEAD（ブランチの変更から開いたときは分岐点） */
+      base: DiffBase | null;
       dirty: false;
       preview: boolean;
     };

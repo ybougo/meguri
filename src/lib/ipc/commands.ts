@@ -1,4 +1,5 @@
 import type { Channel } from "@tauri-apps/api/core";
+import type { BranchChanges } from "./bindings/BranchChanges";
 import type { Change } from "./bindings/Change";
 import type { DirEntry } from "./bindings/DirEntry";
 import type { FileText } from "./bindings/FileText";
@@ -54,7 +55,11 @@ export interface Commands {
   list_dir: { args: { distro: string; path: string }; result: DirEntry[] };
   list_files: { args: { distro: string | null; path: string }; result: string[] };
   git_changes: { args: { distro: string | null; path: string }; result: Change[] };
-  git_head_text: { args: { distro: string | null; worktree: string; path: string }; result: string | null };
+  git_branch_changes: { args: { distro: string | null; path: string }; result: BranchChanges | null };
+  git_show_text: {
+    args: { distro: string | null; worktree: string; rev: string; path: string };
+    result: string | null;
+  };
   git_discard: { args: { distro: string | null; worktree: string; change: Change }; result: void };
   wsl_home: { args: { distro: string | null }; result: WslHome };
   pick_directory: { args: { distro: string | null; start: string | null }; result: Location | null };
@@ -86,7 +91,8 @@ export const COMMAND_NAMES = {
   list_dir: true,
   list_files: true,
   git_changes: true,
-  git_head_text: true,
+  git_branch_changes: true,
+  git_show_text: true,
   git_discard: true,
   wsl_home: true,
   pick_directory: true,

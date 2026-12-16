@@ -171,4 +171,21 @@ describe("リポジトリと区画", () => {
     expect(repos.focusedPane?.path).toBe("/b");
     expectConsistent(repos);
   });
+  it("差分のタブは比べる相手を覚え、同じファイルを開き直すと相手を替え、保存して開き直しても残す", async () => {
+    await repos.open({ distro: null, path: "/a" });
+    const change = { path: "x.ts", orig: null, kind: "M" as const, staged: false };
+    const base = { rev: "c".repeat(40), label: "origin/main" };
+    repos.openDiff("/a", change, false, base);
+    const docs = () => repos.panes.flatMap((p) => p.docs);
+    expect(docs()).toMatchObject([{ kind: "diff", path: "x.ts", base }]);
+
+    const saved = repos.entries();
+    const reopened = new Repos(fakeBackend());
+    await reopened.restore(saved.repos, saved.active, saved.layout);
+    expect(reopened.panes.flatMap((p) => p.docs)).toMatchObject([{ kind: "diff", path: "x.ts", base }]);
+
+    repos.openDiff("/a", change, false, null);
+    expect(docs()).toMatchObject([{ kind: "diff", path: "x.ts", base: null }]);
+    expectConsistent(repos);
+  });
 });

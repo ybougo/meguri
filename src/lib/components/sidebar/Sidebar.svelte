@@ -5,6 +5,7 @@
   import { relativeTime } from "$lib/domain/time";
   import type { SidebarMode } from "$lib/domain/settings";
   import type { AgentCli } from "$lib/domain/agent";
+  import type { ChangesScope } from "$lib/domain/changes";
   import { stash, stashesOf, type BranchMenuContext } from "$lib/state/branchMenu";
   import { currentWorktree, type Repo, type Repos } from "$lib/state/repos.svelte";
   import ContextMenu from "$lib/components/common/ContextMenu.svelte";
@@ -31,6 +32,8 @@
   let menu = $state<MenuState | null>(null);
   /** branch モードの絞り込みと欄の開閉。モードやリポジトリを切り替えても残す */
   let branchView = $state(newBranchListView());
+  /** 変更の一覧で比べるもの（HEAD・ブランチ）。モードやリポジトリを切り替えても残す */
+  let changesScope = $state<ChangesScope>("head");
 
   const isGit = $derived(repo.status?.kind === "repo");
   const current = $derived(currentWorktree(repo));
@@ -92,7 +95,7 @@
       gitDistro={repo.distro}
       root={repo.selected}
       activePath={activeDoc?.kind === "diff" ? activeDoc.path : null}
-      ondiff={(c, preview) => repos.openDiff(repo.selected, c, preview)}
+      ondiff={(c, preview, base) => repos.openDiff(repo.selected, c, preview, base)}
       onopen={(path) => repos.openFile(path)}
       ondiscard={(c) => repos.discard(repo.id, repo.selected, c)}
       busy={!!repo.busy}
@@ -105,6 +108,7 @@
       popTitle={latestStash ? `${latestStash.subject}（${relativeTime(latestStash.time, now)}）` : ""}
       oncopy={(text, what) => repos.copy(text, what)}
       onmenu={openMenu}
+      bind:scope={changesScope}
     />
   {:else if isGit && mode === "branch"}
     <BranchList {repos} {repo} {current} {now} onmenu={openMenu} bind:view={branchView} />

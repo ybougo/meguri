@@ -278,4 +278,18 @@ export const english = {
   "（detached）": " (detached)",
   手元のブランチ: "Local branches",
   "手元に対応するブランチがない remote のブランチ": "Remote branches with no matching local branch",
+  "{0}（{1} との分岐点）": "{0} (merge base with {1})",
+  "{0} の {1} との分岐点での {2} 行目（作業中のファイルでは消した・書き換えた行）":
+    "Line {2} of {0} at the merge base with {1} (removed or changed in the working file)",
+  "新規ファイル（{0} との分岐点にない）": "New file (not in the merge base with {0})",
+  "削除したファイル（{0} との分岐点の内容）": "Deleted file (contents at the merge base with {0})",
+  "{0} との分岐点 ↔ 作業中のファイル": "Merge base with {0} ↔ working file",
+  比べるもの: "Compare with",
+  "HEAD との差（コミットしていない変更。untracked を含む）": "Changes from HEAD (uncommitted, including untracked)",
+  "既定のブランチとの分岐点からの差（このブランチでコミットしたものと、コミットしていない変更）":
+    "Changes since the merge base with the default branch (commits on this branch and uncommitted changes)",
+  ブランチ: "Branch",
+  "{0} との分岐点 {1} から": "Since merge base {1} with {0}",
+  "origin/HEAD・origin/main・main などを探しました": "Looked for origin/HEAD, origin/main, main and others",
+  比べるブランチが見つかりません: "No branch to compare with",
 };

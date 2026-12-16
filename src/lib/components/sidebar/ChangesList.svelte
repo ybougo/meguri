@@ -5,8 +5,8 @@
   import FileIcon from "$lib/components/common/FileIcon.svelte";
   import { coalesce } from "$lib/state/poll.svelte";
   import { AGENT_CLIS, type AgentCli } from "$lib/domain/agent";
-  import { gitChanges, type Change } from "$lib/ipc/files";
-  import { changeKindLabel, discardQuestion } from "$lib/domain/changes";
+  import { gitBranchChanges, gitChanges, type Change } from "$lib/ipc/files";
+  import { changeKindLabel, discardQuestion, type ChangesScope, type DiffBase } from "$lib/domain/changes";
   import { joinPath, splitPath } from "$lib/domain/paths";
   import type { MenuItem } from "$lib/domain/menu";
 
@@ -17,8 +17,11 @@
     root: string;
     /** 区画で開いている差分（リポジトリのルートからのパス。目印を付ける） */
     activePath: string | null;
-    /** 差分を開く。preview なら仮のタブ（1 回のクリック）、そうでなければ確定（ダブルクリック） */
-    ondiff: (change: Change, preview: boolean) => void;
+    /**
+     * 差分を開く。preview なら仮のタブ（1 回のクリック）、そうでなければ確定（ダブルクリック）。
+     * base は比べる相手（HEAD との差なら null）
+     */
+    ondiff: (change: Change, preview: boolean, base: DiffBase | null) => void;
     onopen: (path: string) => void;
     /** 変更を破棄する（確認は済んでいる）。成功したら null、失敗したら理由の 1 行。終わったら一覧を取り直す */
     ondiscard: (change: Change) => Promise<string | null>;
@@ -39,6 +42,8 @@
     onagentcli: (cli: AgentCli) => void;
     /** conflict しているファイル（リポジトリのルートからのパス）の解決を AI に頼む */
     onask: (files: string[]) => void;
+    /** 比べるもの（bind: で渡す。モードを切り替えても残すため） */
+    scope: ChangesScope;
   }
   let {
     gitDistro,
@@ -57,6 +62,7 @@
     agentCli,
     onagentcli,
     onask,
+    scope = $bindable(),
   }: Props = $props();
 
   /** stash・pop を動かし、終わったら一覧を取り直す（確認は出さない。どちらも元に戻せる） */
@@ -67,18 +73,51 @@
 
   let changes = $state<Change[] | null>(null);
   /** conflict しているファイル（リポジトリのルートからのパス） */
-  const conflicts = $derived((changes ?? []).filter((c) => c.kind === "C").map((c) => c.path));
+  /**
+   * HEAD との差（今の git の状態）。stash できるか・conflict があるかは、表示している比べるものによらずこれで決める
+   * （分岐点との差では、分岐点まで戻した変更は出ず、conflict も M に見えるため）
+   */
+  let headChanges = $state<Change[] | null>(null);
+  /** HEAD との差を取りに行った回数。届いた応答がいちばん新しい取得のものでなければ捨てる（古い状態に戻さない） */
+  let headSeq = 0;
+  const conflicts = $derived((headChanges ?? []).filter((c) => c.kind === "C").map((c) => c.path));
   let error = $state("");
   /** 破棄に失敗した理由（次に破棄するか、worktree が変わるまで出す） */
   let failure = $state("");
   let lastJson = "";
+  /** ブランチの変更で比べた相手（分岐点）。比べる相手が見つからなければ null */
+  let base = $state<DiffBase | null>(null);
+  /** ブランチの変更で、比べる相手のブランチが見つからなかった */
+  let noBase = $state(false);
 
-  /** 一覧を取り直す（5 秒ごとの取り直しと重なっても 1 本ずつ。worktree が途中で変わったら読み直す） */
+  /** 一覧を取り直す（5 秒ごとの取り直しと重なっても 1 本ずつ。worktree や比べるものが途中で変わったら読み直す） */
   const load = coalesce(async () => {
     const at = root;
+    const sc = scope;
     try {
-      const list = await gitChanges(gitDistro, at);
-      if (at !== root) return;
+      // HEAD との差は、届いた時点で反映する（stash・conflict の操作はこちらで決めるので、分岐点との差の
+      // 応答待ちや失敗に巻き込まない）
+      const seq = ++headSeq;
+      const headP = gitChanges(gitDistro, at);
+      const branchP = sc === "branch" ? gitBranchChanges(gitDistro, at) : null;
+      void headP.then(
+        (head) => {
+          if (seq !== headSeq || at !== root) return;
+          if (JSON.stringify(head) !== JSON.stringify(headChanges)) headChanges = head;
+        },
+        () => {},
+      );
+      let list: Change[];
+      if (branchP === null) {
+        list = await headP;
+        if (at !== root || sc !== scope) return;
+      } else {
+        const got = await branchP;
+        if (at !== root || sc !== scope) return;
+        noBase = got === null;
+        base = got && (base?.rev === got.merge_base ? base : { rev: got.merge_base, label: got.base });
+        list = got?.changes ?? [];
+      }
       // 変わっていなければ入れ替えない（一覧を描き直さない）
       const json = JSON.stringify(list);
       if (json !== lastJson || changes === null) {
@@ -91,11 +130,15 @@
     }
   });
 
-  // worktree が変わったら読み直す（root 以外に依存しないよう untrack する）
+  // worktree か比べるものが変わったら読み直す（ほかに依存しないよう untrack する）
   $effect(() => {
     void root;
+    void scope;
     untrack(() => {
       changes = null;
+      headChanges = null;
+      base = null;
+      noBase = false;
       failure = "";
       void load();
     });
@@ -112,15 +155,27 @@
     };
   });
 
+  /** 差分で比べる相手。HEAD との差なら null */
+  function diffBase(): DiffBase | null {
+    return scope === "branch" ? base : null;
+  }
+
   function menuFor(c: Change): MenuItem[] {
     const abs = joinPath(root, c.path);
     return [
-      { label: tr("差分を開く"), action: () => ondiff(c, false) },
+      { label: tr("差分を開く"), action: () => ondiff(c, false, diffBase()) },
       { label: tr("ファイルを開く"), action: () => onopen(abs), disabled: c.kind === "D" },
       "separator",
       { label: tr("パスをコピー"), action: () => oncopy(abs, tr("パス")) },
       { label: tr("相対パスをコピー"), action: () => oncopy(c.path, tr("相対パス")) },
       { label: tr("エクスプローラーで表示"), action: () => onreveal(abs), disabled: c.kind === "D" },
+      // 破棄は HEAD に戻す操作なので、ブランチの変更では出さない
+      ...(scope === "branch" ? [] : discardItems(c)),
+    ];
+  }
+
+  function discardItems(c: Change): MenuItem[] {
+    return [
       "separator",
       {
         label: c.kind === "U" ? tr("削除…") : tr("変更を破棄…"),
@@ -144,12 +199,38 @@
 <div class="changes">
   <div class="head">
     <span class="title">{tr("変更")} {changes ? changes.length : ""}</span>
-    <span class="hint">{tr("HEAD との差（untracked を含む）")}</span>
+    <div class="scope" role="tablist" aria-label={tr("比べるもの")}>
+      <button
+        role="tab"
+        aria-selected={scope === "head"}
+        class:on={scope === "head"}
+        title={tr("HEAD との差（コミットしていない変更。untracked を含む）")}
+        onclick={() => (scope = "head")}
+      >
+        HEAD
+      </button>
+      <button
+        role="tab"
+        aria-selected={scope === "branch"}
+        class:on={scope === "branch"}
+        title={tr("既定のブランチとの分岐点からの差（このブランチでコミットしたものと、コミットしていない変更）")}
+        onclick={() => (scope = "branch")}
+      >
+        {tr("ブランチ")}
+      </button>
+    </div>
+    {#if scope === "head"}
+      <span class="hint">{tr("HEAD との差（untracked を含む）")}</span>
+    {:else if base}
+      <span class="hint" title={base.rev}>{tr("{0} との分岐点 {1} から", base.label, base.rev.slice(0, 7))}</span>
+    {:else}
+      <span class="hint"></span>
+    {/if}
     {#if onstash}
       <button
         class="text"
         title={tr("変更をすべて stash する（git stash -u。untracked のファイルも）")}
-        disabled={busy || !changes || changes.length === 0}
+        disabled={busy || !headChanges || headChanges.length === 0}
         onclick={() => onstash && void runStash(onstash)}
       >
         stash
@@ -192,6 +273,11 @@
       </button>
     </div>
   {/if}
+  {#if scope === "branch" && noBase}
+    <p class="error" title={tr("origin/HEAD・origin/main・main などを探しました")}>
+      {tr("比べるブランチが見つかりません")}
+    </p>
+  {/if}
   {#if failure}<p class="error" title={failure}>{failure}</p>{/if}
   {#if error}<p class="error" title={error}>{error}</p>{/if}
   <ul>
@@ -215,9 +301,9 @@
             changeKindLabel(c.kind),
             c.staged ? tr("・git add 済み") : "",
           )}
-          onclick={() => ondiff(c, true)}
-          ondblclick={() => ondiff(c, false)}
-          onkeydown={(e) => e.key === "Enter" && ondiff(c, false)}
+          onclick={() => ondiff(c, true, diffBase())}
+          ondblclick={() => ondiff(c, false, diffBase())}
+          onkeydown={(e) => e.key === "Enter" && ondiff(c, false, diffBase())}
           oncontextmenu={(e) => onmenu(e, menuFor(c))}
         >
           <FileIcon {name} />
@@ -256,6 +342,29 @@
     font-size: 11px;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .scope {
+    display: flex;
+    flex: none;
+  }
+  .scope button {
+    padding: 0 6px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    font-size: 11px;
+    line-height: 16px;
+  }
+  .scope button:first-child {
+    border-radius: 5px 0 0 5px;
+  }
+  .scope button:last-child {
+    border-left: none;
+    border-radius: 0 5px 5px 0;
+  }
+  .scope button.on {
+    background: var(--panel);
+    color: var(--text);
   }
   .conflict {
     display: flex;

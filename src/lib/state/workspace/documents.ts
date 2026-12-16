@@ -1,5 +1,5 @@
 import type { Change } from "$lib/ipc/files";
-import type { HeadRef } from "$lib/domain/changes";
+import type { DiffBase, HeadRef } from "$lib/domain/changes";
 import { insertPane } from "$lib/domain/layout";
 import type { DocTab, Pane } from "./types";
 import { WorkspaceTerminals } from "./terminals";
@@ -14,9 +14,10 @@ export function diffDoc(
   worktree: string,
   change: Pick<Change, "path" | "orig" | "kind">,
   preview: boolean,
+  base: DiffBase | null = null,
 ): DocTab {
   const { path, orig, kind: status } = change;
-  return { id: newId(), kind: "diff", repoId, worktree, path, orig, status, dirty: false, preview };
+  return { id: newId(), kind: "diff", repoId, worktree, path, orig, status, base, dirty: false, preview };
 }
 
 /** 区画のファイル・差分のタブ */
@@ -38,18 +39,22 @@ export abstract class WorkspaceDocuments extends WorkspaceTerminals {
     }
   }
 
-  /** フォーカスしている区画で、worktree の変更の差分を開く。preview は openFile と同じ */
-  openDiff(worktree: string, change: Change, preview = false) {
+  /**
+   * フォーカスしている区画で、worktree の変更の差分を開く。preview は openFile と同じ。
+   * base は比べる相手（null なら HEAD）。同じファイルの差分のタブがあれば、比べる相手もそれに替える
+   */
+  openDiff(worktree: string, change: Change, preview = false, base: DiffBase | null = null) {
     const pane = this.docTarget();
     if (!pane) return;
     const doc = pane.docs.find((d) => d.kind === "diff" && d.worktree === worktree && d.path === change.path);
     if (doc?.kind === "diff") {
       doc.status = change.kind;
       doc.orig = change.orig;
+      doc.base = base;
       if (!preview) doc.preview = false;
       this.showDoc(pane, doc);
     } else {
-      this.addDoc(pane, diffDoc(pane.repoId, worktree, change, preview));
+      this.addDoc(pane, diffDoc(pane.repoId, worktree, change, preview, base));
     }
   }
 

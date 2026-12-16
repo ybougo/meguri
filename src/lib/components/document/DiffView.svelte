@@ -22,9 +22,9 @@
   import { lineNote, type AgentTargets, type LineRef } from "$lib/domain/agent";
   import { wholeLineChanges } from "$lib/editor/diffLines";
   import { coalesce, pollWhileActive } from "$lib/state/poll.svelte";
-  import { fileMtime, gitHeadText, readTextFile, type Change } from "$lib/ipc/files";
+  import { fileMtime, gitShowText, readTextFile, type Change } from "$lib/ipc/files";
   import { isAppError } from "$lib/ipc/invoke";
-  import { discardQuestion } from "$lib/domain/changes";
+  import { discardQuestion, type DiffBase } from "$lib/domain/changes";
   import { joinPath } from "$lib/domain/paths";
 
   interface Props {
@@ -41,6 +41,8 @@
     status: Change["kind"];
     /** worktree の HEAD のコミット。変わったら（コミット・ブランチの切り替え）読み直す */
     headCommit: string | null;
+    /** 比べる相手（左の側）。null なら HEAD。分岐点と比べるときは破棄を出さない（破棄は HEAD に戻すため） */
+    base: DiffBase | null;
     onopen: () => void;
     /** 変更を破棄する（確認は済んでいる）。成功したらこのタブは閉じられ null、失敗したら理由の 1 行 */
     ondiscard: () => Promise<string | null>;
@@ -61,6 +63,7 @@
     orig,
     status,
     headCommit,
+    base,
     onopen,
     ondiscard,
     active,
@@ -79,7 +82,12 @@
     return EditorView.updateListener.of((u) => {
       if (!u.selectionSet) return;
       const lines = selectedLines(u.state);
-      selection = lines && { path: side === "head" ? (orig ?? path) : path, side, ...lines };
+      selection = lines && {
+        path: side === "head" ? (orig ?? path) : path,
+        side,
+        ...lines,
+        ...(base && side === "head" ? { base: base.label } : {}),
+      };
     });
   }
 
@@ -175,7 +183,7 @@
     try {
       const file = joinPath(worktree, path);
       const [h, w] = await Promise.all([
-        gitHeadText(gitDistro, worktree, orig ?? path),
+        gitShowText(gitDistro, worktree, base?.rev ?? "HEAD", orig ?? path),
         // シンボリックリンクは git と同じく、リンクに書かれたパスを中身として比べる
         readTextFile(distro, file, true).catch((e) => {
           // ないときだけ削除したファイルとして出す（権限がない・WSL が止まっているなどはエラーとして出す）
@@ -219,15 +227,14 @@
     if (m !== mtime) void load();
   }
 
-  // HEAD のコミットか元のパスが変わったら読み直す（作業中のファイルの最終更新では気づけない）。
-  // 最初の読み込みは onMount で行う
-  let shownHead: { commit: string | null; originalPath: string | null } | undefined;
+  // HEAD のコミット・比べる相手・元のパスが変わったら読み直す（作業中のファイルの最終更新では気づけない）。
+  // 最初の読み込みは onMount で行う。分岐点と比べているときも、HEAD が変わったら読み直す（名前の変更の組が変わるため）
+  let shown: string | undefined;
   $effect(() => {
-    const commit = headCommit;
-    const originalPath = orig;
+    const key = JSON.stringify([headCommit, base?.rev ?? null, orig]);
     untrack(() => {
-      if (shownHead && (commit !== shownHead.commit || originalPath !== shownHead.originalPath)) void load();
-      shownHead = { commit, originalPath };
+      if (shown !== undefined && key !== shown) void load();
+      shown = key;
     });
   });
 
@@ -255,11 +262,19 @@
         {/if}{path}
       </span>
       <span class="note">
-        {added
-          ? tr("新規ファイル（HEAD にない）")
-          : deleted
-            ? tr("削除したファイル（HEAD の内容）")
-            : tr("HEAD ↔ 作業中のファイル")}
+        {#if base}
+          {added
+            ? tr("新規ファイル（{0} との分岐点にない）", base.label)
+            : deleted
+              ? tr("削除したファイル（{0} との分岐点の内容）", base.label)
+              : tr("{0} との分岐点 ↔ 作業中のファイル", base.label)}
+        {:else}
+          {added
+            ? tr("新規ファイル（HEAD にない）")
+            : deleted
+              ? tr("削除したファイル（HEAD の内容）")
+              : tr("HEAD ↔ 作業中のファイル")}
+        {/if}
       </span>
       <div class="actions">
         {#if !added && !deleted}
@@ -294,16 +309,18 @@
           {tr("エージェントへ")}
         </button>
         {#if !deleted}<button title={tr("ファイルを開く（編集できます）")} onclick={onopen}>{tr("開く")}</button>{/if}
-        <button
-          class="danger"
-          title={question
-            ? tr("変更を破棄して HEAD の内容に戻す（元に戻せません）")
-            : tr("conflict しているファイルは破棄できません")}
-          disabled={!question || discarding}
-          onclick={discard}
-        >
-          {status === "U" ? tr("削除") : tr("破棄")}
-        </button>
+        {#if !base}
+          <button
+            class="danger"
+            title={question
+              ? tr("変更を破棄して HEAD の内容に戻す（元に戻せません）")
+              : tr("conflict しているファイルは破棄できません")}
+            disabled={!question || discarding}
+            onclick={discard}
+          >
+            {status === "U" ? tr("削除") : tr("破棄")}
+          </button>
+        {/if}
         <button title={tr("読み直す")} onclick={() => load()}>↻</button>
       </div>
     </div>

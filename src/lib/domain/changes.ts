@@ -12,6 +12,19 @@ export interface HeadRef {
   commit: string;
 }
 
+/**
+ * 差分で比べる相手（左の側）。null なら HEAD。ブランチの変更では、既定のブランチとの分岐点のコミット
+ */
+export interface DiffBase {
+  /** コミットのハッシュ */
+  rev: string;
+  /** 比べた相手のブランチ（例: origin/main）。画面と指示の文に出す */
+  label: string;
+}
+
+/** 変更の一覧で比べるもの。head は HEAD との差、branch は既定のブランチとの分岐点からの差 */
+export type ChangesScope = "head" | "branch";
+
 /** 変更の種類の名前 */
 export function changeKindLabel(kind: Change["kind"]): string {
   switch (kind) {

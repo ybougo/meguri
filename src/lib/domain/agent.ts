@@ -84,13 +84,16 @@ export interface LineRef {
   text: string;
   /** ファイルの表示で、保存していない編集がある（行番号と中身がファイルと違うことがある） */
   unsaved?: boolean;
+  /** side が head のとき、HEAD ではなくこのブランチとの分岐点と比べている（ブランチの変更の差分） */
+  base?: string;
 }
 
 /** 行の場所の書き方（`src/a.ts:10-12`）。画面にも文にも使う */
 export function lineLabel(ref: LineRef): string {
   const lines = ref.from === ref.to ? `${ref.from}` : `${ref.from}-${ref.to}`;
   const label = `${ref.path}:${lines}`;
-  return ref.side === "head" ? tr("{0}（HEAD）", label) : label;
+  if (ref.side !== "head") return label;
+  return ref.base ? tr("{0}（{1} との分岐点）", label, ref.base) : tr("{0}（HEAD）", label);
 }
 
 /**
@@ -101,7 +104,14 @@ export function lineNote(ref: LineRef, comment: string): string {
   const clean = (s: string) => s.replace(/[^\P{Cc}\n\t]/gu, " ");
   const where =
     ref.side === "head"
-      ? tr("{0} の HEAD での {1} 行目（作業中のファイルでは消した・書き換えた行）", ref.path, rangeText(ref))
+      ? ref.base
+        ? tr(
+            "{0} の {1} との分岐点での {2} 行目（作業中のファイルでは消した・書き換えた行）",
+            ref.path,
+            ref.base,
+            rangeText(ref),
+          )
+        : tr("{0} の HEAD での {1} 行目（作業中のファイルでは消した・書き換えた行）", ref.path, rangeText(ref))
       : ref.unsaved
         ? tr("{0} の {1} 行目（まだ保存していない編集を含む。中身は下のとおり）", ref.path, rangeText(ref))
         : tr("{0} の {1} 行目", ref.path, rangeText(ref));

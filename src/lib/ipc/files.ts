@@ -1,8 +1,10 @@
 import { call } from "./invoke";
+import type { BranchChanges } from "./bindings/BranchChanges";
 import type { Change } from "./bindings/Change";
 import type { DirEntry } from "./bindings/DirEntry";
 import type { FileText } from "./bindings/FileText";
 
+export type { BranchChanges } from "./bindings/BranchChanges";
 export type { Change } from "./bindings/Change";
 export type { ChangeKind } from "./bindings/ChangeKind";
 export type { DirEntry } from "./bindings/DirEntry";
@@ -39,9 +41,24 @@ export function gitChanges(distro: string | null, path: string): Promise<Change[
   return call("git_changes", { distro, path });
 }
 
+/** ブランチの変更（既定のブランチとの分岐点から、今の作業ツリーまで）。比べる相手がないときは null */
+export function gitBranchChanges(distro: string | null, path: string): Promise<BranchChanges | null> {
+  return call("git_branch_changes", { distro, path });
+}
+
+/** rev（HEAD かコミットのハッシュ）のときの中身。そのときになかったら null */
+export function gitShowText(
+  distro: string | null,
+  worktree: string,
+  rev: string,
+  path: string,
+): Promise<string | null> {
+  return call("git_show_text", { distro, worktree, rev, path });
+}
+
 /** HEAD のときの中身。HEAD にないときは null */
 export function gitHeadText(distro: string | null, worktree: string, path: string): Promise<string | null> {
-  return call("git_head_text", { distro, worktree, path });
+  return gitShowText(distro, worktree, "HEAD", path);
 }
 
 /** エクスプローラーで開く。select ならファイル（フォルダ）のある場所を開き、それを選んだ状態にする */

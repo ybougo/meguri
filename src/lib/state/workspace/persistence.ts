@@ -25,7 +25,7 @@ export abstract class WorkspacePersistence extends WorkspaceRepoActions {
         const docs: SavedDoc[] = p.docs.map((d) =>
           d.kind === "file"
             ? { kind: "file", path: d.path }
-            : { kind: "diff", worktree: d.worktree, path: d.path, orig: d.orig, status: d.status },
+            : { kind: "diff", worktree: d.worktree, path: d.path, orig: d.orig, status: d.status, base: d.base },
         );
         const active = p.docs.findIndex((d) => d.id === p.activeDocId);
         return {
@@ -122,7 +122,10 @@ export abstract class WorkspacePersistence extends WorkspaceRepoActions {
       } else if (d?.kind === "diff" && typeof d.path === "string" && typeof d.worktree === "string") {
         const kind = (["M", "A", "D", "R", "U", "C"] as const).find((k) => k === d.status) ?? "M";
         const orig = typeof d.orig === "string" ? d.orig : null;
-        pane.docs.push(diffDoc(pane.repoId, d.worktree, { path: d.path, orig, kind }, false));
+        const b = d.base;
+        const base =
+          b && typeof b.rev === "string" && typeof b.label === "string" ? { rev: b.rev, label: b.label } : null;
+        pane.docs.push(diffDoc(pane.repoId, d.worktree, { path: d.path, orig, kind }, false, base));
       }
     }
     const active = typeof saved.activeDoc === "number" ? pane.docs[saved.activeDoc] : undefined;
