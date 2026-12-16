@@ -84,6 +84,10 @@ export function revealInExplorer(distro: string, path: string, select: boolean):
  * 変更を破棄して HEAD のときに戻す（元に戻せない。確認は呼ぶ側で）。change は確認したときの変更で、
  * 確認した後に変わっていれば（エージェントが git add・コミットしたなど）破棄せずに stale の AppError
  */
-export function gitDiscard(distro: string | null, worktree: string, change: Change): Promise<void> {
-  return call("git_discard", { distro, worktree, change });
+export function gitPrepareDiscard(distro: string | null, worktree: string, change: Change): Promise<string> {
+  return call("git_prepare_discard", { distro, worktree, change });
+}
+
+export function gitDiscard(distro: string | null, worktree: string, change: Change, snapshot: string): Promise<void> {
+  return call("git_discard", { distro, worktree, change, snapshot });
 }

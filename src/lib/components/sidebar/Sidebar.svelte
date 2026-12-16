@@ -152,6 +152,7 @@
       ondiff={(c, preview, base) => repos.openDiff(repo.selected, c, preview, base)}
       onopen={(path) => repos.openFile(path, null, false, repo.id)}
       ondiscard={(c) => repos.discard(repo.id, repo.selected, c)}
+      filtersOff={current?.filters_off ?? false}
       busy={!!repo.busy}
       {agentCli}
       {onagentcli}
@@ -167,7 +168,7 @@
   {:else if isGit && mode === "branch"}
     <BranchList {repos} {repo} {current} {now} onmenu={openMenu} bind:view={branchView} />
   {:else}
-    <WorktreeList {repos} {repo} {now} onmenu={openMenu} />
+    <WorktreeList {repos} {repo} {now} onmenu={openMenu} menuOpen={menu !== null} />
   {/if}
 </aside>
 

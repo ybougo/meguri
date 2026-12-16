@@ -39,6 +39,7 @@ pub fn run() {
             files::git_changes,
             files::git_branch_changes,
             files::git_show_text,
+            files::git_prepare_discard,
             files::git_discard,
             folders::wsl_home,
             folders::pick_directory,

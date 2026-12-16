@@ -2,7 +2,7 @@
   import { tr } from "$lib/i18n/i18n.svelte";
   import type { SidebarMode } from "$lib/domain/settings";
   import { relativeTime } from "$lib/domain/time";
-  import type { Repo } from "$lib/state/repos.svelte";
+  import { autoFetchBlockedText, type Repo } from "$lib/state/repos.svelte";
 
   interface Props {
     repo: Repo;
@@ -24,7 +24,7 @@
     const last = repo.fetchedAt
       ? tr("最後の fetch: {0}", relativeTime(repo.fetchedAt / 1000, now))
       : tr("まだ fetch していません");
-    return `git fetch（${last}）`;
+    return repo.autoFetchBlocked ? `git fetch（${last}）\n${autoFetchBlockedText()}` : `git fetch（${last}）`;
   }
 </script>
 

@@ -13,4 +13,13 @@ orig: string | null, kind: ChangeKind,
 /**
  * index に入れた（git add した）変更があるか
  */
-staged: boolean, };
+staged: boolean, 
+/**
+ * アプリでは開けない・破棄できない名前（UTF-8 として読めない、`\` や制御文字を含む、入れ子のリポジトリのようなフォルダ）。
+ * path は表示用に書き換えた名前で、一覧に出すだけにする（件数と一覧を合わせるため）
+ */
+display_only: boolean, 
+/**
+ * submodule（指すコミットが変わった）。中身はアプリでは見られず、破棄もしない（ターミナルで操作する）
+ */
+submodule: boolean, };

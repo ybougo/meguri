@@ -34,6 +34,7 @@ function worktree(over: Partial<Worktree> = {}): Worktree {
     commit: { hash: "aaaaaaa", time: 0, subject: "最初" },
     upstream: { name: "origin/main", ahead: 1, behind: 2, hash: UP },
     dirty: 3,
+    filters_off: false,
     ...over,
   };
 }
@@ -59,8 +60,10 @@ function repo(w: Worktree, over: Partial<Repo> = {}): Repo {
     enclosingRepo: null,
     error: "",
     fetchError: "",
+    autoFetchBlocked: false,
     fetchedAt: null,
     fetching: false,
+    worktreeOrder: null,
     busy: "",
     selected: "/r",
     groups: [],

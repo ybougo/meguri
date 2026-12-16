@@ -74,13 +74,12 @@ pub fn is_binary(bytes: &[u8]) -> bool {
 
 /// worktree のファイルの一覧を出す `wsl.exe` の引数（追跡しているものと、無視していない未追跡のもの）
 pub fn ls_files_args(distro: Option<&str>, path: &str) -> Result<Vec<String>, WslError> {
-    git::git_args(distro, path, &["ls-files", "--cached", "--others", "--exclude-standard", "-z"])
+    git::background_git_args(distro, path, &["ls-files", "--cached", "--others", "--exclude-standard", "-z"])
 }
 
 /// `git ls-files -z` の出力を読む。重複（変更のある追跡ファイルは 2 回出ることがある）を除き、名前の順に並べる
 pub fn parse_ls_files(stdout: &[u8]) -> Vec<String> {
-    let text = String::from_utf8_lossy(stdout);
-    let mut files: Vec<String> = text.split('\0').filter(|s| !s.is_empty()).map(str::to_owned).collect();
+    let mut files: Vec<String> = stdout.split(|&b| b == 0).filter_map(relative_path).map(str::to_owned).collect();
     files.sort();
     files.dedup();
     files.truncate(MAX_FILES);
@@ -103,11 +102,40 @@ pub fn sort_entries(mut entries: Vec<DirEntry>) -> Vec<DirEntry> {
 
 /// リポジトリのルートからのパスを検査する（空・絶対パス・`..`・制御文字は拒む）
 pub(crate) fn check_rel(path: &str) -> Result<&str, PathError> {
-    let bad = path.is_empty()
-        || path.starts_with('/')
-        || path.chars().any(char::is_control)
-        || path.split('/').any(|s| s == "..");
+    let bad =
+        path.chars().any(|c| c.is_control() || c == '\\') || path.split('/').any(|s| matches!(s, "" | "." | ".."));
     if bad { Err(PathError::InvalidPath(path.into())) } else { Ok(path) }
+}
+
+/// ファイル名のバイトが失われると別のファイルを指すので、開けるパスだけを返す
+fn relative_path(bytes: &[u8]) -> Option<&str> {
+    check_rel(std::str::from_utf8(bytes).ok()?).ok()
+}
+
+/// 変更の一覧に出すパスと、表示だけにするか。[`relative_path`] で開けない名前（UTF-8 として読めない、`\` や制御文字を含む、
+/// 入れ子のリポジトリの `dir/` のようなフォルダ）も、件数と一覧が合うよう表示だけの項目として残す。読めないバイトと制御文字は
+/// `\xFF` のように書く。表示だけの名前は `\` か空の区切りを含むので、[`check_rel`] を通らない（別のファイルを指さない）
+fn listed_path(bytes: &[u8]) -> Option<(String, bool)> {
+    if bytes.is_empty() {
+        return None;
+    }
+    if let Some(path) = relative_path(bytes) {
+        return Some((path.to_owned(), false));
+    }
+    let mut shown = String::new();
+    for chunk in bytes.utf8_chunks() {
+        for c in chunk.valid().chars() {
+            if c.is_control() {
+                shown.extend(c.escape_default());
+            } else {
+                shown.push(c);
+            }
+        }
+        for b in chunk.invalid() {
+            shown.push_str(&format!("\\x{b:02X}"));
+        }
+    }
+    Some((shown, true))
 }
 
 #[cfg(test)]

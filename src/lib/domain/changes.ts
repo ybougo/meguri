@@ -43,8 +43,9 @@ export function changeKindLabel(kind: Change["kind"]): string {
   }
 }
 
-/** 破棄の確認の文。破棄できない（conflict）なら null */
+/** 破棄の確認の文。破棄できない（conflict・submodule・アプリで扱えない名前）なら null */
 export function discardQuestion(change: Change): string | null {
+  if (change.submodule || change.display_only) return null;
   const name = change.orig ? `${change.orig} → ${change.path}` : change.path;
   switch (change.kind) {
     case "M":

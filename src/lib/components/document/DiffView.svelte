@@ -12,7 +12,6 @@
 
 <script lang="ts">
   import { tr } from "$lib/i18n/i18n.svelte";
-  import { askConfirm } from "$lib/state/confirm.svelte";
   import { goToNextChunk, goToPreviousChunk, MergeView, unifiedMergeView } from "@codemirror/merge";
   import { EditorState, Prec } from "@codemirror/state";
   import { EditorView } from "@codemirror/view";
@@ -97,12 +96,13 @@
     noting = null;
   }
 
-  const question = $derived(discardQuestion({ path, orig, kind: status, staged: false }));
+  const question = $derived(
+    discardQuestion({ path, orig, kind: status, staged: false, display_only: false, submodule: false }),
+  );
   let discarding = $state(false);
 
   async function discard() {
     if (!question || discarding) return;
-    if (!(await askConfirm(question, { ok: tr(status === "U" ? "削除" : "破棄"), danger: true }))) return;
     discarding = true;
     try {
       // 成功すればこのタブは閉じられる。失敗したら理由をここにも出す（ステータスバーだけだと気づきにくい）

@@ -11,20 +11,29 @@ pub async fn repo_status(app: tauri::AppHandle, distro: Option<String>, path: St
     let args = git::status_args(distro.as_deref(), &path)?;
     let output = wslcmd::run_async(args, Some(git::STATUS_SCRIPT), wslcmd::QUERY_TIMEOUT).await?;
     git::parse_status(&output.stdout).map_err(|e| {
-        // stderr には git のエラー文だけが出る（ファイルの中身は出ない）
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        log::write(&app, &format!("repo_status: {e}（{}、stderr: {}）", output.status, stderr.trim()));
+        log::write(&app, &format!("repo_status: 出力を読み取れません（{}）", output.status));
         AppError::other(e.to_string())
     })
 }
 
-/// `git fetch`。認証を聞かれる remote では待たずに失敗する
+/// `git fetch`。認証を聞かれる remote では待たずに失敗する。
+///
+/// auto は定期的な自動 fetch。リポジトリの設定に通信のための外部コマンドの指定があれば、通信せずに false を返す
+/// （受け取ったフォルダに仕込まれたコマンドを、利用者が操作していないのに動かさないため）。手動の fetch は止めない
 #[tauri::command]
-pub async fn repo_fetch(app: tauri::AppHandle, distro: Option<String>, path: String) -> Result<(), AppError> {
-    let args = git::fetch_args(distro.as_deref(), &path)?;
+pub async fn repo_fetch(
+    app: tauri::AppHandle,
+    distro: Option<String>,
+    path: String,
+    auto: bool,
+) -> Result<bool, AppError> {
+    let args = git::fetch_args(distro.as_deref(), &path, auto)?;
     let output = wslcmd::run_async(args, None, wslcmd::NETWORK_TIMEOUT).await?;
     if output.status.success() {
-        return Ok(());
+        return Ok(true);
+    }
+    if auto && output.status.code() == Some(git::GIT_CONFIG_BLOCKED) {
+        return Ok(false);
     }
     Err(wslcmd::failure_or(&app, "repo_fetch", &output, |status| format!("git fetch が失敗しました（{status}）"))
         .into())
@@ -57,7 +66,7 @@ pub async fn repo_op(
                     _ => Ok(git::op_args(distro.as_deref(), &path, op)?),
                 }
             };
-            wslcmd::run_waiting_lock(make_args, wslcmd::NETWORK_TIMEOUT)
+            wslcmd::run_waiting_lock(make_args, op.script(), wslcmd::NETWORK_TIMEOUT)
         }
     };
     let op_name = op.name();
@@ -67,7 +76,7 @@ pub async fn repo_op(
         if first.status.success() || !matches!(op, GitOp::Switch { .. }) || !not_found {
             return Ok(first);
         }
-        let args = git::fetch_args(distro.as_deref(), &path)?;
+        let args = git::fetch_args(distro.as_deref(), &path, false)?;
         wslcmd::run(args, None, wslcmd::NETWORK_TIMEOUT)?;
         run(&op)
     })
@@ -78,7 +87,7 @@ pub async fn repo_op(
     if output.status.success() {
         Ok(last)
     } else {
-        log::write(&app, &format!("repo_op {op_name}: 失敗（{}）: {}", output.status, text.trim()));
+        log::write(&app, &format!("repo_op {op_name}: 失敗（{}）", output.status));
         // 確認した後にブランチや HEAD が変わったので reset しなかった
         if let Some(message) = git::reset_stale_message(&String::from_utf8_lossy(&output.stderr)) {
             return Err(AppError::stale(message));

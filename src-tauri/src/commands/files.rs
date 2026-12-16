@@ -3,7 +3,7 @@
 //! ファイルは Windows 側から UNC（`\\wsl.localhost\<distro>\...`）で直接読む。一覧・変更・HEAD の中身は WSL 側の git で取る。
 //! ファイルの中身はログに書かない。
 
-use crate::system::{log, wslcmd};
+use crate::system::wslcmd;
 use meguri_core::error::AppError;
 use meguri_core::files::{self, BranchChanges, Change, DirEntry, FileText, MAX_BYTES, SearchQuery, SearchResult};
 use std::path::PathBuf;
@@ -40,8 +40,8 @@ fn is_link(meta: &std::fs::Metadata) -> bool {
 fn link_query(distro: &str, program: &str, path: &str) -> Result<String, AppError> {
     let args = meguri_core::wsl::exec_args(Some(distro), &[program, "--", path])?;
     let output = wslcmd::run(args, None, wslcmd::QUERY_TIMEOUT)?;
-    let text = String::from_utf8_lossy(&output.stdout);
-    let line = text.strip_suffix('\n').unwrap_or(&text);
+    let text = std::str::from_utf8(&output.stdout).map_err(|_| AppError::other("リンク先の名前を読み取れません"))?;
+    let line = text.strip_suffix('\n').unwrap_or(text);
     if !output.status.success() || line.is_empty() || line.contains('\n') {
         return Err(AppError::not_found("開けません: リンク先が見つかりません"));
     }
@@ -113,12 +113,12 @@ pub async fn list_dir(distro: String, path: String) -> Result<Vec<DirEntry>, App
         let read = std::fs::read_dir(&p).map_err(|e| files::open_error(&e))?;
         let entries = read
             .filter_map(Result::ok)
-            .map(|e| {
-                let name = e.file_name().to_string_lossy().into_owned();
+            .filter_map(|e| {
+                let name = e.file_name().into_string().ok()?;
                 let dir = e.file_type().is_ok_and(|t| t.is_dir())
                     || (e.file_type().is_ok_and(|t| t.is_symlink())
                         && std::fs::metadata(e.path()).is_ok_and(|m| m.is_dir()));
-                DirEntry { name, dir }
+                Some(DirEntry { name, dir })
             })
             .collect();
         Ok(files::sort_entries(entries))
@@ -214,6 +214,10 @@ pub async fn git_show_text(
     if output.status.code() == Some(files::SHOW_NO_FILE) {
         return Ok(None);
     }
+    if output.status.code() == Some(files::SHOW_TOO_LARGE) {
+        let bytes = String::from_utf8_lossy(&output.stdout).trim().parse().unwrap_or(MAX_BYTES + 1);
+        return Err(files::too_large(bytes));
+    }
     // ファイルはあるのに読めない（オブジェクトが欠けているなど）。なかったとは見せずにエラーにする
     if !output.status.success() {
         return Err(wslcmd::failure_or(&app, "git_show_text", &output, |status| {
@@ -230,37 +234,45 @@ pub async fn git_show_text(
     Ok(Some(String::from_utf8_lossy(&output.stdout).into_owned()))
 }
 
-/// 変更を破棄して HEAD のときに戻す（元に戻せないので、確認は画面で出す）。
-///
-/// change は確認したときの変更。今の変更を調べ直し、種類が変わっていれば（確認している間にエージェントが git add・
-/// コミットしたなど）破棄せずに stale を返す
+fn discard_error(app: &tauri::AppHandle, output: &std::process::Output) -> AppError {
+    if output.status.code() == Some(files::DISCARD_STALE) {
+        return AppError::stale("破棄する対象が変わったので止めました。変更を確かめてからやり直してください");
+    }
+    wslcmd::failure_or(app, "git_discard", output, |status| format!("破棄するファイルを処理できません（{status}）"))
+        .into()
+}
+
+/// 確認画面を出す前に、破棄する対象の状態を覚える
+#[tauri::command]
+pub async fn git_prepare_discard(
+    app: tauri::AppHandle,
+    distro: Option<String>,
+    worktree: String,
+    change: Change,
+) -> Result<String, AppError> {
+    let args = files::discard_snapshot_args(distro.as_deref(), &worktree, &change, None)?;
+    let output = wslcmd::run_async(args, Some(files::DISCARD_SCRIPT), wslcmd::QUERY_TIMEOUT).await?;
+    if !output.status.success() {
+        return Err(discard_error(&app, &output));
+    }
+    files::parse_discard_snapshot(&change, &output.stdout)
+}
+
+/// 確認画面を出す直前から対象が変わっていれば stale で止める
 #[tauri::command]
 pub async fn git_discard(
     app: tauri::AppHandle,
     distro: Option<String>,
     worktree: String,
     change: Change,
+    snapshot: String,
 ) -> Result<(), AppError> {
-    let check = files::discard_check_args(distro.as_deref(), &worktree, &change)?;
-    let args = files::discard_args(distro.as_deref(), &worktree, &change)?;
+    let args = files::discard_snapshot_args(distro.as_deref(), &worktree, &change, Some(&snapshot))?;
     crate::system::blocking::blocking(move || {
-        // ロック待ちでやり直すときも、そのたびに今の変更を調べ直す（待っている間にコミットされていることがある）
-        let make_args = || -> Result<Vec<String>, AppError> {
-            let status = wslcmd::run(check.clone(), None, wslcmd::QUERY_TIMEOUT)?;
-            if !status.status.success() {
-                return Err(wslcmd::failure(&app, "git_discard（確認）", &status).into());
-            }
-            files::check_unchanged(&change, &status.stdout)?;
-            Ok(args.clone())
-        };
-        let output = wslcmd::run_waiting_lock(make_args, wslcmd::QUERY_TIMEOUT)?;
+        let output = wslcmd::run_waiting_lock(|| Ok(args.clone()), Some(files::DISCARD_SCRIPT), wslcmd::QUERY_TIMEOUT)?;
         if !output.status.success() {
-            return Err(wslcmd::failure_or(&app, "git_discard", &output, |status| {
-                format!("破棄できません（{status}）")
-            })
-            .into());
+            return Err(discard_error(&app, &output));
         }
-        log::write(&app, &format!("git_discard: {} {}", change.kind.letter(), change.path));
         Ok(())
     })
     .await

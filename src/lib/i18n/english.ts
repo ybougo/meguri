@@ -147,6 +147,16 @@ export const english = {
   "fetch 中…": "Fetching…",
   "最後の fetch: {0}": "Last fetch: {0}",
   "まだ fetch していません": "No fetch yet",
+  "filter を止めて調べています": "Checked with repository filters off",
+  "{0}（submodule・{1}）。中身の確認や破棄はターミナルで行ってください":
+    "{0} (submodule, {1}). Use the terminal to inspect or discard it.",
+  "このリポジトリの git 設定（.git/config）にある filter は、アプリが裏で動かす git では止めています（git-lfs・git-crypt の決まった形のものは動かします）。filter を通すファイルは、中身が変わっていなくても変更ありと出ることがあり、変更の数も実際と違うことがあります。正確な状態はターミナルの git status で確かめてください":
+    "Filters configured in this repository's git config (.git/config) are turned off for the git commands Meguri runs in the background (standard git-lfs and git-crypt filters still run). Files that go through a filter may appear modified even if their content is unchanged, and the change count may differ. Run git status in the terminal for the exact state.",
+  "{0}（{1}）。この名前はアプリでは開けません。ターミナルで操作してください":
+    "{0} ({1}). Meguri cannot open this name. Use the terminal instead.",
+  "自動 fetch なし": "Auto fetch off",
+  "このリポジトリの git 設定（.git/config）に、通信のときに外部コマンドを動かす指定（core.sshCommand や credential.helper など）があるため、自動 fetch をしていません。↻ で手動の fetch はできます":
+    "Auto fetch is skipped because this repository's git config (.git/config) runs external commands when talking to remotes (core.sshCommand, credential.helper, etc.). You can still fetch manually with ↻.",
   ブランチ名: "Branch name",
   "{0}をコピー": "Copy {0}",
   ハッシュをコピー: "Copy hash",

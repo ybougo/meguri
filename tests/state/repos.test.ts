@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RepoStatus } from "$lib/ipc/git";
-import { gitMissingText, Repos, type WorkspaceBackend } from "$lib/state/repos.svelte";
+import { answerConfirm, confirmRequest } from "$lib/state/confirm.svelte";
+import { HoverHold } from "$lib/state/hoverHold.svelte";
+import { gitMissingText, Repos, worktreeItems, type Repo, type WorkspaceBackend } from "$lib/state/repos.svelte";
 
 type ReposT = Repos;
 
@@ -8,10 +10,11 @@ type ReposT = Repos;
 function fakeBackend(): WorkspaceBackend {
   return {
     repoStatus: vi.fn(async (): Promise<RepoStatus> => ({ kind: "not_git" })),
-    repoFetch: vi.fn(async () => {}),
+    repoFetch: vi.fn(async () => true),
     repoOp: vi.fn(async () => ""),
     openInGitKraken: vi.fn(async () => {}),
     gitChanges: vi.fn(async () => []),
+    gitPrepareDiscard: vi.fn(async () => ""),
     gitDiscard: vi.fn(async () => {}),
     revealInExplorer: vi.fn(async () => {}),
     writeText: vi.fn(async () => {}),
@@ -38,6 +41,7 @@ function repoAt(root: string): RepoStatus {
         commit: null,
         upstream: null,
         dirty: 0,
+        filters_off: false,
       },
     ],
     branches: [],
@@ -87,6 +91,120 @@ describe("リポジトリと区画", () => {
     expect(repos.panes.map((p) => p.repoId)).toEqual([a.id, b.id]);
     for (const p of repos.panes) expect(repos.termsIn(p)).toHaveLength(1);
     expectConsistent(repos);
+  });
+
+  it("worktree はメインの作業ツリーを先頭に、ほかは新しいコミットの順に並べる", () => {
+    const status = repoAt("/r");
+    const [main] = status.kind === "repo" ? status.worktrees : [];
+    const wt = (path: string, time: number | null) => ({
+      ...main,
+      path,
+      is_main: false,
+      commit: time === null ? null : { hash: "a", time, subject: "x" },
+    });
+    if (status.kind !== "repo") throw new Error();
+    status.worktrees = [
+      { ...main, commit: { hash: "a", time: 1, subject: "古い" } },
+      wt("/w/aaa", 10),
+      wt("/w/bbb", null),
+      wt("/w/ccc", 30),
+      wt("/w/ddd", 10),
+      wt("/w/eee", null),
+    ];
+    const repo = { path: "/r", status, groups: [] } as unknown as Repo;
+    expect(worktreeItems(repo).map((i) => i.path)).toEqual(["/r", "/w/ccc", "/w/aaa", "/w/ddd", "/w/bbb", "/w/eee"]);
+  });
+
+  it("worktree の並びを止めている間は、キーで移る順も止めた並びにする", async () => {
+    const status = repoAt("/r");
+    if (status.kind !== "repo") throw new Error();
+    const [main] = status.worktrees;
+    const wt = (path: string, time: number) => ({
+      ...main,
+      path,
+      is_main: false,
+      commit: { hash: "a", time, subject: "x" },
+    });
+    status.worktrees = [main, wt("/w/a", 20), wt("/w/b", 10)];
+    vi.mocked(backend.repoStatus).mockResolvedValue(status);
+    await repos.open({ distro: null, path: "/r" });
+    const repo = repos.list[0];
+    repos.holdWorktreeOrder(repo.id, true);
+    // 止めている間に /w/b でコミットがあり、/w/c が増えた
+    status.worktrees = [main, wt("/w/a", 20), wt("/w/b", 30), wt("/w/c", 40)];
+    await repos.refresh(repo.id);
+    expect(worktreeItems(repo).map((i) => i.path)).toEqual(["/r", "/w/a", "/w/b", "/w/c"]);
+    repos.cycleWorktree(1);
+    expect(repo.selected).toBe("/w/a");
+    repos.holdWorktreeOrder(repo.id, false);
+    expect(worktreeItems(repo).map((i) => i.path)).toEqual(["/r", "/w/c", "/w/b", "/w/a"]);
+  });
+
+  it("並びを止めていても、キーを打ったら先に並べ直してから worktree を移る", async () => {
+    const status = repoAt("/r");
+    if (status.kind !== "repo") throw new Error();
+    const [main] = status.worktrees;
+    const wt = (path: string, time: number) => ({
+      ...main,
+      path,
+      is_main: false,
+      commit: { hash: "a", time, subject: "x" },
+    });
+    status.worktrees = [main, wt("/w/a", 20), wt("/w/b", 10)];
+    vi.mocked(backend.repoStatus).mockResolvedValue(status);
+    await repos.open({ distro: null, path: "/r" });
+    const repo = repos.list[0];
+    // WorktreeList と同じつなぎ方: 止めるかは HoverHold、キーで戻ることになったら並びを戻す
+    const hold = new HoverHold();
+    hold.pointerMove(true, () => true);
+    repos.holdWorktreeOrder(repo.id, hold.held);
+    status.worktrees = [main, wt("/w/a", 20), wt("/w/b", 30)];
+    await repos.refresh(repo.id);
+    expect(worktreeItems(repo).map((i) => i.path)).toEqual(["/r", "/w/a", "/w/b"]);
+    if (hold.key("ArrowDown")) repos.holdWorktreeOrder(repo.id, false);
+    repos.cycleWorktree(1);
+    // 画面は新しいコミットの順に並べ直され、移る先もその順の次
+    expect(worktreeItems(repo).map((i) => i.path)).toEqual(["/r", "/w/b", "/w/a"]);
+    expect(repo.selected).toBe("/w/b");
+  });
+
+  it("submodule とアプリで扱えない名前は、確認も破棄もしない", async () => {
+    await repos.open({ distro: null, path: "/a" });
+    const [repo] = repos.list;
+    const base = { orig: null, kind: "M", staged: false, display_only: false, submodule: false } as const;
+    for (const change of [
+      { ...base, path: "sub", submodule: true },
+      { ...base, path: "bad\\xFF.txt", display_only: true },
+    ]) {
+      expect(await repos.discard(repo.id, "/a", change)).toBeNull();
+    }
+    expect(confirmRequest()).toBeNull();
+    expect(backend.gitPrepareDiscard).not.toHaveBeenCalled();
+    expect(backend.gitDiscard).not.toHaveBeenCalled();
+  });
+
+  it("破棄は、変更の一覧と同じディストリビューションで、確認したときの状態を使う", async () => {
+    repos.defaultDistro = "Ubuntu";
+    await repos.open({ distro: null, path: "/a" });
+    const [repo] = repos.list;
+    vi.mocked(backend.gitPrepareDiscard).mockResolvedValue("snapshot");
+    const change = {
+      path: "memo.txt",
+      orig: null,
+      kind: "U",
+      staged: false,
+      display_only: false,
+      submodule: false,
+    } as const;
+    const pending = repos.discard(repo.id, "/a", change);
+    await vi.waitFor(() => expect(confirmRequest()).not.toBeNull());
+    // 一覧（gitDistro は repo.distro）と同じく、null なら WSL の既定に任せる
+    expect(backend.gitPrepareDiscard).toHaveBeenCalledWith(null, "/a", change);
+    expect(backend.gitDiscard).not.toHaveBeenCalled();
+    repos.defaultDistro = "Debian";
+    answerConfirm(true);
+    expect(await pending).toBeNull();
+    expect(backend.gitDiscard).toHaveBeenCalledWith(null, "/a", change, "snapshot");
   });
 
   it("リポジトリを閉じると一緒に閉じるタブに、その区画にあるほかのリポジトリのタブも含める", async () => {
@@ -144,7 +262,14 @@ describe("リポジトリと区画", () => {
 
     // ほかのリポジトリのファイルのタブが差分に替わっても（開く前に消していた）、そのリポジトリの差分として開き直す
     const debianDoc = editor.docs[1];
-    repos.replaceWithDiff(debianDoc.id, "/d", { path: "same.txt", orig: null, kind: "D", staged: false });
+    repos.replaceWithDiff(debianDoc.id, "/d", {
+      path: "same.txt",
+      orig: null,
+      kind: "D",
+      staged: false,
+      display_only: false,
+      submodule: false,
+    });
     expect(editor.docs[1]).toMatchObject({ kind: "diff", repoId: d.id });
     const saved2 = repos.entries();
     const again = new Repos(fakeBackend());
@@ -187,6 +312,25 @@ describe("リポジトリと区画", () => {
     repos.closeRepo(a.id);
     expectConsistent(repos);
     expect(repos.list).toHaveLength(1);
+  });
+
+  it("自動 fetch だけが、外部コマンドの設定のあるリポジトリで通信を止め、手動の fetch は止めない", async () => {
+    vi.mocked(backend.repoStatus).mockResolvedValue(repoAt("/r"));
+    await repos.open({ distro: "Ubuntu", path: "/r" });
+    const repo = repos.list[0];
+    vi.mocked(backend.repoFetch).mockImplementation(async (_d, _p, auto) => !auto);
+    await repos.fetchDue(5);
+    expect(backend.repoFetch).toHaveBeenLastCalledWith("Ubuntu", "/r", true);
+    expect(repo.autoFetchBlocked).toBe(true);
+    expect(repo.fetchError).toBe("");
+    await repos.fetch(repo.id);
+    expect(backend.repoFetch).toHaveBeenLastCalledWith("Ubuntu", "/r", false);
+    expect(repo.autoFetchBlocked).toBe(true);
+    // 設定を直せば次の自動 fetch から通信する
+    vi.mocked(backend.repoFetch).mockResolvedValue(true);
+    repo.fetchedAt = 0;
+    await repos.fetchDue(5);
+    expect(repo.autoFetchBlocked).toBe(false);
   });
 
   it("WSL に git がないときは、フォルダ 1 つとして開き、git を入れるコマンドを新しいターミナルで動かせる", async () => {
@@ -276,6 +420,7 @@ describe("リポジトリと区画", () => {
           commit: null,
           upstream: null,
           dirty: 0,
+          filters_off: false,
         },
       ],
       branches: [],
@@ -329,7 +474,14 @@ describe("リポジトリと区画", () => {
   });
   it("差分のタブは比べる相手を覚え、同じファイルを開き直すと相手を替え、保存して開き直しても残す", async () => {
     await repos.open({ distro: null, path: "/a" });
-    const change = { path: "x.ts", orig: null, kind: "M" as const, staged: false };
+    const change = {
+      path: "x.ts",
+      orig: null,
+      kind: "M" as const,
+      staged: false,
+      display_only: false,
+      submodule: false,
+    };
     const base = { rev: "c".repeat(40), label: "origin/main" };
     repos.openDiff("/a", change, false, base);
     const docs = () => repos.panes.flatMap((p) => p.docs);

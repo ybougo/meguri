@@ -1,9 +1,9 @@
 <script lang="ts">
   import { tr } from "$lib/i18n/i18n.svelte";
-  import { askConfirm } from "$lib/state/confirm.svelte";
   import { onMount, untrack } from "svelte";
   import FileIcon from "$lib/components/common/FileIcon.svelte";
   import { coalesce } from "$lib/state/poll.svelte";
+  import { filtersOffText } from "$lib/state/repos.svelte";
   import { AGENT_CLIS, type AgentCli } from "$lib/domain/agent";
   import { gitBranchChanges, gitChanges, type Change } from "$lib/ipc/files";
   import { changeKindLabel, discardQuestion, type ChangesScope, type DiffBase } from "$lib/domain/changes";
@@ -23,7 +23,7 @@
      */
     ondiff: (change: Change, preview: boolean, base: DiffBase | null) => void;
     onopen: (path: string) => void;
-    /** 変更を破棄する（確認は済んでいる）。成功したら null、失敗したら理由の 1 行。終わったら一覧を取り直す */
+    /** 対象を確認して変更を破棄する。失敗したら理由の 1 行を返す */
     ondiscard: (change: Change) => Promise<string | null>;
     oncopy: (text: string, what: string) => void;
     /** エクスプローラーでファイルを選んだ状態にする */
@@ -44,6 +44,8 @@
     onask: (files: string[]) => void;
     /** 比べるもの（bind: で渡す。モードを切り替えても残すため） */
     scope: ChangesScope;
+    /** リポジトリの設定の filter を止めて調べている（中身が同じでも変更ありと出ることがある） */
+    filtersOff: boolean;
   }
   let {
     gitDistro,
@@ -63,6 +65,7 @@
     onagentcli,
     onask,
     scope = $bindable(),
+    filtersOff,
   }: Props = $props();
 
   /** stash・pop を動かし、終わったら一覧を取り直す（確認は出さない。どちらも元に戻せる） */
@@ -160,8 +163,41 @@
     return scope === "branch" ? base : null;
   }
 
+  /** 差分を開く。アプリで扱えない名前（表示だけの項目）と submodule（中身を見られない）は開かない */
+  function openDiff(c: Change, preview: boolean) {
+    if (!c.display_only && !c.submodule) ondiff(c, preview, diffBase());
+  }
+
+  function rowTitle(c: Change): string {
+    if (c.submodule) {
+      return tr("{0}（submodule・{1}）。中身の確認や破棄はターミナルで行ってください", c.path, changeKindLabel(c.kind));
+    }
+    if (c.display_only) {
+      return tr(
+        "{0}（{1}）。この名前はアプリでは開けません。ターミナルで操作してください",
+        c.path,
+        changeKindLabel(c.kind),
+      );
+    }
+    return tr(
+      "{0}{1}（{2}{3}）。クリックで差分",
+      c.orig ? `${c.orig} → ` : "",
+      c.path,
+      changeKindLabel(c.kind),
+      c.staged ? tr("・git add 済み") : "",
+    );
+  }
+
   function menuFor(c: Change): MenuItem[] {
     const abs = joinPath(root, c.path);
+    // submodule は差分も破棄もアプリでは扱わないので、場所の操作だけを出す
+    if (c.submodule) {
+      return [
+        { label: tr("パスをコピー"), action: () => oncopy(abs, tr("パス")) },
+        { label: tr("相対パスをコピー"), action: () => oncopy(c.path, tr("相対パス")) },
+        { label: tr("エクスプローラーで表示"), action: () => onreveal(abs), disabled: c.kind === "D" },
+      ];
+    }
     return [
       { label: tr("差分を開く"), action: () => ondiff(c, false, diffBase()) },
       { label: tr("ファイルを開く"), action: () => onopen(abs), disabled: c.kind === "D" },
@@ -175,21 +211,23 @@
   }
 
   function discardItems(c: Change): MenuItem[] {
+    const openedRoot = root;
+    const openedDistro = gitDistro;
     return [
       "separator",
       {
         label: c.kind === "U" ? tr("削除…") : tr("変更を破棄…"),
         hint: c.kind === "U" ? "git clean" : c.kind === "A" ? "git rm -f" : "git restore",
         danger: true,
-        disabled: discardQuestion(c) === null,
-        action: () => void discard(c),
+        disabled: busy || discardQuestion(c) === null,
+        action: () => {
+          if (root === openedRoot && gitDistro === openedDistro && scope === "head") void discard(c);
+        },
       },
     ];
   }
 
   async function discard(c: Change) {
-    const q = discardQuestion(c);
-    if (!q || !(await askConfirm(q, { ok: tr(c.kind === "U" ? "削除" : "破棄"), danger: true }))) return;
     failure = "";
     failure = (await ondiscard(c)) ?? "";
     await load();
@@ -273,6 +311,9 @@
       </button>
     </div>
   {/if}
+  {#if filtersOff}
+    <p class="note" title={filtersOffText()}>{tr("filter を止めて調べています")}</p>
+  {/if}
   {#if scope === "branch" && noBase}
     <p class="error" title={tr("origin/HEAD・origin/main・main などを探しました")}>
       {tr("比べるブランチが見つかりません")}
@@ -294,17 +335,15 @@
           class:active={c.path === activePath}
           role="button"
           tabindex="0"
-          title={tr(
-            "{0}{1}（{2}{3}）。クリックで差分",
-            c.orig ? `${c.orig} → ` : "",
-            c.path,
-            changeKindLabel(c.kind),
-            c.staged ? tr("・git add 済み") : "",
-          )}
-          onclick={() => ondiff(c, true, diffBase())}
-          ondblclick={() => ondiff(c, false, diffBase())}
-          onkeydown={(e) => e.key === "Enter" && ondiff(c, false, diffBase())}
-          oncontextmenu={(e) => onmenu(e, menuFor(c))}
+          class:inert={c.display_only || c.submodule}
+          title={rowTitle(c)}
+          onclick={() => openDiff(c, true)}
+          ondblclick={() => openDiff(c, false)}
+          onkeydown={(e) => e.key === "Enter" && openDiff(c, false)}
+          oncontextmenu={(e) => {
+            if (c.display_only) e.preventDefault();
+            else onmenu(e, menuFor(c));
+          }}
         >
           <FileIcon {name} />
           <span class="name" class:deleted={c.kind === "D"}>{name}</span>
@@ -317,6 +356,16 @@
 </div>
 
 <style>
+  .note {
+    margin: 0 8px 4px 12px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  /* アプリで扱えない名前と submodule は、開けないので、あることだけを示す */
+  .row.inert {
+    cursor: default;
+    opacity: 0.6;
+  }
   .changes {
     display: flex;
     flex: 1;

@@ -105,4 +105,4 @@ npm run format
 
 ## ライセンス
 
-[MIT](LICENSE)
+Meguri は [MIT ライセンス](LICENSE)です。Windows 向けのビルドには[第三者ライセンス表示](THIRD_PARTY_NOTICES.txt)が付きます。exe を配布するときは、両方のライセンス文書を添えてください。

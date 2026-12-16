@@ -41,6 +41,11 @@ pub enum GitOp {
 }
 
 impl GitOp {
+    /// 複数行のスクリプトは Windows のコマンドラインを経由させず、WSL の標準入力へ渡す
+    pub fn script(&self) -> Option<&'static str> {
+        matches!(self, Self::ResetToUpstream { .. }).then_some(RESET_SCRIPT)
+    }
+
     /// ログやエラーに出す操作の名前
     pub fn name(&self) -> &'static str {
         match self {
@@ -92,14 +97,44 @@ pub fn retry_while_index_locked(
 /// [`GitOp::ResetToUpstream`] を動かすスクリプト。引数は worktree, branch, head, upstream。
 /// 今のブランチと HEAD が確認したときと違えば、[`STALE_MARKER`] で始まる行を stderr に出して終了コード 3 で止める。
 /// ブランチは完全な名前（`refs/heads/<名前>`）で比べる（`--short` だと、同じ名前の tag があるときに `heads/<名前>` になる）
-pub const RESET_SCRIPT: &str = r#"cd -- "$1" || exit 1
-ref=$(git symbolic-ref --quiet HEAD) || ref=
-head=$(git rev-parse --verify --quiet HEAD) || head=
-if [ "$ref" != "refs/heads/$2" ] || [ "$head" != "$3" ]; then
-  printf 'MEGURI_STALE %s %s\n' "${ref:-(detached)}" "$head" >&2
-  exit 3
-fi
-exec git reset --hard "$4"
+pub const RESET_SCRIPT: &str = r#"
+meguri_reset() {
+  cd -- "$1" || exit 1
+  meguri_check_head "$2" "$3" || exit $?
+  meguri_protect_untracked "$4" || exit $?
+  meguri_check_head "$2" "$3" || exit $?
+  exec git reset --hard --no-recurse-submodules "$4"
+}
+meguri_check_head() {
+  local ref head
+  ref=$(git symbolic-ref --quiet HEAD) || ref=
+  head=$(git rev-parse --verify --quiet HEAD) || head=
+  if [ "$ref" != "refs/heads/$1" ] || [ "$head" != "$2" ]; then
+    printf 'MEGURI_STALE %s %s\n' "${ref:-(detached)}" "$head" >&2
+    return 3
+  fi
+}
+meguri_protect_untracked() (
+  set -o pipefail
+  export LC_ALL=C
+  tmp=$(mktemp -d) || exit 1
+  trap 'rm -rf -- "$tmp"' EXIT
+  # git reset --hard が消し得る untracked を調べる。ignore されたファイルも含める。
+  git ls-files --full-name --others -z | sort -zu > "$tmp/untracked" || exit 1
+  [ -s "$tmp/untracked" ] || exit 0
+  # 上流の index を一時ファイルに作ると、同名のファイルとファイル・フォルダの衝突を調べられる。
+  GIT_INDEX_FILE="$tmp/index" git read-tree "$1" || exit 1
+  {
+    git ls-files --full-name --killed -z || exit 1
+    GIT_INDEX_FILE="$tmp/index" git ls-files --full-name --cached --killed -z || exit 1
+  } | sort -zu > "$tmp/candidates" || exit 1
+  comm -z -12 "$tmp/untracked" "$tmp/candidates" > "$tmp/collisions" || exit 1
+  if [ -s "$tmp/collisions" ]; then
+    printf '%s\n' '未追跡または ignore されたファイルが上流の内容と衝突するため、reset を止めました。' >&2
+    exit 1
+  fi
+)
+meguri_reset "$@"
 "#;
 
 /// [`RESET_SCRIPT`] が、確認した後に状態が変わったので止めたときに stderr に出す印
@@ -125,20 +160,13 @@ pub fn op_args(distro: Option<&str>, path: &str, op: &GitOp) -> Result<Vec<Strin
     let git: Vec<&str> = match op {
         GitOp::Pull => vec!["pull", "--ff-only"],
         GitOp::ResetToUpstream { branch, head, upstream } => {
-            let argv = [
-                "sh",
-                "-c",
-                RESET_SCRIPT,
-                "meguri",
-                path,
-                check_branch(branch)?,
-                check_hash(head)?,
-                check_hash(upstream)?,
-            ];
+            let argv = ["bash", "-s", "--", path, check_branch(branch)?, check_hash(head)?, check_hash(upstream)?];
             return Ok(wsl::exec_args(distro, &with_git_env(&argv))?);
         }
-        GitOp::Switch { branch } => vec!["switch", check_branch(branch)?],
-        GitOp::Track { remote_branch } => vec!["switch", "--track", check_branch(remote_branch)?],
+        GitOp::Switch { branch } => vec!["switch", "--no-overwrite-ignore", check_branch(branch)?],
+        GitOp::Track { remote_branch } => {
+            vec!["switch", "--no-overwrite-ignore", "--track", check_branch(remote_branch)?]
+        }
         GitOp::Stash => vec!["stash", "push", "--include-untracked"],
         GitOp::StashPop { .. } => return Err("stash pop は番号を調べてから動かす（stash_pop_args）".into()),
     };
@@ -207,17 +235,16 @@ mod tests {
             )
         };
         let args = reset("main", &head, &up).unwrap();
-        assert_eq!(&args[args.len() - 5..], ["meguri", "/r", "main", head.as_str(), up.as_str()]);
-        assert!(args.iter().any(|a| a == RESET_SCRIPT));
+        assert_eq!(&args[args.len() - 5..], ["--", "/r", "main", head.as_str(), up.as_str()]);
         for (branch, h, u) in
             [("-f", head.as_str(), up.as_str()), ("main", "HEAD", up.as_str()), ("main", &head, "@{u}")]
         {
             assert!(reset(branch, h, u).is_err(), "{branch} {h} {u}");
         }
         let args = op_args(None, "/r", &GitOp::Switch { branch: "feat/x".into() }).unwrap();
-        assert_eq!(&args[args.len() - 2..], ["switch", "feat/x"]);
+        assert_eq!(&args[args.len() - 3..], ["switch", "--no-overwrite-ignore", "feat/x"]);
         let args = op_args(None, "/r", &GitOp::Track { remote_branch: "origin/feat/x".into() }).unwrap();
-        assert_eq!(&args[args.len() - 3..], ["switch", "--track", "origin/feat/x"]);
+        assert_eq!(&args[args.len() - 4..], ["switch", "--no-overwrite-ignore", "--track", "origin/feat/x"]);
         assert!(op_args(None, "/r", &GitOp::Track { remote_branch: "--detach".into() }).is_err());
         for bad in ["", "-f", "--detach", "a b", "a\nb"] {
             assert!(op_args(None, "/r", &GitOp::Switch { branch: bad.into() }).is_err(), "{bad:?}");
@@ -253,8 +280,9 @@ mod tests {
         sb.git("other", &["switch", "-q", "main"]);
         sb.git("other", &["commit", "-q", "--allow-empty", "-m", "リモートの変更"]);
         sb.git("other", &["push", "-q"]);
-        let run = |op: GitOp| run_like_wsl(&op_args(None, &sb.path("repo"), &op).unwrap(), "", &sb.0);
-        let fetch = || run_like_wsl(&fetch_args(None, &sb.path("repo")).unwrap(), "", &sb.0);
+        let run =
+            |op: GitOp| run_like_wsl(&op_args(None, &sb.path("repo"), &op).unwrap(), op.script().unwrap_or(""), &sb.0);
+        let fetch = || run_like_wsl(&fetch_args(None, &sb.path("repo"), false).unwrap(), "", &sb.0);
 
         // fetch していないブランチには切り替えられない → fetch してから切り替えると追跡ブランチができる
         assert!(!run(GitOp::Switch { branch: "from-github".into() }).status.success());
@@ -392,8 +420,57 @@ mod tests {
             head: wt.head.unwrap(),
             upstream: wt.upstream.unwrap().hash.unwrap(),
         };
-        let out = run_like_wsl(&op_args(None, &sb.path("repo"), &op).unwrap(), "", &sb.0);
+        let out = run_like_wsl(&op_args(None, &sb.path("repo"), &op).unwrap(), RESET_SCRIPT, &sb.0);
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         assert_eq!(status_of(&sb, "repo").0[0].commit.as_ref().unwrap().subject, "最初");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn 利用者が選んだ切り替えでは_hooks_を動かす() {
+        use std::os::unix::fs::PermissionsExt;
+        let sb = Sandbox::new("switch-hook");
+        sb.git("", &["init", "-q", "-b", "main"]);
+        sb.git("", &["commit", "-q", "--allow-empty", "-m", "最初"]);
+        sb.git("", &["branch", "feat"]);
+        let hook = sb.0.join(".git/hooks/post-checkout");
+        std::fs::write(&hook, "#!/bin/sh\ntouch \"$(git rev-parse --git-dir)/hook-ran\"\n").unwrap();
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let args = op_args(None, &sb.path(""), &GitOp::Switch { branch: "feat".into() }).unwrap();
+        let out = run_like_wsl(&args, "", &sb.0);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(sb.0.join(".git/hook-ran").exists(), "post-checkout が動いていない");
+    }
+
+    #[test]
+    fn 上流と衝突する未追跡ファイルを_reset_で消さない() {
+        let sb = Sandbox::new("protected-reset");
+        sb.git("", &["init", "-q", "-b", "main"]);
+        std::fs::write(sb.0.join(".gitignore"), "secret.txt\n").unwrap();
+        sb.git("", &["add", ".gitignore"]);
+        sb.git("", &["commit", "-qm", "main"]);
+        let head = sb.git("", &["rev-parse", "HEAD"]).trim().to_owned();
+        sb.git("", &["switch", "-qc", "upstream"]);
+        std::fs::write(sb.0.join("secret.txt"), "upstream").unwrap();
+        std::fs::write(sb.0.join("file"), "upstream").unwrap();
+        std::fs::create_dir(sb.0.join("dir")).unwrap();
+        std::fs::write(sb.0.join("dir/file"), "upstream").unwrap();
+        sb.git("", &["add", "-f", "secret.txt", "file", "dir/file"]);
+        sb.git("", &["commit", "-qm", "upstream"]);
+        let upstream = sb.git("", &["rev-parse", "HEAD"]).trim().to_owned();
+        sb.git("", &["switch", "-q", "main"]);
+        let op = GitOp::ResetToUpstream { branch: "main".into(), head: head.clone(), upstream };
+        let args = op_args(None, &sb.path(""), &op).unwrap();
+        for path in ["secret.txt", "dir", "file/local"] {
+            let path = sb.0.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "local data").unwrap();
+            let output = run_like_wsl(&args, RESET_SCRIPT, &sb.0);
+            assert!(!output.status.success(), "{path:?}");
+            assert!(String::from_utf8_lossy(&output.stderr).contains("衝突"), "{:?}", output.stderr);
+            assert_eq!(sb.git("", &["rev-parse", "HEAD"]).trim(), head);
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), "local data");
+            std::fs::remove_file(path).unwrap();
+        }
     }
 }

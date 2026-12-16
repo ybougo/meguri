@@ -1,9 +1,12 @@
 <script lang="ts">
   import "$lib/components/sidebar/list.css";
   import { tr } from "$lib/i18n/i18n.svelte";
+  import { onMount, untrack } from "svelte";
   import { onItemKey, type MenuItem } from "$lib/domain/menu";
   import { branchLabel, worktreeMenuItems, type BranchMenuContext } from "$lib/state/branchMenu";
+  import { confirmRequest } from "$lib/state/confirm.svelte";
   import { drag } from "$lib/state/drag.svelte";
+  import { HoverHold } from "$lib/state/hoverHold.svelte";
   import { termsMark, worktreeItems, type Repo, type Repos } from "$lib/state/repos.svelte";
   import StatusMark from "$lib/components/common/StatusMark.svelte";
   import CommitLine from "$lib/components/sidebar/CommitLine.svelte";
@@ -16,10 +19,42 @@
     /** 相対時刻の基準 */
     now: number;
     onmenu: (e: MouseEvent | KeyboardEvent, items: MenuItem[]) => void;
+    /** 右クリックメニューを開いている（その間は並びを止める） */
+    menuOpen: boolean;
   }
-  let { repos, repo, now, onmenu }: Props = $props();
+  let { repos, repo, now, onmenu, menuOpen }: Props = $props();
 
   const items = $derived(worktreeItems(repo));
+
+  // 並びを止めるか（エージェントのコミットで、クリックしようとした行が動かないように）。決め方は HoverHold
+  let list = $state<HTMLUListElement>();
+  const hold = new HoverHold(() => menuOpen || confirmRequest() !== null);
+
+  // 一覧が出たときにポインターがもう上にあれば止める（動かすまで pointer のイベントは起きない）
+  onMount(() => hold.start(list?.matches(":hover") ?? false, document.hasFocus()));
+
+  // 表示するリポジトリが変わったら前のリポジトリの並びを戻し、新しいリポジトリで決め直す。一覧が消えたときも戻す。
+  // 止める処理は状態を読むので、取り直しのたびに動き直さないよう untrack する
+  $effect(() => {
+    const id = repo.id;
+    const on = hold.held;
+    untrack(() => repos.holdWorktreeOrder(id, on));
+    return () => repos.holdWorktreeOrder(id, false);
+  });
+
+  function trackPointer(e: PointerEvent) {
+    const el = list;
+    hold.pointerMove(
+      !!el && e.target instanceof Node && el.contains(e.target),
+      () => !!el && document.elementsFromPoint(e.clientX, e.clientY).includes(el),
+    );
+  }
+
+  function trackKey(e: KeyboardEvent) {
+    // $effect は後で動くので、同じキーで worktree を移る処理より先にここで戻す
+    if (hold.key(e.key)) repos.holdWorktreeOrder(repo.id, false);
+  }
+
   const ctx: BranchMenuContext = $derived({ repos, repo, now });
 
   /** worktree で動いているターミナルの数と、いちばん急ぎの状態 */
@@ -30,7 +65,18 @@
 </script>
 
 <!-- worktree モード（git でないフォルダはフォルダ 1 つ） -->
-<ul class="wt-list">
+<!-- キーは、キーで worktree を移る処理より先に並びを戻すよう capture で受ける（移る順と画面の上下を合わせる） -->
+<svelte:window
+  onpointermove={trackPointer}
+  onpointerout={(e) => {
+    if (!e.relatedTarget) hold.pointerLeftWindow();
+  }}
+  onkeydowncapture={trackKey}
+  onblur={() => hold.blur()}
+  onfocus={() => hold.focus()}
+/>
+
+<ul class="wt-list" bind:this={list}>
   {#each items as it (it.path)}
     {@const terms = terminalsOf(it.path)}
     {@const w = it.wt}

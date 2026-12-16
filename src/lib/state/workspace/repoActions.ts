@@ -4,6 +4,8 @@ import type { Location } from "$lib/ipc/folders";
 import type { GitOp, RepoStatus, Stash } from "$lib/ipc/git";
 import { paneIds } from "$lib/domain/layout";
 import { agentCommand, conflictPrompt, type AgentCli } from "$lib/domain/agent";
+import { discardQuestion } from "$lib/domain/changes";
+import { askConfirm } from "$lib/state/confirm.svelte";
 import { errorLine } from "./labels";
 import { WorkspaceDocuments } from "./documents";
 import { repoRoots } from "./status";
@@ -89,16 +91,29 @@ export abstract class WorkspaceRepoActions extends WorkspaceDocuments {
   }
 
   /**
-   * 変更を破棄して HEAD のときに戻す（確認は呼ぶ側で）。その変更の差分のタブは閉じる。
+   * 対象の状態を調べて確認し、変更を破棄して HEAD のときに戻す。その変更の差分のタブは閉じる。
    * 成功したら null、失敗したら理由の 1 行
    */
   async discard(repoId: number, worktree: string, change: Change): Promise<string | null> {
+    const repo = this.find(repoId);
+    const message = discardQuestion(change);
+    if (!repo || repo.busy || !message) return null;
+    const label = tr(change.kind === "U" ? "削除" : "破棄");
     try {
-      await this.backend.gitDiscard(this.find(repoId)?.distro ?? null, worktree, change);
+      // 変更の一覧と同じディストリビューション（null は WSL の既定）。確認の前後で変えない
+      const distro = repo.distro ?? null;
+      const snapshot = await this.backend.gitPrepareDiscard(distro, worktree, change);
+      if (this.find(repoId) !== repo) return null;
+      if (!(await askConfirm(message, { ok: label, danger: true }))) return null;
+      if (this.find(repoId) !== repo || repo.busy) return null;
+      repo.busy = label;
+      await this.backend.gitDiscard(distro, worktree, change, snapshot);
       this.notify(`${change.kind === "U" ? tr("削除しました") : tr("変更を破棄しました")}: ${change.path}`);
       for (const pane of [...this.panes]) {
         for (const d of [...pane.docs]) {
-          if (d.kind === "diff" && d.worktree === worktree && d.path === change.path) this.closeDoc(d.id);
+          if (d.kind === "diff" && d.repoId === repoId && d.worktree === worktree && d.path === change.path) {
+            this.closeDoc(d.id);
+          }
         }
       }
       void this.refresh(repoId);
@@ -106,6 +121,8 @@ export abstract class WorkspaceRepoActions extends WorkspaceDocuments {
     } catch (e) {
       this.notifyError(tr("破棄できません"), e);
       return tr("破棄できません: {0}", errorLine(e));
+    } finally {
+      if (repo.busy === label) repo.busy = "";
     }
   }
 

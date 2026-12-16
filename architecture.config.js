@@ -41,6 +41,7 @@ export const frontend = {
     "confirm.svelte",
     "poll.svelte",
     "drag.svelte",
+    "hoverHold.svelte",
     // Repos の層（workspace/ の中は、この順に継ぐ）
     "workspace/backend",
     "workspace/ids",

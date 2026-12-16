@@ -5,7 +5,7 @@
 
 import { alertUnseen } from "$lib/ipc/attention";
 import { writeText } from "$lib/ipc/clipboard";
-import { gitChanges, gitDiscard, revealInExplorer } from "$lib/ipc/files";
+import { gitChanges, gitDiscard, gitPrepareDiscard, revealInExplorer } from "$lib/ipc/files";
 import { openInGitKraken, repoFetch, repoOp, repoStatus } from "$lib/ipc/git";
 import { findPresetCommands } from "$lib/ipc/pty";
 import { loadSettings, saveSettings } from "$lib/ipc/settings";
@@ -19,6 +19,7 @@ export const workspaceBackend: WorkspaceBackend = {
   repoOp,
   openInGitKraken,
   gitChanges,
+  gitPrepareDiscard,
   gitDiscard,
   revealInExplorer,
   writeText,

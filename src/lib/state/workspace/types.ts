@@ -112,9 +112,16 @@ export interface Repo {
   /** 状態を取れなかったときのエラー */
   error: string;
   fetchError: string;
+  /** 自動 fetch を、リポジトリの設定に通信のための外部コマンドの指定があるので止めている（手動の fetch はできる） */
+  autoFetchBlocked: boolean;
   /** 最後に fetch を試みた時刻（ms） */
   fetchedAt: number | null;
   fetching: boolean;
+  /**
+   * マウスを worktree の一覧に乗せている間の並び（worktree のパス）。null なら新しいコミットの順。
+   * 一覧の表示とキーで worktree を移る順の両方が使う
+   */
+  worktreeOrder: string[] | null;
   /** 実行中の操作（pull など）。なければ空 */
   busy: string;
   /** 選んでいる worktree のパス */

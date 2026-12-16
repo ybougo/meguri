@@ -86,7 +86,14 @@
             active={rect != null}
             onopen={() => repos.openFile(joinPath(d.worktree, d.path), null, false, d.repoId)}
             ondiscard={() =>
-              repos.discard(d.repoId, d.worktree, { path: d.path, orig: d.orig, kind: d.status, staged: false })}
+              repos.discard(d.repoId, d.worktree, {
+                path: d.path,
+                orig: d.orig,
+                kind: d.status,
+                staged: false,
+                display_only: false,
+                submodule: false,
+              })}
             agentTargets={() => agentTargets(repos, prefs, d.repoId, d.worktree)}
             onagent={(text, dest) => sendToAgent(repos, prefs, d.repoId, d.worktree, text, dest)}
             onmode={(mode) => prefs.setDiffMode(mode)}

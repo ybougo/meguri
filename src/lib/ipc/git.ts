@@ -15,8 +15,12 @@ export function repoStatus(distro: string | null, path: string): Promise<RepoSta
   return call("repo_status", { distro, path });
 }
 
-export function repoFetch(distro: string | null, path: string): Promise<void> {
-  return call("repo_fetch", { distro, path });
+/**
+ * git fetch。auto（定期的な自動 fetch）のときは、リポジトリの設定に通信のための外部コマンドの指定があれば
+ * 通信せずに false を返す
+ */
+export function repoFetch(distro: string | null, path: string, auto: boolean): Promise<boolean> {
+  return call("repo_fetch", { distro, path, auto });
 }
 
 /**

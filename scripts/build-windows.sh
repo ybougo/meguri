@@ -3,7 +3,7 @@
 # 道具の準備は windows-env.sh（sudo 不要。~/.cache/meguri-xbuild に置く）。
 #
 #   scripts/build-windows.sh            # exe をビルド
-#   scripts/build-windows.sh --copy DIR # ビルド後に DIR（例: /mnt/c/Users/me/Apps/meguri）へコピー
+#   scripts/build-windows.sh --copy DIR # exe とライセンスを DIR（例: /mnt/c/Users/me/Apps/meguri）へコピー
 set -euo pipefail
 
 COPY_TO=""
@@ -37,6 +37,6 @@ if strings -n 6 "$EXE" | grep -q -F "$HOME"; then
 fi
 if [[ -n "$COPY_TO" ]]; then
   mkdir -p "$COPY_TO"
-  cp "$EXE" "$COPY_TO/"
-  echo "==> $COPY_TO/meguri.exe にコピーしました"
+  cp "$EXE" "$ROOT/LICENSE" "$ROOT/THIRD_PARTY_NOTICES.txt" "$COPY_TO/"
+  echo "==> $COPY_TO に meguri.exe とライセンスをコピーしました"
 fi

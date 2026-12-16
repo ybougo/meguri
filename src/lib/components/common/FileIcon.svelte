@@ -1,5 +1,5 @@
 <script module lang="ts">
-  /** 種類ごとの印（記号・背景・文字の色）。VS Code の標準のアイコン（Seti）の色に寄せる */
+  /** 種類ごとの印。背景色の一部は VS Code の Seti テーマを参照（MIT、THIRD_PARTY_NOTICES.txt） */
   interface Mark {
     text: string;
     bg: string;

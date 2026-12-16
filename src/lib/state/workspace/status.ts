@@ -80,14 +80,18 @@ export abstract class WorkspaceStatus extends WorkspaceBase {
     this.refreshers.delete(repoId);
   }
 
-  /** git fetch。失敗しても次の周期まで再試行しない */
-  async fetch(repoId: number) {
+  /**
+   * git fetch。失敗しても次の周期まで再試行しない。auto は定期的な自動 fetch で、リポジトリの設定に通信のための
+   * 外部コマンドの指定があれば通信しない（設定を直せば次の周期から fetch する）
+   */
+  async fetch(repoId: number, auto = false) {
     const repo = this.find(repoId);
     if (!repo || repo.fetching || repo.status?.kind !== "repo") return;
     repo.fetching = true;
     repo.fetchedAt = Date.now();
     try {
-      await this.backend.repoFetch(repo.distro, repo.path);
+      const fetched = await this.backend.repoFetch(repo.distro, repo.path, auto);
+      if (auto) repo.autoFetchBlocked = !fetched;
       repo.fetchError = "";
     } catch (e) {
       repo.fetchError = String(e);
@@ -103,6 +107,6 @@ export abstract class WorkspaceStatus extends WorkspaceBase {
     const due = this.list.filter(
       (r) => r.status?.kind === "repo" && (r.fetchedAt == null || Date.now() - r.fetchedAt >= intervalMin * 60_000),
     );
-    for (const r of due) await this.fetch(r.id);
+    for (const r of due) await this.fetch(r.id, true);
   }
 }

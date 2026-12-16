@@ -92,4 +92,4 @@ npm run format
 
 ## License
 
-[MIT](LICENSE)
+Meguri is licensed under the [MIT License](LICENSE). The Windows build includes [third-party notices](THIRD_PARTY_NOTICES.txt), which should accompany the executable when it is distributed.

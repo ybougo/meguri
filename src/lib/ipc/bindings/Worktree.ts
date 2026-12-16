@@ -18,4 +18,8 @@ head: string | null, commit: Commit | null, upstream: Upstream | null,
 /**
  * 未コミットの変更（未追跡を含む）の数
  */
-dirty: number, };
+dirty: number, 
+/**
+ * リポジトリの設定の filter を止めて調べた（filter を通すファイルは、中身が同じでも変更ありと出ることがある）
+ */
+filters_off: boolean, };

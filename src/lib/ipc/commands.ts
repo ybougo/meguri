@@ -64,11 +64,12 @@ export interface Commands {
     args: { distro: string | null; worktree: string; rev: string; path: string };
     result: string | null;
   };
-  git_discard: { args: { distro: string | null; worktree: string; change: Change }; result: void };
+  git_prepare_discard: { args: { distro: string | null; worktree: string; change: Change }; result: string };
+  git_discard: { args: { distro: string | null; worktree: string; change: Change; snapshot: string }; result: void };
   wsl_home: { args: { distro: string | null }; result: WslHome };
   pick_directory: { args: { distro: string | null; start: string | null }; result: Location | null };
   repo_status: { args: { distro: string | null; path: string }; result: RepoStatus };
-  repo_fetch: { args: { distro: string | null; path: string }; result: void };
+  repo_fetch: { args: { distro: string | null; path: string; auto: boolean }; result: boolean };
   repo_op: { args: { distro: string | null; path: string; op: GitOp }; result: string };
   open_in_gitkraken: { args: { distro: string | null; path: string }; result: void };
   gitkraken_available: { args: { distro: string | null }; result: boolean };
@@ -99,6 +100,7 @@ export const COMMAND_NAMES = {
   git_changes: true,
   git_branch_changes: true,
   git_show_text: true,
+  git_prepare_discard: true,
   git_discard: true,
   wsl_home: true,
   pick_directory: true,

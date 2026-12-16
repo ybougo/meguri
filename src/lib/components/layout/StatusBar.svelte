@@ -1,6 +1,13 @@
 <script lang="ts">
   import { tr } from "$lib/i18n/i18n.svelte";
-  import { currentWorktree, gitMissingText, shortRef, type Repo, type Repos } from "$lib/state/repos.svelte";
+  import {
+    autoFetchBlockedText,
+    currentWorktree,
+    gitMissingText,
+    shortRef,
+    type Repo,
+    type Repos,
+  } from "$lib/state/repos.svelte";
   import { relativeTime } from "$lib/domain/time";
 
   interface Props {
@@ -66,6 +73,8 @@
   {#if repo?.busy}<span class="item">{tr("{0}中…", repo.busy)}</span>{/if}
   {#if repo?.fetching}
     <span class="item">{tr("fetch 中…")}</span>
+  {:else if repo?.autoFetchBlocked}
+    <span class="item muted" title={autoFetchBlockedText()}>{tr("自動 fetch なし")}</span>
   {:else if repo?.fetchedAt}
     <span class="item muted" title={tr("最後に fetch した時刻")}>
       fetch: {relativeTime(repo.fetchedAt / 1000, now)}

@@ -119,6 +119,17 @@ export abstract class WorkspacePanes extends WorkspaceStatus {
     this.focusPane(ids[(i + delta + ids.length) % ids.length]);
   }
 
+  /**
+   * worktree の一覧の並びを止める（hold）・戻す。マウスを一覧に乗せている間、エージェントのコミットで並びが入れ替わって、
+   * クリックしようとした行が動かないようにする。キーで移る順（`cycleWorktree`）も同じ並びを使う
+   */
+  holdWorktreeOrder(repoId: number, hold: boolean) {
+    const repo = this.find(repoId);
+    if (!repo) return;
+    repo.worktreeOrder = null;
+    if (hold) repo.worktreeOrder = worktreeItems(repo).map((it) => it.path);
+  }
+
   /** 表示中のリポジトリの worktree を delta だけ移動する（端で折り返す） */
   cycleWorktree(delta: number) {
     const repo = this.active;

@@ -5,6 +5,7 @@
 //! 結果の数と行の長さには上限を設ける（大きなリポジトリや、1 行の長い圧縮したファイルでも、画面に送る量が増えすぎないように）。
 
 use crate::error::AppError;
+use crate::git;
 use crate::wsl::{self, WslError};
 use serde::{Deserialize, Serialize};
 
@@ -79,10 +80,10 @@ pub struct SearchResult {
 /// 読む前に除く（git は除外の pathspec、grep は `--exclude`・`--exclude-dir`）。前もって除くのは改行だけにし、ほかの判定は
 /// 後段に任せる（`[[:cntrl:]]` で除くと、grep は UTF-8 のロケールで U+2028・U+2029 も制御文字とみなし、パスの検査を
 /// 通る名前まで除いてしまう）
-pub const SEARCH_SCRIPT: &str = r#"
+pub const SEARCH_SCRIPT: &str = concat!(
+    git::git_guard!(),
+    r#"
 meguri_search() {
-export GIT_OPTIONAL_LOCKS=0 LC_ALL=C.UTF-8
-export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=log.showSignature GIT_CONFIG_VALUE_1=false
 cd -- "$1" || exit 3
 max=$2
 shift 2
@@ -105,7 +106,8 @@ else
 fi
 }
 meguri_search "$@"
-"#;
+"#
+);
 
 /// スクリプトの終了コード: 探す場所に入れない（消えた・名前が変わった）
 pub const SEARCH_NO_DIR: i32 = 3;
@@ -200,7 +202,6 @@ fn clip(bytes: &[u8], cut: bool) -> (String, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::git::SAFE_CONFIG_ENV;
     use crate::git::testutil::{Sandbox, run_like_wsl};
 
     fn query(text: &str) -> SearchQuery {
@@ -217,9 +218,7 @@ mod tests {
 
     #[test]
     fn 仕込まれたコマンドを動かさない設定を渡す() {
-        for kv in SAFE_CONFIG_ENV {
-            assert!(SEARCH_SCRIPT.contains(kv), "{kv}");
-        }
+        assert!(SEARCH_SCRIPT.contains(git::git_guard!()));
         assert!(SEARCH_SCRIPT.contains(&format!("cut -b 1-{CUT_BYTES} ")));
     }
 

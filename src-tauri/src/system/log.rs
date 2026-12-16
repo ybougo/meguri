@@ -43,7 +43,8 @@ fn timestamp() -> String {
 fn format_utc(secs: i64) -> String {
     let days = secs.div_euclid(86_400);
     let rem = secs.rem_euclid(86_400);
-    // Howard Hinnant の civil_from_days
+    // Howard Hinnant の civil_from_days（パブリックドメイン）
+    // https://howardhinnant.github.io/date_algorithms.html#civil_from_days
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097);

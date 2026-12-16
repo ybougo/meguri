@@ -25,10 +25,10 @@ use serde::Serialize;
 /// - リモートのブランチごとに `RB` `refs/remotes/<remote>/<名前> \x1f 短いハッシュ \x1f 日時 \x1f 件名`
 ///   （新しいコミットの順。`origin/HEAD` のような別名は除く）
 /// - stash ごとに `SH` `ハッシュ \x1f 日時 \x1f 説明（WIP on <ブランチ>: …）`（新しい順。worktree で共有）
-pub const STATUS_SCRIPT: &str = r#"
+pub const STATUS_SCRIPT: &str = concat!(
+    super::git_guard!(),
+    r#"
 meguri_status() {
-export GIT_OPTIONAL_LOCKS=0
-export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=log.showSignature GIT_CONFIG_VALUE_1=false
 p=$1
 [ "$p" = "~" ] && p=$HOME
 cd -- "$p" 2>/dev/null || { printf 'NODIR\0'; exit 0; }
@@ -44,13 +44,15 @@ emit() {
   [ -n "$wt" ] || return 0
   local log= up= counts= uphash= dirty=
   if [[ $flags != *[bp]* ]]; then
+    meguri_disable_local_filters "$wt"
+    [ "$MEGURI_FILTERS_OFF" = 1 ] && flags+=f
     log=$(git -C "$wt" log -1 --format='%h%x1f%ct%x1f%s' 2>/dev/null)
     up=$(git -C "$wt" rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2>/dev/null)
     if [ -n "$up" ]; then
       counts=$(git -C "$wt" rev-list --left-right --count 'HEAD...@{upstream}' 2>/dev/null)
       uphash=$(git -C "$wt" rev-parse --verify --quiet '@{upstream}' 2>/dev/null)
     fi
-    dirty=$(git -C "$wt" status --porcelain --untracked-files=all 2>/dev/null | wc -l)
+    dirty=$(git -C "$wt" status --porcelain --ignore-submodules=dirty --untracked-files=all 2>/dev/null | wc -l)
   fi
   printf 'WT\0%s\0%s\0%s\0%s\0%s\0%s\0%s\0%s\0%s\0' "$wt" "$flags" "$branch" "$head" "$log" "$up" "$counts" "$uphash" "$dirty"
   wt= flags= branch= head=
@@ -77,7 +79,8 @@ git for-each-ref --sort=-committerdate refs/remotes \
 git stash list --format='%H%x1f%ct%x1f%gs' 2>/dev/null | while IFS= read -r l; do printf 'SH\0%s\0' "$l"; done
 }
 meguri_status "$@"
-"#;
+"#
+);
 
 /// [`STATUS_SCRIPT`] を動かす `wsl.exe` の引数。スクリプトは標準入力に渡す
 pub fn status_args(distro: Option<&str>, path: &str) -> Result<Vec<String>, WslError> {
@@ -143,6 +146,8 @@ pub struct Worktree {
     pub upstream: Option<Upstream>,
     /// 未コミットの変更（未追跡を含む）の数
     pub dirty: u32,
+    /// リポジトリの設定の filter を止めて調べた（filter を通すファイルは、中身が同じでも変更ありと出ることがある）
+    pub filters_off: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -203,57 +208,75 @@ impl std::error::Error for ParseError {}
 
 /// [`STATUS_SCRIPT`] の出力を読む
 pub fn parse_status(stdout: &[u8]) -> Result<RepoStatus, ParseError> {
-    let text = String::from_utf8_lossy(stdout);
-    let mut fields = text.split('\0');
+    let mut fields = stdout.split(|&b| b == 0);
     match fields.next() {
-        Some("NODIR") => return Ok(RepoStatus::NoDir),
-        Some("NOGIT") => return Ok(RepoStatus::NotGit),
-        Some("NOGITCMD") => {
-            let os = fields.next().unwrap_or("");
-            let root = fields.next() == Some("0");
-            return Ok(RepoStatus::GitMissing { install: install_command(os, root) });
+        Some(b"NODIR") => return Ok(RepoStatus::NoDir),
+        Some(b"NOGIT") => return Ok(RepoStatus::NotGit),
+        Some(b"NOGITCMD") => {
+            let os = String::from_utf8_lossy(fields.next().unwrap_or_default());
+            let root = fields.next() == Some(b"0");
+            return Ok(RepoStatus::GitMissing { install: install_command(&os, root) });
         }
-        Some("REPO") => {}
-        other => return Err(ParseError(format!("先頭が {other:?}"))),
+        Some(b"REPO") => {}
+        _ => return Err(ParseError("先頭のフィールドが正しくありません".into())),
     }
-    let common_dir = take(&mut fields, "共通の .git")?;
-    let toplevel = take(&mut fields, "作業ツリーのルート")?;
+    let common_dir = git_path(required(&mut fields, "共通の .git")?, "共通の .git", false)?;
+    let toplevel = git_path(required(&mut fields, "作業ツリーのルート")?, "作業ツリーのルート", true)?;
 
     let mut worktrees = Vec::new();
     let mut branches = Vec::new();
     let mut remote_branches = Vec::new();
     let mut stashes = Vec::new();
+    let mut seen_worktrees = 0;
     loop {
         match fields.next() {
-            Some("WT") => {
-                let path = take(&mut fields, "パス")?;
+            Some(b"WT") => {
+                let path = git_path(required(&mut fields, "パス")?, "パス", false);
                 let flags = take(&mut fields, "フラグ")?;
-                let branch = take(&mut fields, "ブランチ")?;
+                let branch = required(&mut fields, "ブランチ")?;
                 let head = take(&mut fields, "HEAD")?;
                 let log = take(&mut fields, "コミット")?;
                 let upstream = take(&mut fields, "上流")?;
                 let counts = take(&mut fields, "差")?;
                 let upstream_hash = take(&mut fields, "上流のコミット")?;
                 let dirty = take(&mut fields, "変更の数")?;
+                let is_main = seen_worktrees == 0 && !flags.contains('b');
+                seen_worktrees += 1;
+                // アプリで扱えないパスの worktree だけを除き、ほかの worktree・branch・stash は出す
+                let Ok(path) = path else { continue };
                 worktrees.push(Worktree {
-                    is_main: worktrees.is_empty() && !flags.contains('b'),
+                    is_main,
                     detached: flags.contains('d'),
                     bare: flags.contains('b'),
                     prunable: flags.contains('p'),
                     locked: flags.contains('l'),
-                    branch: non_empty(branch),
+                    branch: std::str::from_utf8(branch).ok().and_then(|s| non_empty(s.into())),
                     head: non_empty(head),
                     commit: parse_commit(&log),
                     upstream: parse_upstream(upstream, &counts, upstream_hash),
                     dirty: dirty.trim().parse().unwrap_or(0),
+                    filters_off: flags.contains('f'),
                     path,
                 });
             }
-            Some("BR") => branches.push(parse_branch(&take(&mut fields, "ブランチ")?)?),
-            Some("RB") => remote_branches.push(parse_remote_branch(&take(&mut fields, "リモートのブランチ")?)?),
-            Some("SH") => stashes.extend(parse_stash(&take(&mut fields, "stash")?)),
-            None | Some("") => break,
-            Some(other) => return Err(ParseError(format!("WT・BR・RB・SH のはずが {other:?}"))),
+            Some(b"BR") => {
+                let row = required(&mut fields, "ブランチ")?;
+                if valid_record_fields(row, 6) {
+                    let mut branch = parse_branch(&String::from_utf8_lossy(row))?;
+                    // 形式を読めない worktree へ誤って切り替えない
+                    branch.worktree = branch.worktree.filter(|p| worktrees.iter().any(|w| &w.path == p));
+                    branches.push(branch);
+                }
+            }
+            Some(b"RB") => {
+                let row = required(&mut fields, "リモートのブランチ")?;
+                if valid_record_fields(row, 3) {
+                    remote_branches.push(parse_remote_branch(&String::from_utf8_lossy(row))?);
+                }
+            }
+            Some(b"SH") => stashes.extend(parse_stash(&take(&mut fields, "stash")?)),
+            None | Some(b"") => break,
+            Some(_) => return Err(ParseError("状態のフィールドの種類が分かりません".into())),
         }
     }
     Ok(RepoStatus::Repo { common_dir, toplevel, worktrees, branches, remote_branches, stashes })
@@ -275,8 +298,27 @@ fn install_command(os: &str, root: bool) -> Option<String> {
     })
 }
 
-fn take<'a>(fields: &mut impl Iterator<Item = &'a str>, name: &str) -> Result<String, ParseError> {
-    fields.next().map(str::to_owned).ok_or_else(|| ParseError(format!("{name} がない")))
+fn required<'a>(fields: &mut impl Iterator<Item = &'a [u8]>, name: &str) -> Result<&'a [u8], ParseError> {
+    fields.next().ok_or_else(|| ParseError(format!("{name} がない")))
+}
+
+fn take<'a>(fields: &mut impl Iterator<Item = &'a [u8]>, name: &str) -> Result<String, ParseError> {
+    Ok(String::from_utf8_lossy(required(fields, name)?).into_owned())
+}
+
+fn git_path(bytes: &[u8], name: &str, allow_empty: bool) -> Result<String, ParseError> {
+    std::str::from_utf8(bytes)
+        .ok()
+        .filter(|p| {
+            (allow_empty && p.is_empty()) || (p.starts_with('/') && !p.chars().any(|c| c.is_control() || c == '\\'))
+        })
+        .map(str::to_owned)
+        .ok_or_else(|| ParseError(format!("{name} を安全に扱えません")))
+}
+
+/// 件名は表示のために置き換えられる。操作に使う名前は元の文字列を保てるものだけを扱う
+fn valid_record_fields(row: &[u8], count: usize) -> bool {
+    row.split(|&b| b == 0x1f).take(count).all(|f| std::str::from_utf8(f).is_ok())
 }
 
 fn non_empty(s: String) -> Option<String> {
@@ -464,6 +506,22 @@ SH\0cccc3333\x1f1700000200\x1fWIP on (no branch): 1234567 x\0";
     }
 
     #[test]
+    fn 扱えないパスの_worktree_だけを除き_filter_を止めた印を読む() {
+        let wt = |path: &[u8], flags: &str| {
+            [b"WT\0".as_slice(), path, format!("\0{flags}\0main\0\0\0\0\0\x003\0").as_bytes()].concat()
+        };
+        let out = [b"REPO\0/r/.git\0/r\0".as_slice(), &wt(b"/r/bad\xff", ""), &wt(b"/r/a\\b", ""), &wt(b"/r/ok", "f")]
+            .concat();
+        let RepoStatus::Repo { worktrees, .. } = parse_status(&out).unwrap() else { panic!() };
+        assert_eq!(worktrees.len(), 1);
+        assert_eq!(worktrees[0].path, "/r/ok");
+        // 先頭（メインの作業ツリー）を除いても、ほかを先頭と取り違えない
+        assert!(!worktrees[0].is_main);
+        assert!(worktrees[0].filters_off);
+        assert_eq!(worktrees[0].dirty, 3);
+    }
+
+    #[test]
     fn ディストリビューションの種類から_git_を入れるコマンドを決める() {
         assert_eq!(install_command("linuxmint ubuntu debian", false).as_deref(), Some("sudo apt install git"));
         assert_eq!(install_command("rocky rhel centos fedora", false).as_deref(), Some("sudo dnf install git"));
@@ -517,7 +575,7 @@ SH\0cccc3333\x1f1700000200\x1fWIP on (no branch): 1234567 x\0";
         std::fs::write(sb.0.join("repo/未追跡.txt"), "x").unwrap();
 
         // fetch（上流との差は fetch の後に変わる）
-        let out = run_like_wsl(&fetch_args(None, &sb.path("repo")).unwrap(), "", &sb.0);
+        let out = run_like_wsl(&fetch_args(None, &sb.path("repo"), true).unwrap(), "", &sb.0);
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
 
         // worktree の中から調べても、全 worktree が返る
