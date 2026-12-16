@@ -12,7 +12,8 @@ use serde::Serialize;
 ///
 /// 出力は NUL 区切りのフィールドの並び:
 /// - `NODIR` / `NOGIT`
-/// - `NOGITCMD` ディストリビューションの種類（`/etc/os-release` の `ID` と `ID_LIKE` を空白でつないだもの）。
+/// - `NOGITCMD` ディストリビューションの種類（`/etc/os-release` の `ID` と `ID_LIKE` を空白でつないだもの）,
+///   ユーザー ID（root なら git を入れるコマンドに sudo を付けない。`wsl --import` したものは root で動き、sudo がないことが多い）。
 ///   アプリが git を動かすのと同じ環境（`wsl.exe -e`。ログインシェルではない）に git がない。git の管理外の
 ///   フォルダ（`NOGIT`）と見分けるため、git を動かす前に調べる
 /// - `REPO` 共通の .git ディレクトリ, 指定フォルダの作業ツリーのルート
@@ -32,7 +33,7 @@ p=$1
 [ "$p" = "~" ] && p=$HOME
 cd -- "$p" 2>/dev/null || { printf 'NODIR\0'; exit 0; }
 if ! command -v git >/dev/null 2>&1; then
-  printf 'NOGITCMD\0%s\0' "$( . /etc/os-release 2>/dev/null; printf '%s %s' "$ID" "$ID_LIKE")"
+  printf 'NOGITCMD\0%s\0%s\0' "$( . /etc/os-release 2>/dev/null; printf '%s %s' "$ID" "$ID_LIKE")" "$EUID"
   exit 0
 fi
 common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || { printf 'NOGIT\0'; exit 0; }
@@ -208,7 +209,9 @@ pub fn parse_status(stdout: &[u8]) -> Result<RepoStatus, ParseError> {
         Some("NODIR") => return Ok(RepoStatus::NoDir),
         Some("NOGIT") => return Ok(RepoStatus::NotGit),
         Some("NOGITCMD") => {
-            return Ok(RepoStatus::GitMissing { install: install_command(fields.next().unwrap_or("")) });
+            let os = fields.next().unwrap_or("");
+            let root = fields.next() == Some("0");
+            return Ok(RepoStatus::GitMissing { install: install_command(os, root) });
         }
         Some("REPO") => {}
         other => return Err(ParseError(format!("先頭が {other:?}"))),
@@ -257,8 +260,8 @@ pub fn parse_status(stdout: &[u8]) -> Result<RepoStatus, ParseError> {
 }
 
 /// git を入れるコマンド。`os` は `/etc/os-release` の `ID` と `ID_LIKE` を空白でつないだもの（`ubuntu debian` など）。
-/// 先に書いたもの（`ID`）から順に、知っている種類を探す
-fn install_command(os: &str) -> Option<String> {
+/// 先に書いたもの（`ID`）から順に、知っている種類を探す。root なら sudo を付けない
+fn install_command(os: &str, root: bool) -> Option<String> {
     os.split_whitespace().find_map(|id| {
         let command = match id {
             "debian" | "ubuntu" => "sudo apt install git",
@@ -268,7 +271,7 @@ fn install_command(os: &str) -> Option<String> {
             "alpine" => "sudo apk add git",
             _ => return None,
         };
-        Some(command.to_owned())
+        Some(if root { command.trim_start_matches("sudo ") } else { command }.to_owned())
     })
 }
 
@@ -448,23 +451,30 @@ SH\0cccc3333\x1f1700000200\x1fWIP on (no branch): 1234567 x\0";
         assert_eq!(parse_status(b"NOGIT\0").unwrap(), RepoStatus::NotGit);
         assert_eq!(parse_status(b"NODIR\0").unwrap(), RepoStatus::NoDir);
         assert_eq!(
-            parse_status(b"NOGITCMD\0ubuntu debian\0").unwrap(),
+            parse_status(b"NOGITCMD\x00ubuntu debian\x001000\x00").unwrap(),
             RepoStatus::GitMissing { install: Some("sudo apt install git".into()) }
         );
-        assert_eq!(parse_status(b"NOGITCMD\0 \0").unwrap(), RepoStatus::GitMissing { install: None });
+        assert_eq!(parse_status(b"NOGITCMD\x00 \x001000\x00").unwrap(), RepoStatus::GitMissing { install: None });
+        assert_eq!(
+            parse_status(b"NOGITCMD\x00debian\x000\x00").unwrap(),
+            RepoStatus::GitMissing { install: Some("apt install git".into()) }
+        );
         assert!(parse_status(b"").is_err());
         assert!(parse_status(b"REPO\0/r/.git").is_err());
     }
 
     #[test]
     fn ディストリビューションの種類から_git_を入れるコマンドを決める() {
-        assert_eq!(install_command("linuxmint ubuntu debian").as_deref(), Some("sudo apt install git"));
-        assert_eq!(install_command("rocky rhel centos fedora").as_deref(), Some("sudo dnf install git"));
-        assert_eq!(install_command("opensuse-tumbleweed opensuse suse").as_deref(), Some("sudo zypper install git"));
-        assert_eq!(install_command("arch").as_deref(), Some("sudo pacman -S git"));
-        assert_eq!(install_command("alpine").as_deref(), Some("sudo apk add git"));
-        assert_eq!(install_command("nixos"), None);
-        assert_eq!(install_command(""), None);
+        assert_eq!(install_command("linuxmint ubuntu debian", false).as_deref(), Some("sudo apt install git"));
+        assert_eq!(install_command("rocky rhel centos fedora", false).as_deref(), Some("sudo dnf install git"));
+        assert_eq!(
+            install_command("opensuse-tumbleweed opensuse suse", false).as_deref(),
+            Some("sudo zypper install git")
+        );
+        assert_eq!(install_command("arch", false).as_deref(), Some("sudo pacman -S git"));
+        assert_eq!(install_command("alpine", false).as_deref(), Some("sudo apk add git"));
+        assert_eq!(install_command("nixos", false), None);
+        assert_eq!(install_command("", false), None);
     }
 
     #[test]
