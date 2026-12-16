@@ -2,7 +2,7 @@
 
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { bracketMatching, foldGutter, HighlightStyle, syntaxHighlighting } from "@codemirror/language";
-import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
+import { highlightSelectionMatches } from "@codemirror/search";
 import { EditorState, Prec, type Extension } from "@codemirror/state";
 import { oneDark, oneDarkHighlightStyle } from "@codemirror/theme-one-dark";
 import {
@@ -16,6 +16,7 @@ import {
 } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { changeGutter } from "$lib/editor/changeGutter";
+import { findExtensions, type FindHandlers } from "$lib/editor/find";
 import { languageFor } from "$lib/editor/codeLanguages";
 
 /** 地の文字の色。One Dark の既定（#abb2bf）は差分の背景色の上だと薄く見えるので、ターミナルの文字色に揃える */
@@ -72,6 +73,8 @@ export interface EditorOptions {
   diff?: boolean;
   /** HEAD から変わった行に印を付ける（HEAD の中身は changeGutter の setOriginal で渡す） */
   changes?: boolean;
+  /** 検索を検索のバー（FindBar）で出す。なければ CodeMirror の検索の画面 */
+  find?: FindHandlers;
 }
 
 export function viewerExtensions(path: string, opts: EditorOptions = { readOnly: true }): Extension[] {
@@ -89,8 +92,8 @@ export function viewerExtensions(path: string, opts: EditorOptions = { readOnly:
       : [highlightActiveLineGutter(), highlightActiveLine(), bracketMatching(), highlightSelectionMatches()],
     highlightSpecialChars(),
     drawSelection(),
-    search({ top: true }),
-    keymap.of([...searchKeymap, ...defaultKeymap]),
+    findExtensions(opts.find),
+    keymap.of(defaultKeymap),
     EditorState.readOnly.of(opts.readOnly),
     EditorView.lineWrapping,
     oneDark,

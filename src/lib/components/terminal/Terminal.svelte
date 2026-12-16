@@ -1,15 +1,20 @@
 <script lang="ts">
   import { tr } from "$lib/i18n/i18n.svelte";
   import { FitAddon } from "@xterm/addon-fit";
+  import { SearchAddon } from "@xterm/addon-search";
   import { WebLinksAddon } from "@xterm/addon-web-links";
   import { WebglAddon } from "@xterm/addon-webgl";
   import { Terminal } from "@xterm/xterm";
   import "@xterm/xterm/css/xterm.css";
   import { onMount } from "svelte";
   import { parseReport, StatusRecords, type AgentStatus } from "$lib/domain/agentStatus";
-  import { readText, writeText } from "$lib/ipc/clipboard";
+  import { clipboardSequence, readText, writeText } from "$lib/ipc/clipboard";
   import { openPty, type PtyHandle } from "$lib/ipc/pty";
   import { matchShortcut } from "$lib/domain/shortcuts";
+  import { terminalFindTerm } from "$lib/domain/search";
+  import { decodeOsc52 } from "$lib/domain/osc52";
+  import FindBar from "$lib/components/common/FindBar.svelte";
+  import type { FindOptions, FindResults } from "$lib/domain/find";
 
   interface Props {
     cwd: string;
@@ -83,11 +88,16 @@
   };
 
   let host: HTMLDivElement;
+  /** ターミナルと出力の検索のバーを包む要素 */
+  let box: HTMLDivElement;
 
   /** リンクにマウスを乗せたら行き先を出す（OSC 8 は見えている文字と行き先が違うことがある） */
   function showLink(uri: string) {
     host.title = tr("{0}\nCtrl+クリック（Alt+クリック）でブラウザで開く", uri);
   }
+
+  /** 押しただけでは中のプログラムに何も送らないキー */
+  const MODIFIER_KEYS = new Set(["Control", "Shift", "Alt", "Meta", "AltGraph", "CapsLock"]);
 
   /** URL に使える文字（RFC 3986）。日本語の括弧などで URL を切る */
   const URL_PATTERN = /https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+/g;
@@ -136,6 +146,155 @@
   }
   let term = $state.raw<Terminal | null>(null);
   let fit: FitAddon | null = null;
+  let searcher: SearchAddon | null = null;
+
+  /**
+   * 出力の検索（Ctrl+F）。開いていなければ null。seed は Ctrl+F を押したときに選んでいた文字（入力欄に入れる。
+   * 空なら入力欄の文字を変えない）、late は Ctrl+F の後に届いた選択（その後に入力していなければ入れる）、focus は Ctrl+F の
+   * たびに増やす（入力欄に戻る）
+   */
+  let finding = $state<{ seed: string; late: string; focus: number } | null>(null);
+  /**
+   * 中のプログラムが OSC 52 でクリップボードに送った文字。Claude Code はマウスを自分で受け取り、ドラッグで選んだ範囲を
+   * 自分で描いて OSC 52 で送るので、xterm.js の選択にはならない。その範囲を Ctrl+F で探せるように覚えておく。
+   * 利用者が打ったりマウスを押したりしたら捨てる（選び直した・打った後に、前に選んだ文字を入れないように）。xterm.js が
+   * 自分で返す応答（カーソル位置の問い合わせへの答えなど）も中のプログラムへの入力になるが、それでは捨てない。
+   * クリップボードには書かない
+   */
+  let programSelection = "";
+  /** Ctrl+F で検索を開いた時刻。直後に届いた OSC 52 は、検索欄が空なら入れる（押したときにまだ届いていなかった分） */
+  let findOpenedAt = 0;
+  /** Ctrl+F の後、この時間までに届いた OSC 52 は検索欄に入れる */
+  const LATE_SELECTION_MS = 1000;
+  /**
+   * 中のプログラムがマウスを受け取っている間にターミナルを押したときの、クリップボード（変更番号と文字。読みに行った結果）。
+   * Claude Code は WSL では、選んだ範囲を PowerShell の Set-Clipboard でクリップボードに直接書き、OSC 52 は届かない。
+   * Ctrl+F のときにクリップボードが書かれていれば、押した後に選んだ（コピーした）文字として検索欄に入れる。書かれたかは
+   * 変更番号で見る（同じ文字を選び直しても分かる）。番号が分からないときは文字で比べる。
+   * 打ったら捨てる（Ctrl+C は除く。選んでから Ctrl+C でコピーするプログラムもあるため）
+   */
+  let clipboardBefore: Promise<ClipboardMark> | null = null;
+  /** Ctrl+F のたびに増やす番号（検索を閉じても戻さない。閉じた検索のクリップボードの読み取りを、次の検索に入れないように） */
+  let findSeq = 0;
+  /** Ctrl+F の後、クリップボードが変わるのを待つ時間（PowerShell で書くので、選んでから 1 秒ほどかかる） */
+  const CLIPBOARD_WAIT_MS = 3000;
+  let findResults = $state<FindResults | null>(null);
+
+  /**
+   * 一致した所の色（#RRGGBB で書く）。ほかの一致は地に近い暗い黄、選んでいる一致は明るい黄の枠を付けて、
+   * 文字（--ink-text）が読める濃さにする。概観の定規は出していないが、決まりで色を渡す
+   */
+  const FIND_DECORATIONS = {
+    matchBackground: "#4b3d16",
+    matchOverviewRuler: "#f2c66d",
+    activeMatchBackground: "#7a5a12",
+    activeMatchBorder: "#ffdc8f",
+    activeMatchColorOverviewRuler: "#ffdc8f",
+  };
+
+  /**
+   * 出力の検索を開く（開いていれば入力欄に戻る）。ターミナルで 1 行を選んでいれば（xterm.js の選択か、中のプログラムが
+   * 選んで OSC 52 で送った文字）、それを入力欄に入れる（開いているときも入れ替える）
+   */
+  function openFind(t: Terminal) {
+    const selected = t.getSelection() || programSelection;
+    const focus = ++findSeq;
+    finding = { seed: oneLine(selected), late: "", focus };
+    findOpenedAt = Date.now();
+    if (!selected && clipboardBefore) void watchClipboard(clipboardBefore, focus);
+  }
+
+  /** クリップボードの変更番号と文字 */
+  interface ClipboardMark {
+    seq: number | null;
+    text: string | null;
+  }
+
+  async function clipboardMark(): Promise<ClipboardMark> {
+    const seq = await clipboardSequence();
+    // 番号が分かれば文字は読まない（比べるのは番号だけ）
+    return { seq, text: seq === null ? await readText().catch(() => null) : null };
+  }
+
+  /**
+   * クリップボードが before の後に書かれたら（中のプログラムが選んだ範囲を書いたら）、その 1 行を検索欄に入れる
+   * （Ctrl+F の後に打っていなければ入れ替える）。書くのが遅れることがあるので、しばらく見に行く。閉じた・Ctrl+F を
+   * 押し直したらやめる
+   */
+  async function watchClipboard(before: Promise<ClipboardMark>, focus: number) {
+    const until = findOpenedAt + CLIPBOARD_WAIT_MS;
+    const old = await before;
+    while (finding?.focus === focus && clipboardBefore === before && Date.now() < until) {
+      const seq = await clipboardSequence();
+      if (finding?.focus !== focus || clipboardBefore !== before || Date.now() >= until) return;
+      if (old.seq === null || (seq !== null && seq !== old.seq)) {
+        const now = await readText().catch(() => null);
+        if (finding?.focus !== focus || clipboardBefore !== before || Date.now() >= until) return;
+        if (now && (old.seq !== null || now !== old.text)) {
+          const late = oneLine(now);
+          if (late) finding = { ...finding, late };
+          return;
+        }
+      }
+      await new Promise((r) => setTimeout(r, 200));
+    }
+  }
+
+  /** 検索欄に入れる文字（1 行のものだけ。長いものは切る） */
+  function oneLine(text: string): string {
+    return /[\r\n]/.test(text) ? "" : text.slice(0, 200);
+  }
+
+  /** 中のプログラムが OSC 52 で選んだ文字を送ってきた。Ctrl+F の直後なら、まだ入力していない検索欄に入れる */
+  function receiveProgramSelection(text: string) {
+    programSelection = text;
+    if (finding && text && Date.now() - findOpenedAt < LATE_SELECTION_MS) {
+      finding = { ...finding, late: oneLine(text) };
+    }
+  }
+
+  /** 前に探したときの条件（大文字と小文字の区別・単語単位・正規表現） */
+  let lastFindOptions = "";
+
+  function find(text: string, options: FindOptions, backward: boolean, incremental: boolean) {
+    if (!searcher) return;
+    if (!text) {
+      searcher.clearDecorations();
+      lastFindOptions = "";
+      findResults = null;
+      return;
+    }
+    // SearchAddon は、前の条件と比べる前に今の条件で上書きするので、同じ語で条件だけを変えると印と数を付け直さない。
+    // 条件が変わったら印を消してから探す
+    const optionsKey = JSON.stringify(options);
+    if (optionsKey !== lastFindOptions) searcher.clearDecorations();
+    lastFindOptions = optionsKey;
+    const { term, regex, wholeWord } = terminalFindTerm(text, options.wholeWord, options.regex);
+    const opts = {
+      caseSensitive: options.caseSensitive,
+      regex,
+      wholeWord,
+      incremental,
+      decorations: FIND_DECORATIONS,
+    };
+    try {
+      if (backward) searcher.findPrevious(term, opts);
+      else searcher.findNext(term, opts);
+    } catch {
+      // 打っている途中の正規表現は作れないことがある。結果なしとして扱う
+      searcher.clearDecorations();
+      findResults = { index: -1, count: 0, more: false };
+    }
+  }
+
+  /** 出力の検索を閉じ、印を消してターミナルにキー入力を戻す */
+  function closeFind() {
+    finding = null;
+    lastFindOptions = "";
+    findResults = null;
+    searcher?.clearDecorations();
+    term?.focus();
+  }
   let webgl: WebglAddon | null = null;
   const records = new StatusRecords();
   const emitStatus = () => onstatus?.(records.summary());
@@ -184,6 +343,8 @@
       theme: THEME,
       // 隣のマスにはみ出す記号（予備フォントの ● など）を 1 マスに縮める
       rescaleOverlappingGlyphs: true,
+      // 出力の検索（SearchAddon）が一致した所に印を付けるのに使う（registerDecoration は proposed API）
+      allowProposedApi: true,
       // リンク（OSC 8）は、既定ではアプリの中に新しいウィンドウを開いてしまう。Ctrl+クリックなら既定のブラウザで開き、
       // ただのクリックなら知らせるだけにする（コピーする）
       linkHandler: {
@@ -201,6 +362,13 @@
     );
     fit = new FitAddon();
     t.loadAddon(fit);
+    const search = new SearchAddon();
+    t.loadAddon(search);
+    searcher = search;
+    const onFindResults = search.onDidChangeResults(({ resultIndex, resultCount }) => {
+      // 印を付ける数の上限を超えると、選んでいる一致は -1 になる
+      if (finding) findResults = { index: resultIndex, count: resultCount, more: resultIndex < 0 && resultCount > 0 };
+    });
 
     let pty: PtyHandle | null = null;
     let disposed = false;
@@ -228,19 +396,34 @@
     // - アプリのキー操作はシェルに送らず、ウィンドウの keydown で処理させる
     // - Ctrl+C は選択があればコピー、なければ ^C（割り込み）。Ctrl+Shift+C はコピー
     // - Ctrl+V / Ctrl+Shift+V は貼り付け
+    // - Ctrl+F は出力の検索（VS Code のターミナルと同じ。シェルの forward-char には届かなくなる。→ で代わりになる）
     t.attachCustomKeyEventHandler((e) => {
       if (matchShortcut(e) !== null) return false;
-      if (e.type !== "keydown" || !e.ctrlKey || e.altKey || e.metaKey) return true;
-      const key = e.key.toLowerCase();
-      if (key === "c" && (e.shiftKey || t.hasSelection())) {
-        e.preventDefault();
-        copySelection();
-        return false;
+      if (e.type === "keydown" && e.ctrlKey && !e.altKey && !e.metaKey) {
+        const key = e.key.toLowerCase();
+        if (key === "f" && !e.shiftKey) {
+          e.preventDefault();
+          openFind(t);
+          return false;
+        }
+        if (key === "c" && (e.shiftKey || t.hasSelection())) {
+          e.preventDefault();
+          copySelection();
+          return false;
+        }
+        if (key === "v") {
+          e.preventDefault();
+          programSelection = "";
+          clipboardBefore = null;
+          void paste();
+          return false;
+        }
       }
-      if (key === "v") {
-        e.preventDefault();
-        void paste();
-        return false;
+      // 中のプログラムに送るキーを打ったら、前に選んだ文字は捨てる（Ctrl などを押しただけでは捨てない。Ctrl+F の前に届く）。
+      // Ctrl+C（選んでいないとき）はプログラムにコピーさせるキーなので、クリップボードと比べる元は残す
+      if (e.type === "keydown" && !MODIFIER_KEYS.has(e.key)) {
+        programSelection = "";
+        if (!(e.ctrlKey && e.key.toLowerCase() === "c")) clipboardBefore = null;
       }
       return true;
     });
@@ -275,6 +458,13 @@
       e.stopPropagation();
     };
     host.addEventListener("mousedown", onLinkDown, true);
+    // マウスを押したら（選び直す・ほかの所を押す）、前に中のプログラムが選んだ文字は捨てる。中のプログラムがマウスを
+    // 受け取っているとき（選んだ範囲をプログラムが自分でクリップボードに書く）は、その前のクリップボードを覚えておく
+    const forgetSelection = (e: MouseEvent) => {
+      programSelection = "";
+      clipboardBefore = e.button === 0 && t.modes.mouseTrackingMode !== "none" ? clipboardMark() : null;
+    };
+    host.addEventListener("mousedown", forgetSelection, true);
     host.addEventListener("mouseup", onLinkUp, true);
 
     openPty(
@@ -327,6 +517,11 @@
       }
       return true;
     });
+    // OSC 52（クリップボードへの書き込み）。中のプログラムが選んだ範囲を Ctrl+F で探せるよう覚えるだけで、ほかの処理にも渡す
+    const onClipboard = t.parser.registerOscHandler(52, (data) => {
+      receiveProgramSelection(decodeOsc52(data) ?? "");
+      return false;
+    });
     // OSC 133;A（シェルのプロンプトの始まり）。シェルが送る場合だけ。ほかの処理にも渡す
     const onPrompt = t.parser.registerOscHandler(133, (data) => {
       if (data.startsWith("A") && records.dropTransient()) emitStatus();
@@ -337,8 +532,10 @@
 
     return () => {
       disposed = true;
+      clipboardBefore = null;
       host.removeEventListener("contextmenu", onContextMenu);
       host.removeEventListener("mousedown", onLinkDown, true);
+      host.removeEventListener("mousedown", forgetSelection, true);
       host.removeEventListener("mouseup", onLinkUp, true);
       observer.disconnect();
       onData.dispose();
@@ -346,6 +543,9 @@
       onTitle.dispose();
       onProgramStatus.dispose();
       onPrompt.dispose();
+      onClipboard.dispose();
+      onFindResults.dispose();
+      searcher = null;
       pty?.kill();
       t.dispose();
       term = null;
@@ -377,8 +577,14 @@
     const onFocus = () => {
       if (active && focused && records.markSeen()) emitStatus();
     };
+    // ほかのウィンドウでのコピーを、このターミナルでの選択として扱わない
+    const onBlur = () => (clipboardBefore = null);
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("blur", onBlur);
+    };
   });
 
   // フォーカスしている区画で出ていればキー入力を受け、終わった知らせ（OSC 7501 の done）を見たことにする
@@ -387,14 +593,30 @@
     const t = term;
     if (!active || !focused || !t) return;
     if (records.markSeen()) emitStatus();
-    const frame = requestAnimationFrame(() => t.focus());
+    const frame = requestAnimationFrame(() => {
+      // 出力の検索の入力欄にいるとき（押して区画をフォーカスしたときなど）は、そちらに残す
+      const at = document.activeElement;
+      if (at instanceof HTMLInputElement && box.contains(at)) return;
+      t.focus();
+    });
     return () => cancelAnimationFrame(frame);
   });
 </script>
 
 <!-- 余白は外側に付ける。FitAddon は xterm の親要素（host）の大きさで行数を決めるので、host に padding があるとはみ出す -->
-<div class="terminal" class:hidden={!active}>
+<div class="terminal" class:hidden={!active} bind:this={box}>
   <div class="host" bind:this={host}></div>
+  {#if finding}
+    <FindBar
+      seed={finding.seed}
+      late={finding.late}
+      results={findResults}
+      onfind={find}
+      onclose={closeFind}
+      focusRequest={finding.focus}
+      placeholder={tr("ターミナルの出力を検索")}
+    />
+  {/if}
 </div>
 
 <style>

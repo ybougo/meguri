@@ -1,10 +1,10 @@
 /** 設定の値のうち、画面で選ぶもの。保存した文字列は読むときに確かめる（知らない値は既定に戻す） */
 
-export type SidebarMode = "branch" | "worktree" | "files" | "changes";
+export type SidebarMode = "branch" | "worktree" | "files" | "changes" | "search";
 
 export type DiffMode = "split" | "unified";
 
-const SIDEBAR_MODES: readonly SidebarMode[] = ["branch", "worktree", "files", "changes"];
+const SIDEBAR_MODES: readonly SidebarMode[] = ["branch", "worktree", "files", "changes", "search"];
 
 export function toSidebarMode(value: string): SidebarMode {
   return SIDEBAR_MODES.find((m) => m === value) ?? "branch";

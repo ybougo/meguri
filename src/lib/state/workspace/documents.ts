@@ -1,12 +1,19 @@
 import type { Change } from "$lib/ipc/files";
 import type { DiffBase, HeadRef } from "$lib/domain/changes";
+import type { FindQuery } from "$lib/domain/find";
 import { insertPane } from "$lib/domain/layout";
 import type { DocTab, Pane } from "./types";
 import { WorkspaceTerminals } from "./terminals";
 import { newId } from "./ids";
 
-export function fileDoc(repoId: number, path: string, line: number | null, preview: boolean): DocTab {
-  return { id: newId(), kind: "file", repoId, path, line, dirty: false, preview };
+export function fileDoc(
+  repoId: number,
+  path: string,
+  line: number | null,
+  preview: boolean,
+  find: FindQuery | null = null,
+): DocTab {
+  return { id: newId(), kind: "file", repoId, path, line, reveal: 0, find, dirty: false, preview };
 }
 
 export function diffDoc(
@@ -24,18 +31,26 @@ export function diffDoc(
 export abstract class WorkspaceDocuments extends WorkspaceTerminals {
   /**
    * フォーカスしている区画でファイルを開く（開いていればそのタブに移り、行に移る）。
-   * preview なら仮のタブで開き、区画の仮のタブ（保存していない変更のないもの）と入れ替える（VS Code と同じ）
+   * preview なら仮のタブで開き、区画の仮のタブ（保存していない変更のないもの）と入れ替える（VS Code と同じ）。
+   * repoId はファイルのあるリポジトリ（省けば開く区画のリポジトリ）。開く区画はフォーカスしている区画で決まり、ファイルの
+   * リポジトリと違うことがある（全文検索でほかのリポジトリのファイル、ほかのリポジトリの差分から「開く」）ので、分かっているときは渡す
    */
-  openFile(path: string, line: number | null = null, preview = false) {
+  openFile(path: string, line: number | null = null, preview = false, repoId?: number, find: FindQuery | null = null) {
+    // 閉じたリポジトリのファイルは開かない（区画のリポジトリや既定のディストリビューションの、同じパスを開いてしまう）
+    if (repoId !== undefined && !this.find(repoId)) return;
     const pane = this.docTarget();
     if (!pane) return;
-    const doc = pane.docs.find((d) => d.kind === "file" && d.path === path);
+    // 同じパスでも、ディストリビューションが違えば別のファイル
+    const distro = this.distroName(repoId ?? pane.repoId);
+    const doc = pane.docs.find((d) => d.kind === "file" && d.path === path && this.distroName(d.repoId) === distro);
     if (doc?.kind === "file") {
       doc.line = line;
+      doc.find = find;
+      doc.reveal++;
       if (!preview) doc.preview = false;
       this.showDoc(pane, doc);
     } else {
-      this.addDoc(pane, fileDoc(pane.repoId, path, line, preview));
+      this.addDoc(pane, fileDoc(repoId ?? pane.repoId, path, line, preview, find));
     }
   }
 
@@ -46,7 +61,11 @@ export abstract class WorkspaceDocuments extends WorkspaceTerminals {
   openDiff(worktree: string, change: Change, preview = false, base: DiffBase | null = null) {
     const pane = this.docTarget();
     if (!pane) return;
-    const doc = pane.docs.find((d) => d.kind === "diff" && d.worktree === worktree && d.path === change.path);
+    const distro = this.distroName(pane.repoId);
+    const doc = pane.docs.find(
+      (d) =>
+        d.kind === "diff" && d.worktree === worktree && d.path === change.path && this.distroName(d.repoId) === distro,
+    );
     if (doc?.kind === "diff") {
       doc.status = change.kind;
       doc.orig = change.orig;
@@ -94,7 +113,11 @@ export abstract class WorkspaceDocuments extends WorkspaceTerminals {
     const found = this.findDoc(docId);
     if (!found || found.doc.kind !== "file") return;
     const { pane, doc } = found;
-    const same = pane.docs.find((d) => d.kind === "diff" && d.worktree === worktree && d.path === change.path);
+    const distro = this.distroName(doc.repoId);
+    const same = pane.docs.find(
+      (d) =>
+        d.kind === "diff" && d.worktree === worktree && d.path === change.path && this.distroName(d.repoId) === distro,
+    );
     if (same) {
       this.closeDoc(docId);
       this.showDoc(pane, same);

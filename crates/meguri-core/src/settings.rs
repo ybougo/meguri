@@ -20,7 +20,7 @@ pub struct Settings {
     pub theme: String,
     /// 自動 fetch の間隔（分）。0 なら自動では fetch しない
     pub fetch_interval_min: u32,
-    /// 左の一覧の表示（"branch"・"worktree"・"files"・"changes"）
+    /// 左の一覧の表示（"branch"・"worktree"・"files"・"changes"・"search"）
     pub sidebar_mode: String,
     /// 左の一覧を隠している（左端に細い帯だけ出す）
     pub sidebar_hidden: bool,
@@ -176,6 +176,9 @@ fn remap_active(settings: &mut Map<String, Value>, map: &RepoMap) {
 /// - 壊れた要素（null・形の違う区画・子のない分割）は除き、大きさの割合も同じ子の分を除く。壊れた要素があれば true
 /// - 区画がリポジトリを指す添字を詰めた後の添字に付け直し、除いたリポジトリと存在しないリポジトリの区画も除く
 ///   （そのままだと後ろのリポジトリがずれて、別のリポジトリの区画として開くため）。存在しないものは壊れた要素とする
+/// - 区画のファイルのタブのうち、区画と別のリポジトリのもの（`repo` を持つ。全文検索でほかのリポジトリのファイルを
+///   開いたもの）も同じく付け直し、除いたリポジトリ・存在しないリポジトリのタブは除く（区画のリポジトリのファイルとして
+///   開くと、別のディストリビューションの同じパスを開いてしまうため）
 /// - フォーカスしていた区画（左上から何番目か）も、除いた区画の分だけ前に詰める
 ///
 /// 区画が 1 つも残らなければ、区画の並びごと外す（開き直すときに区画 1 つで開く）
@@ -236,6 +239,7 @@ fn clean_node(node: &mut Value, map: &RepoMap, broken: &mut bool) -> bool {
         };
         if let Some(pane) = node.get_mut("pane").and_then(Value::as_object_mut) {
             pane.insert("repo".into(), Value::from(new));
+            remap_docs(pane, map, broken);
         }
         return true;
     }
@@ -271,6 +275,35 @@ fn clean_node(node: &mut Value, map: &RepoMap, broken: &mut bool) -> bool {
     let any = !kept_children.is_empty();
     obj.insert("children".into(), Value::Array(kept_children));
     any
+}
+
+/// 区画のタブ（`docs`）のうち、リポジトリを指すもの（`repo`）を詰めた後の添字に付け直す。指せないタブは除き、
+/// 表に出していたタブ（`activeDoc`）の添字も合わせる（除いたタブなら外す）
+fn remap_docs(pane: &mut Map<String, Value>, map: &RepoMap, broken: &mut bool) {
+    let active = pane.get("activeDoc").and_then(Value::as_u64);
+    let Some(Value::Array(docs)) = pane.get_mut("docs") else { return };
+    let mut new_active = None;
+    let mut kept = Vec::new();
+    for (i, mut doc) in std::mem::take(docs).into_iter().enumerate() {
+        if let Some(repo) = doc.get("repo").filter(|r| !r.is_null()) {
+            let new = repo.as_u64().and_then(|old| map.get(old));
+            let Some(new) = new else {
+                *broken |= repo.as_u64().is_none_or(|old| map.out_of_range(old));
+                continue;
+            };
+            if let Some(obj) = doc.as_object_mut() {
+                obj.insert("repo".into(), Value::from(new));
+            }
+        }
+        if active == Some(i as u64) {
+            new_active = Some(kept.len());
+        }
+        kept.push(doc);
+    }
+    *docs = kept;
+    if active.is_some() {
+        pane.insert("activeDoc".into(), new_active.map_or(Value::Null, Value::from));
+    }
 }
 
 /// 一覧のうち、読める項目だけを残す（読めないものは `key[i]` として dropped に足す）。
@@ -383,6 +416,48 @@ mod tests {
                 "focused": 1
             }))
         );
+    }
+
+    #[test]
+    fn ほかのリポジトリのファイルのタブも付け直す() {
+        // [読めない, B, C]。B の区画に、C のファイルと差分・読めないリポジトリのファイル・存在しないリポジトリのファイルのタブ
+        let text = r#"{
+            "repos": [{ "path": 1 }, { "distro": null, "path": "/b" }, { "distro": "Debian", "path": "/c" }],
+            "layout": {
+                "root": { "pane": { "repo": 1, "path": "/b", "activeDoc": 3, "docs": [
+                    { "kind": "file", "path": "/b/x" },
+                    { "kind": "file", "path": "/a/y", "repo": 0 },
+                    { "kind": "file", "path": "/z", "repo": 9 },
+                    { "kind": "file", "path": "/c/z", "repo": 2 },
+                    { "kind": "diff", "path": "z", "worktree": "/c", "repo": 2 }
+                ] } },
+                "focused": 0
+            }
+        }"#;
+        let loaded = parse(text).unwrap();
+        assert!(loaded.dropped.contains(&"layout（壊れた区画）".to_owned()), "{:?}", loaded.dropped);
+        assert_eq!(
+            loaded.settings.layout,
+            Some(serde_json::json!({
+                "root": { "pane": { "repo": 0, "path": "/b", "activeDoc": 1, "docs": [
+                    { "kind": "file", "path": "/b/x" },
+                    { "kind": "file", "path": "/c/z", "repo": 1 },
+                    { "kind": "diff", "path": "z", "worktree": "/c", "repo": 1 }
+                ] } },
+                "focused": 0
+            }))
+        );
+
+        // 表に出していたタブを除いたら、表に出すタブを外す
+        let text = r#"{
+            "repos": [{ "path": 1 }, { "distro": null, "path": "/b" }],
+            "layout": { "root": { "pane": { "repo": 1, "path": "/b", "activeDoc": 0, "docs": [
+                { "kind": "file", "path": "/a/y", "repo": 0 }
+            ] } } }
+        }"#;
+        let layout = parse(text).unwrap().settings.layout.unwrap();
+        assert_eq!(layout["root"]["pane"]["activeDoc"], Value::Null);
+        assert_eq!(layout["root"]["pane"]["docs"], serde_json::json!([]));
     }
 
     #[test]

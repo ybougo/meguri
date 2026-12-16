@@ -11,6 +11,22 @@ pub async fn clipboard_read_text() -> Result<Option<String>, AppError> {
     crate::system::blocking::blocking(|| Ok(read()?)).await
 }
 
+/// クリップボードの変更番号（書かれるたびに増える）。同じ文字を書き直しても変わるので、中のプログラムが選んだ範囲を
+/// クリップボードに書いたかを確かめるのに使う。分からない（Windows 以外）ときは None
+#[tauri::command]
+pub fn clipboard_sequence() -> Option<u32> {
+    #[cfg(windows)]
+    {
+        // SAFETY: 引数を取らず、呼んだスレッドの状態にもよらない
+        let sequence = unsafe { windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber() };
+        (sequence != 0).then_some(sequence)
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
 #[tauri::command]
 pub async fn clipboard_write_text(text: String) -> Result<(), AppError> {
     crate::system::blocking::blocking(move || Ok(write(&text)?)).await

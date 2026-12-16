@@ -3,12 +3,18 @@ import type { BranchChanges } from "./bindings/BranchChanges";
 import type { Change } from "./bindings/Change";
 import type { DirEntry } from "./bindings/DirEntry";
 import type { FileText } from "./bindings/FileText";
+import type { SearchQuery } from "./bindings/SearchQuery";
+import type { SearchResult } from "./bindings/SearchResult";
 
 export type { BranchChanges } from "./bindings/BranchChanges";
 export type { Change } from "./bindings/Change";
 export type { ChangeKind } from "./bindings/ChangeKind";
 export type { DirEntry } from "./bindings/DirEntry";
 export type { FileText } from "./bindings/FileText";
+export type { SearchFile } from "./bindings/SearchFile";
+export type { SearchHit } from "./bindings/SearchHit";
+export type { SearchQuery } from "./bindings/SearchQuery";
+export type { SearchResult } from "./bindings/SearchResult";
 
 /**
  * テキストのファイルを読む。ないときは not_found の AppError。
@@ -35,6 +41,14 @@ export function listDir(distro: string, path: string): Promise<DirEntry[]> {
 /** worktree のファイルの一覧（ルートからのパス） */
 export function listFiles(distro: string | null, path: string): Promise<string[]> {
   return call("list_files", { distro, path });
+}
+
+/**
+ * worktree（git でなければフォルダ）の中を全文検索する。パスは path からの相対パス。
+ * 結果の数と行の長さには上限がある（超えたら truncated・clipped）。正規表現の誤りなどは AppError
+ */
+export function searchText(distro: string | null, path: string, query: SearchQuery): Promise<SearchResult> {
+  return call("search_text", { distro, path, query });
 }
 
 export function gitChanges(distro: string | null, path: string): Promise<Change[]> {

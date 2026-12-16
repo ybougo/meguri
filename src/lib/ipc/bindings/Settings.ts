@@ -25,7 +25,7 @@ theme: string,
  */
 fetch_interval_min: number, 
 /**
- * 左の一覧の表示（"branch"・"worktree"・"files"・"changes"）
+ * 左の一覧の表示（"branch"・"worktree"・"files"・"changes"・"search"）
  */
 sidebar_mode: string, 
 /**

@@ -5,7 +5,7 @@
 
 use crate::system::{log, wslcmd};
 use meguri_core::error::AppError;
-use meguri_core::files::{self, BranchChanges, Change, DirEntry, FileText, MAX_BYTES};
+use meguri_core::files::{self, BranchChanges, Change, DirEntry, FileText, MAX_BYTES, SearchQuery, SearchResult};
 use std::path::PathBuf;
 
 /// WSL のパスを、このプロセスから開けるパスにする（Windows では UNC。開発用の Linux ではそのまま）
@@ -142,6 +142,28 @@ pub async fn list_files(app: tauri::AppHandle, distro: Option<String>, path: Str
         });
     }
     Ok(files::parse_ls_files(&output.stdout))
+}
+
+/// worktree の中を全文検索する（git のリポジトリは `git grep --untracked`、git でないフォルダは `--no-index`、
+/// git がなければ `grep -r`）。結果の数と行の長さには上限がある
+#[tauri::command]
+pub async fn search_text(
+    app: tauri::AppHandle,
+    distro: Option<String>,
+    path: String,
+    query: SearchQuery,
+) -> Result<SearchResult, AppError> {
+    let args = files::search_args(distro.as_deref(), &path, &query)?;
+    let output = wslcmd::run_async(args, Some(files::SEARCH_SCRIPT), wslcmd::QUERY_TIMEOUT).await?;
+    if output.status.code() == Some(files::SEARCH_NO_DIR) {
+        return Err(AppError::not_found(format!("探す場所が見つかりません: {path}")));
+    }
+    if !output.status.success() {
+        return Err(
+            wslcmd::failure_or(&app, "search_text", &output, |status| format!("検索できません（{status}）")).into()
+        );
+    }
+    Ok(files::parse_search(&output.stdout))
 }
 
 /// worktree の変更（HEAD との差）

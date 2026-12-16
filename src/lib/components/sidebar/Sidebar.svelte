@@ -7,10 +7,18 @@
   import type { AgentCli } from "$lib/domain/agent";
   import type { ChangesScope } from "$lib/domain/changes";
   import { stash, stashesOf, type BranchMenuContext } from "$lib/state/branchMenu";
-  import { currentWorktree, gitMissingText, type Repo, type Repos } from "$lib/state/repos.svelte";
+  import {
+    baseName,
+    currentWorktree,
+    gitMissingText,
+    worktreeLabel,
+    type Repo,
+    type Repos,
+  } from "$lib/state/repos.svelte";
   import ContextMenu from "$lib/components/common/ContextMenu.svelte";
   import FileTree from "$lib/components/sidebar/FileTree.svelte";
   import ChangesList from "$lib/components/sidebar/ChangesList.svelte";
+  import SearchPanel, { newSearchView, type SearchTarget } from "$lib/components/sidebar/SearchPanel.svelte";
   import BranchList, { newBranchListView } from "$lib/components/sidebar/BranchList.svelte";
   import WorktreeList from "$lib/components/sidebar/WorktreeList.svelte";
   import GitMissing from "$lib/components/sidebar/GitMissing.svelte";
@@ -27,14 +35,29 @@
     /** エージェントに頼むときに起動する CLI（最後に選んだもの） */
     agentCli: AgentCli;
     onagentcli: (cli: AgentCli) => void;
+    /** 検索の入力欄にフォーカスを移す（Ctrl+Shift+F のたびに増える） */
+    searchFocus: number;
   }
-  let { repos, repo, mode, onmode, onhide, now, agentCli, onagentcli }: Props = $props();
+  let { repos, repo, mode, onmode, onhide, now, agentCli, onagentcli, searchFocus }: Props = $props();
 
   let menu = $state<MenuState | null>(null);
   /** branch モードの絞り込みと欄の開閉。モードやリポジトリを切り替えても残す */
   let branchView = $state(newBranchListView());
   /** 変更の一覧で比べるもの（HEAD・ブランチ）。モードやリポジトリを切り替えても残す */
   let changesScope = $state<ChangesScope>("head");
+  /** 全文検索の文字・条件と結果。モードやリポジトリを切り替えても残す */
+  let searchView = $state(newSearchView());
+
+  /** 全文検索で探す場所（すべてのリポジトリなら上段のタブの順に、それぞれ選んでいる worktree） */
+  const searchTargets = $derived.by((): SearchTarget[] => {
+    const target = (r: Repo): SearchTarget => ({
+      repoId: r.id,
+      label: r.selected === r.path ? baseName(r.path) : `${baseName(r.path)} › ${worktreeLabel(r, r.selected)}`,
+      gitDistro: r.distro,
+      root: r.selected,
+    });
+    return searchView.allRepos && repos.list.length > 1 ? repos.list.map(target) : [target(repo)];
+  });
 
   const isGit = $derived(repo.status?.kind === "repo");
   /** WSL に git がないときの知らせ */
@@ -99,13 +122,24 @@
     />
   {/if}
 
-  {#if mode === "files"}
+  {#if mode === "search"}
+    <SearchPanel
+      targets={searchTargets}
+      multiRepo={repos.list.length > 1}
+      onopen={(repoId, path, line, preview, find) => repos.openFile(path, line, preview, repoId, find)}
+      oncopy={(text, what) => repos.copy(text, what)}
+      onreveal={(repoId, path) => repos.reveal(repoId, path, true)}
+      onmenu={openMenu}
+      focusRequest={searchFocus}
+      bind:view={searchView}
+    />
+  {:else if mode === "files"}
     <FileTree
       distro={repos.distroName(repo.id)}
       root={repo.selected}
       gitDistro={isGit ? repo.distro : undefined}
       activePath={activeDoc?.kind === "file" ? activeDoc.path : null}
-      onopen={(path, preview) => repos.openFile(path, null, preview)}
+      onopen={(path, preview) => repos.openFile(path, null, preview, repo.id)}
       oncopy={(text, what) => repos.copy(text, what)}
       onreveal={(path, select) => repos.reveal(repo.id, path, select)}
       onmenu={openMenu}
@@ -116,7 +150,7 @@
       root={repo.selected}
       activePath={activeDoc?.kind === "diff" ? activeDoc.path : null}
       ondiff={(c, preview, base) => repos.openDiff(repo.selected, c, preview, base)}
-      onopen={(path) => repos.openFile(path)}
+      onopen={(path) => repos.openFile(path, null, false, repo.id)}
       ondiscard={(c) => repos.discard(repo.id, repo.selected, c)}
       busy={!!repo.busy}
       {agentCli}

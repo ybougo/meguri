@@ -139,6 +139,9 @@
     }
   }
 
+  /** 全文検索の入力欄にフォーカスを移す（Ctrl+Shift+F のたびに増やす） */
+  let searchFocus = $state(0);
+
   /** ファイルを指定して開く（Ctrl+P・Ctrl+Shift+P） */
   let quickOpen = $state(false);
   /** 起動プリセットを編集しているリポジトリ */
@@ -260,6 +263,10 @@
       case "showChanges":
         prefs.setSidebarMode("changes");
         break;
+      case "showSearch":
+        prefs.setSidebarMode("search");
+        searchFocus++;
+        break;
       case "splitRight":
         if (pane) repos.splitPane(pane.id, "right");
         break;
@@ -323,6 +330,7 @@
         onhide={() => prefs.setSidebarHidden(true)}
         agentCli={prefs.agentCli}
         onagentcli={(cli) => prefs.setAgentCli(cli)}
+        {searchFocus}
         {now}
       />
       <SidebarResize
@@ -382,7 +390,7 @@
       gitMissing={repos.find(fp.repoId)?.status?.kind === "git_missing"}
       onpick={(path, line) => {
         quickOpen = false;
-        repos.openFile(path.startsWith("/") ? path : joinPath(fp.path, path), line);
+        repos.openFile(path.startsWith("/") ? path : joinPath(fp.path, path), line, false, fp.repoId);
       }}
       onclose={() => (quickOpen = false)}
     />

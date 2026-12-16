@@ -135,9 +135,16 @@ export interface SavedPane {
 }
 
 export type SavedDoc =
-  | { kind: "file"; path: string }
+  | {
+      kind: "file";
+      path: string;
+      /** 区画と別のリポジトリのファイル（全文検索でほかのリポジトリのものを開いた）なら、そのリポジトリ（repos の添字） */
+      repo?: number;
+    }
   | {
       kind: "diff";
+      /** 区画と別のリポジトリの差分（ほかのリポジトリのファイルのタブが差分に替わった）なら、そのリポジトリ */
+      repo?: number;
       worktree: string;
       path: string;
       orig: string | null;

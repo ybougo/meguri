@@ -42,9 +42,10 @@
       {@render tab("files", mode === "files", tr("ファイル"), tr("ファイル（Ctrl+Shift+E）"))}
       {@render tab("changes", mode === "changes", tr("変更"), tr("変更（Ctrl+Shift+G）"), dirty)}
     {:else}
-      {@render tab("worktree", mode !== "files", tr("フォルダ"))}
+      {@render tab("worktree", mode !== "files" && mode !== "search", tr("フォルダ"))}
       {@render tab("files", mode === "files", tr("ファイル"), tr("ファイル（Ctrl+Shift+E）"))}
     {/if}
+    {@render tab("search", mode === "search", tr("検索"), tr("検索（Ctrl+Shift+F）"))}
   </div>
   <span class="spacer"></span>
   {#if isGit}

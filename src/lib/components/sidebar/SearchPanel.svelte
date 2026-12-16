@@ -1,0 +1,579 @@
+<script module lang="ts">
+  import type { SearchQuery, SearchResult } from "$lib/ipc/files";
+
+  /** 探す場所（リポジトリの選んでいる worktree。git でなければフォルダ） */
+  export interface SearchTarget {
+    repoId: number;
+    /** 見出しに出す名前（リポジトリ › worktree） */
+    label: string;
+    /** git を動かすディストリビューション（null なら既定） */
+    gitDistro: string | null;
+    root: string;
+  }
+
+  /** 1 つの場所の結果 */
+  export interface SearchGroup {
+    target: SearchTarget;
+    result: SearchResult | null;
+    error: string;
+  }
+
+  /**
+   * 探す文字・条件と結果。モードを切り替えて出し直しても残すよう、持ち主は左の一覧（Sidebar）にする
+   * （左の一覧を閉じたら、一緒に消える）
+   */
+  export interface SearchView {
+    text: string;
+    caseSensitive: boolean;
+    wholeWord: boolean;
+    regex: boolean;
+    /** 開いているリポジトリすべて（それぞれ選んでいる worktree）を探す */
+    allRepos: boolean;
+    /** 結果を出している検索（探す文字・条件・場所）。条件や場所が変わったら探し直す */
+    searched: string;
+    groups: SearchGroup[];
+    /** 探している */
+    busy: boolean;
+    /** たたんだファイル（場所の root とパス） */
+    collapsed: string[];
+    /** 選んだ行（最後にフォーカスを置いた・開いた、ファイルの見出しか一致した行のキー）。印を付ける */
+    selected: string;
+  }
+
+  export function newSearchView(): SearchView {
+    return {
+      text: "",
+      caseSensitive: false,
+      wholeWord: false,
+      regex: false,
+      allRepos: false,
+      searched: "",
+      groups: [],
+      busy: false,
+      collapsed: [],
+      selected: "",
+    };
+  }
+
+  /** 打ち終わるのを待つ時間（打つたびに wsl.exe を起動しないように） */
+  const DEBOUNCE_MS = 300;
+
+  /**
+   * いちばん新しい検索の番号（遅れて届いた前の検索の結果で、表示を上書きしない）。モードを切り替えて出し直した後に
+   * 前の検索の結果が届くこともあるので、部品の外で持つ
+   */
+  let seq = 0;
+  /** 動いている検索の番号（なければ 0） */
+  let running = 0;
+</script>
+
+<script lang="ts">
+  import { tr } from "$lib/i18n/i18n.svelte";
+  import { tick, untrack } from "svelte";
+  import FileIcon from "$lib/components/common/FileIcon.svelte";
+  import { searchText } from "$lib/ipc/files";
+  import { eregToJs, highlightPattern, isSearchable, matchRanges, previewSegments } from "$lib/domain/search";
+  import { joinPath, splitPath } from "$lib/domain/paths";
+  import { onItemKey, type MenuItem } from "$lib/domain/menu";
+  import type { FindQuery } from "$lib/domain/find";
+
+  interface Props {
+    /** 探す場所（allRepos なら開いているリポジトリすべて、でなければ今のリポジトリだけ） */
+    targets: SearchTarget[];
+    /** 開いているリポジトリが 2 つ以上ある（すべてを探す切り替えを出す） */
+    multiRepo: boolean;
+    /**
+     * ファイルを開いてその行に移る。preview なら仮のタブ（1 回のクリック）。find は探した語（開いたファイルで強調し、
+     * 行の一致を選ぶ）
+     */
+    onopen: (repoId: number, path: string, line: number, preview: boolean, find: FindQuery) => void;
+    oncopy: (text: string, what: string) => void;
+    onreveal: (repoId: number, path: string) => void;
+    onmenu: (e: MouseEvent | KeyboardEvent, items: MenuItem[]) => void;
+    /** 入力欄にフォーカスを移す（Ctrl+Shift+F のたびに増える） */
+    focusRequest: number;
+    view: SearchView;
+  }
+  let { targets, multiRepo, onopen, oncopy, onreveal, onmenu, focusRequest, view = $bindable() }: Props = $props();
+
+  let input = $state<HTMLInputElement>();
+
+  const query = $derived<SearchQuery>({
+    text: view.text,
+    case_sensitive: view.caseSensitive,
+    whole_word: view.wholeWord,
+    regex: view.regex,
+  });
+  /**
+   * 今の条件と場所の検索（これが結果を出している検索と違えば探し直す）。場所にはリポジトリも含める（閉じて同じ場所を
+   * 開き直したら、結果が指すリポジトリはもうないので探し直す）
+   */
+  const wanted = $derived(
+    isSearchable(view.text) ? JSON.stringify({ query, at: targets.map((t) => [t.repoId, t.gitDistro, t.root]) }) : "",
+  );
+  const pattern = $derived(highlightPattern(query));
+  const hitCount = $derived(
+    view.groups.reduce((n, g) => n + (g.result?.files.reduce((m, f) => m + f.hits.length, 0) ?? 0), 0),
+  );
+  const fileCount = $derived(view.groups.reduce((n, g) => n + (g.result?.files.length ?? 0), 0));
+  const truncated = $derived(view.groups.some((g) => g.result?.truncated));
+
+  /** 打ち終わるのを待っている検索 */
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  /** 今の条件と場所で探す（Enter・↻ では、結果を残したまま同じ条件で探し直す） */
+  async function search() {
+    clearTimeout(timer);
+    const key = wanted;
+    const id = ++seq;
+    view.searched = key;
+    if (!key) {
+      view.groups = [];
+      view.busy = false;
+      return;
+    }
+    const q = { ...query };
+    const at = [...targets];
+    view.busy = true;
+    running = id;
+    const groups = await Promise.all(
+      at.map(async (target): Promise<SearchGroup> => {
+        try {
+          return { target, result: await searchText(target.gitDistro, target.root, q), error: "" };
+        } catch (e) {
+          return { target, result: null, error: String(e) };
+        }
+      }),
+    );
+    if (running === id) running = 0;
+    if (id !== seq) return;
+    view.groups = groups;
+    view.collapsed = [];
+    view.busy = false;
+  }
+
+  // 条件や場所が変わったら、前の結果を消し、動いている検索の結果も捨てて（遅れて届いても出さない）、打ち終わるのを
+  // 待って探し直す。出し直したときは、結果が今の条件のものなら探さない（待っている間に閉じた検索は探し直す）
+  $effect(() => {
+    const key = wanted;
+    untrack(() => {
+      const stale = key !== view.searched;
+      if (!stale && !(view.busy && running !== seq)) return;
+      seq++;
+      view.searched = key;
+      view.groups = [];
+      view.collapsed = [];
+      view.selected = "";
+      view.busy = !!key;
+      clearTimeout(timer);
+      if (key) timer = setTimeout(() => void search(), DEBOUNCE_MS);
+    });
+  });
+  $effect(() => () => clearTimeout(timer));
+
+  // 出したときと Ctrl+Shift+F で入力欄に移り、文字を選ぶ（続けて打てば置き換わる）
+  $effect(() => {
+    void focusRequest;
+    void tick().then(() => {
+      input?.focus();
+      input?.select();
+    });
+  });
+
+  function onKey(e: KeyboardEvent) {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      void search();
+    } else if (e.key === "Escape" && view.text) {
+      e.preventDefault();
+      view.text = "";
+    }
+  }
+
+  /** ファイルの見出しの行のキー（ほかのディストリビューションの同じパスと分けるよう、リポジトリも含める） */
+  function fileKey(g: SearchGroup, path: string): string {
+    return `${g.target.repoId}\0${g.target.root}\0${path}`;
+  }
+
+  let listEl = $state<HTMLUListElement>();
+
+  /** 一致した行のキー */
+  function hitKey(fileKey: string, line: number): string {
+    return `${fileKey}\0${line}`;
+  }
+
+  /** 一致した行を開き、選んだ行として印を付ける。preview なら仮のタブ */
+  function openHit(key: string, repoId: number, path: string, line: number, preview: boolean) {
+    view.selected = key;
+    const find = {
+      text: query.regex ? eregToJs(query.text) : query.text,
+      caseSensitive: query.case_sensitive,
+      wholeWord: query.whole_word,
+      regex: query.regex,
+    };
+    onopen(repoId, path, line, preview, find);
+  }
+
+  /**
+   * ↑↓ で結果の前後の行（ファイルの見出しと一致した行）にフォーカスを移す。一致した行に移ったら、その行を仮のタブで開く
+   * （フォーカスは一覧に残すので、続けて ↑↓ で次の一致に進める）。修飾キー付き（Ctrl+Shift+↑↓ の worktree の切り替えなど）と
+   * ↑↓ でないときは false
+   */
+  function moveFocus(e: KeyboardEvent): boolean {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return false;
+    if (e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return false;
+    e.preventDefault();
+    const rows = [...(listEl?.querySelectorAll<HTMLElement>(".file, .hit") ?? [])];
+    const next = rows[rows.indexOf(e.currentTarget as HTMLElement) + (e.key === "ArrowDown" ? 1 : -1)];
+    if (!next) return true;
+    next.focus();
+    if (next.classList.contains("hit")) next.click();
+    return true;
+  }
+
+  function toggle(key: string) {
+    view.collapsed = view.collapsed.includes(key) ? view.collapsed.filter((k) => k !== key) : [...view.collapsed, key];
+  }
+
+  /** 右クリックのメニュー。line はファイルを開いたときに移る一致した行（見出しなら最初の一致） */
+  function fileMenu(g: SearchGroup, path: string, line: number): MenuItem[] {
+    const abs = joinPath(g.target.root, path);
+    const key = hitKey(fileKey(g, path), line);
+    return [
+      { label: tr("ファイルを開く"), action: () => openHit(key, g.target.repoId, abs, line, false) },
+      "separator",
+      { label: tr("パスをコピー"), action: () => oncopy(abs, tr("パス")) },
+      { label: tr("相対パスをコピー"), action: () => oncopy(path, tr("相対パス")) },
+      { label: tr("エクスプローラーで表示"), action: () => onreveal(g.target.repoId, abs) },
+    ];
+  }
+
+  function summary(): string {
+    if (view.busy && view.groups.length === 0) return tr("検索中…");
+    if (!view.searched) return "";
+    if (hitCount === 0) return tr("一致するものはありません");
+    return tr("{0} 件（{1} ファイル）", hitCount, fileCount);
+  }
+</script>
+
+{#snippet option(on: boolean, label: string, title: string, set: () => void)}
+  <button class="opt" class:on role="switch" aria-checked={on} {title} onclick={set}>{label}</button>
+{/snippet}
+
+<div class="search">
+  <div class="query">
+    <div class="field">
+      <input
+        bind:this={input}
+        bind:value={view.text}
+        onkeydown={onKey}
+        placeholder={tr("検索（Enter で探し直す）")}
+        spellcheck="false"
+        autocomplete="off"
+      />
+      {@render option(view.caseSensitive, "Aa", tr("大文字と小文字を区別する"), () => {
+        view.caseSensitive = !view.caseSensitive;
+      })}
+      {@render option(view.wholeWord, "ab", tr("単語単位で探す"), () => (view.wholeWord = !view.wholeWord))}
+      {@render option(view.regex, ".*", tr("正規表現（POSIX の拡張正規表現）"), () => (view.regex = !view.regex))}
+    </div>
+    <div class="head">
+      <span class="summary" class:busy={view.busy}>{summary()}</span>
+      {#if multiRepo}
+        <label class="all" title={tr("開いているリポジトリすべて（それぞれ選んでいる worktree）を探す")}>
+          <input type="checkbox" bind:checked={view.allRepos} />
+          {tr("すべてのリポジトリ")}
+        </label>
+      {/if}
+      <button class="icon" title={tr("探し直す")} disabled={!wanted} onclick={() => void search()}>↻</button>
+    </div>
+    {#if truncated}
+      <p class="note">{tr("多すぎるので、場所ごとに先頭の 2000 行だけを出しています")}</p>
+    {/if}
+  </div>
+
+  <ul bind:this={listEl}>
+    {#each view.groups as g (g.target.root + g.target.repoId)}
+      {#if view.groups.length > 1}
+        <li class="repo" title={g.target.root}>{g.target.label}</li>
+      {/if}
+      {#if g.error}<li class="error" title={g.error}>{g.error}</li>{/if}
+      {#each g.result?.files ?? [] as f (f.path)}
+        {@const key = fileKey(g, f.path)}
+        {@const open = !view.collapsed.includes(key)}
+        {@const [name, dir] = splitPath(f.path)}
+        {@const abs = joinPath(g.target.root, f.path)}
+        <li>
+          <div
+            class="file"
+            class:selected={view.selected === key}
+            role="button"
+            tabindex="0"
+            aria-expanded={open}
+            title={f.path}
+            onfocus={() => (view.selected = key)}
+            onclick={() => toggle(key)}
+            onkeydown={(e) =>
+              moveFocus(e) ||
+              onItemKey(
+                e,
+                () => toggle(key),
+                () => onmenu(e, fileMenu(g, f.path, f.hits[0].line)),
+              )}
+            oncontextmenu={(e) => onmenu(e, fileMenu(g, f.path, f.hits[0].line))}
+          >
+            <span class="twisty">{open ? "▾" : "▸"}</span>
+            <FileIcon {name} />
+            <span class="name">{name}</span>
+            <span class="dir">{dir}</span>
+            <span class="count">{f.hits.length}</span>
+          </div>
+          {#if open}
+            <ul class="hits">
+              {#each f.hits as h (h.line)}
+                {@const hk = hitKey(key, h.line)}
+                <li>
+                  <div
+                    class="hit"
+                    class:selected={view.selected === hk}
+                    role="button"
+                    tabindex="0"
+                    title={tr("{0} 行目。クリックで開く", h.line)}
+                    onfocus={() => (view.selected = hk)}
+                    onclick={() => openHit(hk, g.target.repoId, abs, h.line, true)}
+                    ondblclick={() => openHit(hk, g.target.repoId, abs, h.line, false)}
+                    onkeydown={(e) =>
+                      moveFocus(e) ||
+                      onItemKey(
+                        e,
+                        () => openHit(hk, g.target.repoId, abs, h.line, false),
+                        () => onmenu(e, fileMenu(g, f.path, h.line)),
+                      )}
+                    oncontextmenu={(e) => onmenu(e, fileMenu(g, f.path, h.line))}
+                  >
+                    <span class="line">{h.line}</span>
+                    <!-- 一致した文字の前後に空白が入らないよう、1 行のまま書く -->
+                    <!-- prettier-ignore -->
+                    <span class="text">{#each previewSegments(h.text, matchRanges(h.text, pattern)) as s, i (i)}{#if s.match}<mark>{s.text}</mark>{:else}{s.text}{/if}{/each}{#if h.clipped}…{/if}</span>
+                  </div>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </li>
+      {/each}
+    {/each}
+  </ul>
+</div>
+
+<style>
+  .search {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .query {
+    padding: 0 8px 4px 10px;
+  }
+  .field {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding-right: 3px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--panel);
+  }
+  .field:focus-within {
+    border-color: var(--accent);
+  }
+  .field input {
+    flex: 1;
+    min-width: 0;
+    padding: 4px 8px;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    font-size: 13px;
+    outline: none;
+  }
+  .opt {
+    flex: none;
+    padding: 0 4px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 16px;
+  }
+  .opt:hover {
+    color: var(--text);
+  }
+  .opt.on {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    color: var(--text);
+  }
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 8px;
+    margin-top: 4px;
+  }
+  .summary {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 11px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* 探している間（動かさずに色だけ変える） */
+  .summary.busy {
+    color: var(--accent);
+  }
+  .all {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    color: var(--muted);
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .all input {
+    margin: 0;
+  }
+  .icon {
+    padding: 0 6px;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-size: 14px;
+  }
+  .icon:hover:not(:disabled) {
+    color: var(--text);
+  }
+  .note {
+    margin: 4px 0 0;
+    color: var(--warn);
+    font-size: 11px;
+  }
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .search > ul {
+    flex: 1;
+    padding: 0 6px 8px;
+    overflow-y: auto;
+  }
+  .repo {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 4px 8px 2px;
+    overflow: hidden;
+    background: var(--sidebar);
+    font-size: 12px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .file,
+  .hit {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 1px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    white-space: nowrap;
+    /* ボタンとして押すものなので、ドラッグやダブルクリックで文字を選ばない（パスは右クリックの「コピー」で取る） */
+    user-select: none;
+  }
+  .file:hover:not(.selected),
+  .hit:hover:not(.selected) {
+    background: var(--sidebar-hover);
+  }
+  .file:focus,
+  .hit:focus {
+    outline: none;
+  }
+  /* 一覧にフォーカスがある間はその行に、一覧の外では最後に選んだ行に、左端の印を付ける */
+  .file:focus,
+  .hit:focus,
+  .search > ul:not(:focus-within) .selected {
+    background: var(--panel);
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+  .twisty {
+    flex: none;
+    width: 10px;
+    color: var(--muted);
+    font-size: 10px;
+  }
+  .name {
+    flex: none;
+    max-width: 60%;
+    overflow: hidden;
+    font-size: 13px;
+    text-overflow: ellipsis;
+  }
+  .dir {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 11px;
+    text-overflow: ellipsis;
+  }
+  .count {
+    flex: none;
+    min-width: 16px;
+    padding: 0 4px;
+    border-radius: 8px;
+    background: var(--sidebar-hover);
+    color: var(--muted);
+    font-size: 10px;
+    line-height: 15px;
+    text-align: center;
+  }
+  .hit {
+    padding-left: 26px;
+  }
+  .line {
+    flex: none;
+    min-width: 24px;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 11px;
+    text-align: right;
+  }
+  .text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    font-family: var(--mono);
+    font-size: 12px;
+    text-overflow: ellipsis;
+  }
+  mark {
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--accent) 35%, transparent);
+    color: inherit;
+  }
+  .error {
+    margin: 2px 8px 4px;
+    overflow: hidden;
+    color: var(--danger);
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+</style>

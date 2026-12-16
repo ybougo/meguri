@@ -5,6 +5,8 @@ import type { DirEntry } from "./bindings/DirEntry";
 import type { FileText } from "./bindings/FileText";
 import type { GitOp } from "./bindings/GitOp";
 import type { RepoStatus } from "./bindings/RepoStatus";
+import type { SearchQuery } from "./bindings/SearchQuery";
+import type { SearchResult } from "./bindings/SearchResult";
 import type { Settings } from "./bindings/Settings";
 
 type None = Record<string, never>;
@@ -49,11 +51,13 @@ export interface Commands {
   pty_kill_all: { args: None; result: void };
   clipboard_read_text: { args: None; result: string | null };
   clipboard_write_text: { args: { text: string }; result: void };
+  clipboard_sequence: { args: None; result: number | null };
   read_text_file: { args: { distro: string; path: string; linkText: boolean }; result: FileText };
   write_text_file: { args: { distro: string; path: string; text: string; expected: number | null }; result: number };
   file_mtime: { args: { distro: string; path: string }; result: number | null };
   list_dir: { args: { distro: string; path: string }; result: DirEntry[] };
   list_files: { args: { distro: string | null; path: string }; result: string[] };
+  search_text: { args: { distro: string | null; path: string; query: SearchQuery }; result: SearchResult };
   git_changes: { args: { distro: string | null; path: string }; result: Change[] };
   git_branch_changes: { args: { distro: string | null; path: string }; result: BranchChanges | null };
   git_show_text: {
@@ -85,11 +89,13 @@ export const COMMAND_NAMES = {
   pty_kill_all: true,
   clipboard_read_text: true,
   clipboard_write_text: true,
+  clipboard_sequence: true,
   read_text_file: true,
   write_text_file: true,
   file_mtime: true,
   list_dir: true,
   list_files: true,
+  search_text: true,
   git_changes: true,
   git_branch_changes: true,
   git_show_text: true,

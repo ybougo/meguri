@@ -11,6 +11,8 @@ Meguri (巡り) is an agentic development environment (ADE) for Windows: a deskt
 - **Terminals and split panes.** Open several terminals per worktree and arrange worktrees from different repositories side by side or vertically. Terminals keep running as you move between worktrees. Meguri saves and restores the pane layout.
 - **Launch presets.** Click the terminal's `+` button to open the menu for a shell, Claude Code, Codex CLI, or GitHub Copilot CLI. A built-in CLI is selectable when Meguri finds it in the current worktree's WSL shell. Add repository-specific commands such as `npm run dev`.
 - **Files and diffs.** Open files from the file tree or with Ctrl+P. Edit and save with Ctrl+S. Meguri detects outside changes and asks before overwriting them. View unified or side-by-side diffs against HEAD and discard changes per file.
+- **Search.** Press Ctrl+Shift+F to search the worktree with `git grep`, including untracked files. Folders outside Git work too. Match case, whole words, or a regular expression, and search all open repositories at once. Click a result to open that line.
+- **Find in terminal output.** Press Ctrl+F in a terminal to search its output and scrollback. Press Enter for the next match, Shift+Enter for the previous one, and Esc to close.
 - **Agent status and attention.** Compatible CLIs such as Claude Code and Codex CLI report their status via [OSC 7501](https://www.superlogical.com/rex/docs/build/program-status). The status bar lists terminals waiting for approval or input across all open repositories. Other CLIs can still show an unread-output indicator.
 - **Git operations.** Meguri can fetch automatically (every five minutes by default), fetch on demand, pull fast-forward only, reset to upstream with confirmation, and stash or pop changes. Open the current worktree in GitKraken when it is installed in WSL. Commit, push, and merge from the terminal.
 
@@ -33,6 +35,8 @@ Meguri opens in English by default. Choose **日本語** or **English** at the t
 | Ctrl+Shift+← / →          | Move focus between panes          |
 | Ctrl+P                    | Find and open a file              |
 | Ctrl+Shift+E / G          | Show Files / Changes              |
+| Ctrl+Shift+F              | Search in files                   |
+| Ctrl+F                    | Find in terminal output           |
 | Ctrl+S                    | Save the file                     |
 | Ctrl+C                    | Copy the selection or send ^C     |
 | Ctrl+V / Ctrl+Shift+V     | Paste                             |

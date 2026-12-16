@@ -14,7 +14,8 @@ export type Shortcut =
   | "prevPane"
   | "quickOpen"
   | "showFiles"
-  | "showChanges";
+  | "showChanges"
+  | "showSearch";
 
 export function matchShortcut(e: KeyboardEvent): Shortcut | null {
   if (e.type !== "keydown" || !e.ctrlKey || e.altKey || e.metaKey) return null;
@@ -38,6 +39,8 @@ export function matchShortcut(e: KeyboardEvent): Shortcut | null {
       return "showFiles";
     case "g":
       return "showChanges";
+    case "f":
+      return "showSearch";
     case "m":
       return "nextBlockedTerminal";
     case "ArrowRight":

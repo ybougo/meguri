@@ -69,7 +69,7 @@ export const frontend = {
    * 下から順に並べる。部品は前のグループのものと、同じグループの中で前にあるものだけを使える（自分自身は使える）
    */
   components: {
-    common: ["ConfirmDialog", "ContextMenu", "FileIcon", "StatusMark"],
+    common: ["ConfirmDialog", "ContextMenu", "FileIcon", "FindBar", "StatusMark"],
     document: ["AgentNote", "DiffView", "FileView", "QuickOpen"],
     terminal: ["Terminal", "TerminalPresets"],
     sidebar: [
@@ -78,6 +78,7 @@ export const frontend = {
       "CommitLine",
       "FileTree",
       "ChangesList",
+      "SearchPanel",
       "BranchList",
       "WorktreeList",
       "GitMissing",

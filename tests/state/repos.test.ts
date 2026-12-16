@@ -111,6 +111,66 @@ describe("リポジトリと区画", () => {
     expectConsistent(repos);
   });
 
+  it("ほかのリポジトリのファイルは、そのリポジトリのものとして開き、保存して開き直しても変わらない", async () => {
+    await repos.open({ distro: "Ubuntu", path: "/u" });
+    await repos.open({ distro: "Debian", path: "/d" });
+    const [u, d] = repos.list;
+    repos.focusPane(repos.panes.find((p) => p.repoId === u.id)!.id);
+    // 同じパスでもディストリビューションが違えば別のタブ
+    repos.openFile("/repo/same.txt", 1, false);
+    const editor = repos.focusedPane!;
+    repos.openFile("/repo/same.txt", 2, false, d.id);
+    expect(editor.docs.map((x) => [x.repoId, x.path])).toEqual([
+      [u.id, "/repo/same.txt"],
+      [d.id, "/repo/same.txt"],
+    ]);
+    expect(editor.activeDocId).toBe(editor.docs[1].id);
+    // 同じディストリビューションの同じパスなら、そのタブに移る
+    repos.openFile("/repo/same.txt", 3, false, d.id);
+    expect(editor.docs).toHaveLength(2);
+    expectConsistent(repos);
+
+    const saved = repos.entries();
+    const reopened = new Repos(fakeBackend());
+    await reopened.restore(saved.repos, saved.active, saved.layout);
+    const [ru, rd] = reopened.list;
+    const reEditor = reopened.panes.find((p) => p.docs.length > 0)!;
+    expect(reEditor.docs.map((x) => [x.repoId, x.path])).toEqual([
+      [ru.id, "/repo/same.txt"],
+      [rd.id, "/repo/same.txt"],
+    ]);
+    expect(reEditor.activeDocId).toBe(reEditor.docs[1].id);
+    expectConsistent(reopened);
+
+    // ほかのリポジトリのファイルのタブが差分に替わっても（開く前に消していた）、そのリポジトリの差分として開き直す
+    const debianDoc = editor.docs[1];
+    repos.replaceWithDiff(debianDoc.id, "/d", { path: "same.txt", orig: null, kind: "D", staged: false });
+    expect(editor.docs[1]).toMatchObject({ kind: "diff", repoId: d.id });
+    const saved2 = repos.entries();
+    const again = new Repos(fakeBackend());
+    await again.restore(saved2.repos, saved2.active, saved2.layout);
+    const diff = again.panes.flatMap((p) => p.docs).find((x) => x.kind === "diff");
+    expect(diff?.repoId).toBe(again.list[1].id);
+    expectConsistent(again);
+
+    // 全文検索から開くと探した語をタブに渡し、同じファイル・同じ行を開き直しても、その行に移り直す
+    const find = { text: "hit", caseSensitive: false, wholeWord: false, regex: false };
+    repos.openFile("/repo/found.txt", 5, true, u.id, find);
+    const found = repos.focusedPane!.docs.find((x) => x.path === "/repo/found.txt");
+    expect(found).toMatchObject({ kind: "file", line: 5, find });
+    const before = found?.kind === "file" ? found.reveal : -1;
+    repos.openFile("/repo/found.txt", 5, true, u.id, find);
+    expect(found?.kind === "file" && found.reveal).toBe(before + 1);
+    // ほかから開いたら、探した語は渡さない
+    repos.openFile("/repo/found.txt", null, true, u.id);
+    expect(found).toMatchObject({ find: null });
+
+    // 閉じたリポジトリのファイルは開かない（既定のディストリビューションの同じパスを開かないように）
+    const count = repos.panes.flatMap((p) => p.docs).length;
+    repos.openFile("/repo/other.txt", 1, false, 9999);
+    expect(repos.panes.flatMap((p) => p.docs)).toHaveLength(count);
+  });
+
   it("区画を分けたり、ターミナルを移したり閉じたりしても、参照は食い違わない", async () => {
     const { a } = await openTwo();
     const first = repos.panes[0];

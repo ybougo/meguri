@@ -60,6 +60,8 @@
             path={d.path}
             label={relPath(p.path, d.path)}
             line={d.line}
+            reveal={d.reveal}
+            find={d.find}
             head={repos.headOf(d.repoId, d.path)}
             onmissing={() => void repos.openMissing(d.id, repos.headOf(d.repoId, d.path))}
             agentTargets={() => agentTargets(repos, prefs, d.repoId, repos.fileWorktree(d, p))}
@@ -80,7 +82,7 @@
             headCommit={repos.headCommitOf(d.repoId, d.worktree)}
             base={d.base}
             active={rect != null}
-            onopen={() => repos.openFile(joinPath(d.worktree, d.path))}
+            onopen={() => repos.openFile(joinPath(d.worktree, d.path), null, false, d.repoId)}
             ondiscard={() =>
               repos.discard(d.repoId, d.worktree, { path: d.path, orig: d.orig, kind: d.status, staged: false })}
             agentTargets={() => agentTargets(repos, prefs, d.repoId, d.worktree)}

@@ -7,7 +7,7 @@ import {
   type SavedPane,
 } from "$lib/domain/layout";
 import type { RepoEntry } from "$lib/ipc/settings";
-import type { Pane } from "./types";
+import type { DocTab, Pane } from "./types";
 import { diffDoc, fileDoc } from "./documents";
 import { WorkspaceRepoActions } from "./repoActions";
 
@@ -16,18 +16,30 @@ export abstract class WorkspacePersistence extends WorkspaceRepoActions {
   /** 保存用の形 */
   entries(): { repos: RepoEntry[]; active: number | null; layout: SavedLayout | null } {
     const repos = this.list.map((r) => ({ distro: r.distro, path: r.path, selected: r.selected }));
+    const repoIndex = (id: number) => this.list.findIndex((r) => r.id === id);
     const i = this.list.findIndex((r) => r.id === this.activeId);
     const save = (node: LayoutNode): SavedNode | null => {
       if (node.kind === "pane") {
         const p = this.pane(node.id);
         const repo = p ? this.list.findIndex((r) => r.id === p.repoId) : -1;
         if (!p || repo < 0) return null;
-        const docs: SavedDoc[] = p.docs.map((d) =>
-          d.kind === "file"
-            ? { kind: "file", path: d.path }
-            : { kind: "diff", worktree: d.worktree, path: d.path, orig: d.orig, status: d.status, base: d.base },
-        );
-        const active = p.docs.findIndex((d) => d.id === p.activeDocId);
+        // 区画と別のリポジトリのファイル・差分は、そのリポジトリも保存する（閉じたリポジトリのものは保存しない）
+        const saved = p.docs.filter((d) => d.repoId === p.repoId || repoIndex(d.repoId) >= 0);
+        const docs: SavedDoc[] = saved.map((d) => {
+          const repo = d.repoId === p.repoId ? {} : { repo: repoIndex(d.repoId) };
+          return d.kind === "file"
+            ? { kind: "file", path: d.path, ...repo }
+            : {
+                kind: "diff",
+                ...repo,
+                worktree: d.worktree,
+                path: d.path,
+                orig: d.orig,
+                status: d.status,
+                base: d.base,
+              };
+        });
+        const active = saved.findIndex((d) => d.id === p.activeDocId);
         return {
           pane: {
             repo,
@@ -121,19 +133,30 @@ export abstract class WorkspacePersistence extends WorkspaceRepoActions {
     // 古い設定（ターミナルの数がない）や、空になってしまう区画には 1 つ開く
     const open = Math.max(terms, docs.length === 0 ? 1 : 0);
     for (let i = this.termsIn(pane).length; i < open; i++) this.addTerminal(pane.id);
+    /** 保存したタブの添字ごとの、開き直したタブ（開けなかったものは undefined） */
+    const restored: (DocTab | undefined)[] = [];
     for (const d of docs) {
+      const count = pane.docs.length;
+      // 区画と別のリポジトリのファイル・差分は、そのリポジトリのものとして開く（指すリポジトリがなければ開かない。
+      // 区画のリポジトリで開くと、別のディストリビューションの同じパスを開き、差分の破棄もそちらに効いてしまう）
+      const repo = d?.repo == null ? this.find(pane.repoId) : this.list[d.repo];
+      if (!repo) {
+        restored.push(undefined);
+        continue;
+      }
       if (d?.kind === "file" && typeof d.path === "string") {
-        pane.docs.push(fileDoc(pane.repoId, d.path, null, false));
+        pane.docs.push(fileDoc(repo.id, d.path, null, false));
       } else if (d?.kind === "diff" && typeof d.path === "string" && typeof d.worktree === "string") {
         const kind = (["M", "A", "D", "R", "U", "C"] as const).find((k) => k === d.status) ?? "M";
         const orig = typeof d.orig === "string" ? d.orig : null;
         const b = d.base;
         const base =
           b && typeof b.rev === "string" && typeof b.label === "string" ? { rev: b.rev, label: b.label } : null;
-        pane.docs.push(diffDoc(pane.repoId, d.worktree, { path: d.path, orig, kind }, false, base));
+        pane.docs.push(diffDoc(repo.id, d.worktree, { path: d.path, orig, kind }, false, base));
       }
+      restored.push(pane.docs.length > count ? pane.docs[count] : undefined);
     }
-    const active = typeof saved.activeDoc === "number" ? pane.docs[saved.activeDoc] : undefined;
+    const active = typeof saved.activeDoc === "number" ? restored[saved.activeDoc] : undefined;
     pane.activeDocId = active?.id ?? (this.termsIn(pane).length === 0 ? (pane.docs[0]?.id ?? null) : null);
   }
 }

@@ -1,5 +1,6 @@
 import type { AgentStatus } from "$lib/domain/agentStatus";
 import type { DiffBase } from "$lib/domain/changes";
+import type { FindQuery } from "$lib/domain/find";
 import type { Change } from "$lib/ipc/files";
 import type { RepoStatus, Worktree } from "$lib/ipc/git";
 
@@ -42,6 +43,10 @@ export type DocTab =
       path: string;
       /** 開いたときに移る行（1 から） */
       line: number | null;
+      /** 行に移るよう頼んだ回数（同じ行を開き直したときも、その行に移り直すため） */
+      reveal: number;
+      /** 全文検索から開いたときの探した語（強調して、行の一致を選ぶ）。保存しない */
+      find: FindQuery | null;
       /** 保存していない変更がある */
       dirty: boolean;
       /** 仮のタブ（一覧で 1 回クリックして開いた。次に開いたもので入れ替わる） */
