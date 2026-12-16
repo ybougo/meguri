@@ -28,3 +28,13 @@ export function menuPosition(e: MouseEvent | KeyboardEvent): { x: number; y: num
 export function isMenuKey(e: KeyboardEvent): boolean {
   return e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey);
 }
+
+/** 一覧の項目のキー操作: Enter・Space は action（切り替えなど）、メニューキー・Shift+F10 は openMenu */
+export function onItemKey(e: KeyboardEvent, action: (() => void) | null, openMenu: () => void) {
+  if (isMenuKey(e)) {
+    openMenu();
+  } else if (action && (e.key === "Enter" || e.key === " ")) {
+    e.preventDefault();
+    action();
+  }
+}

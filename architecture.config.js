@@ -61,10 +61,31 @@ export const frontend = {
     "presetMenu",
     "closing",
     "tabMenu",
+    "branchMenu",
     "agentRequests",
   ],
-  /** lib/components の中のグループの順（同じグループの中は循環だけを止める） */
-  components: ["common", "document", "terminal", "sidebar", "layout"],
+  /**
+   * lib/components の中の順。グループ（ディレクトリ）をこの順に並べ、グループの中も部品（拡張子を除いた名前）を
+   * 下から順に並べる。部品は前のグループのものと、同じグループの中で前にあるものだけを使える（自分自身は使える）
+   */
+  components: {
+    common: ["ConfirmDialog", "ContextMenu", "FileIcon", "StatusMark"],
+    document: ["AgentNote", "DiffView", "FileView", "QuickOpen"],
+    terminal: ["Terminal", "TerminalPresets"],
+    sidebar: [
+      "PaneDot",
+      "UpstreamCounts",
+      "CommitLine",
+      "FileTree",
+      "ChangesList",
+      "BranchList",
+      "WorktreeList",
+      "SidebarHeader",
+      "Sidebar",
+      "SidebarResize",
+    ],
+    layout: ["PaneSlot", "LayoutView", "PaneView", "Screens", "RepoTabs", "StatusBar"],
+  },
 };
 
 /** Rust（クレートのルートからのパス） */

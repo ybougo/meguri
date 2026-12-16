@@ -21,7 +21,7 @@ pub struct Location {
 /// 既定（または指定）のディストリビューション名とホームディレクトリを返す
 #[tauri::command]
 pub async fn wsl_home(app: tauri::AppHandle, distro: Option<String>) -> Result<WslHome, AppError> {
-    let args = wsl::exec_args(distro.as_deref(), &wsl::PRINT_DISTRO_AND_HOME).map_err(|e| e.to_string())?;
+    let args = wsl::exec_args(distro.as_deref(), &wsl::PRINT_DISTRO_AND_HOME)?;
     let output = wslcmd::run_async(args, None, wslcmd::QUERY_TIMEOUT).await?;
 
     let stdout = String::from_utf8_lossy(&output.stdout);

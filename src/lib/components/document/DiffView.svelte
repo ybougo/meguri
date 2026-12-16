@@ -261,50 +261,51 @@
             ? tr("削除したファイル（HEAD の内容）")
             : tr("HEAD ↔ 作業中のファイル")}
       </span>
-      <span class="spacer"></span>
-      {#if !added && !deleted}
-        <button title={tr("前の変更")} onclick={() => jump(false)}>↑</button>
-        <button title={tr("次の変更")} onclick={() => jump(true)}>↓</button>
-      {/if}
-      <div class="modes" role="tablist" class:hidden={added || deleted}>
+      <div class="actions">
+        {#if !added && !deleted}
+          <button title={tr("前の変更")} onclick={() => jump(false)}>↑</button>
+          <button title={tr("次の変更")} onclick={() => jump(true)}>↓</button>
+        {/if}
+        <div class="modes" role="tablist" class:hidden={added || deleted}>
+          <button
+            class:on={mode === "split"}
+            role="tab"
+            aria-selected={mode === "split"}
+            onclick={() => setMode("split")}
+          >
+            {tr("左右")}
+          </button>
+          <button
+            class:on={mode === "unified"}
+            role="tab"
+            aria-selected={mode === "unified"}
+            onclick={() => setMode("unified")}
+          >
+            {tr("1 列")}
+          </button>
+        </div>
         <button
-          class:on={mode === "split"}
-          role="tab"
-          aria-selected={mode === "split"}
-          onclick={() => setMode("split")}
+          title={selection
+            ? tr("選んだ行についてエージェントに指示する")
+            : tr("行を選ぶと、その行についてエージェントに指示できます")}
+          disabled={!selection}
+          onclick={() => (noting = selection)}
         >
-          {tr("左右")}
+          {tr("エージェントへ")}
         </button>
+        {#if !deleted}<button title={tr("ファイルを開く（編集できます）")} onclick={onopen}>{tr("開く")}</button>{/if}
         <button
-          class:on={mode === "unified"}
-          role="tab"
-          aria-selected={mode === "unified"}
-          onclick={() => setMode("unified")}
+          class="danger"
+          title={question
+            ? tr("変更を破棄して HEAD の内容に戻す（元に戻せません）")
+            : tr("conflict しているファイルは破棄できません")}
+          disabled={!question || discarding}
+          onclick={discard}
         >
-          {tr("1 列")}
+          {status === "U" ? tr("削除") : tr("破棄")}
         </button>
+        <button title={tr("読み直す")} onclick={() => load()}>↻</button>
       </div>
-      <button
-        title={selection
-          ? tr("選んだ行についてエージェントに指示する")
-          : tr("行を選ぶと、その行についてエージェントに指示できます")}
-        disabled={!selection}
-        onclick={() => (noting = selection)}
-      >
-        {tr("エージェントへ")}
-      </button>
-      {#if !deleted}<button title={tr("ファイルを開く（編集できます）")} onclick={onopen}>{tr("開く")}</button>{/if}
-      <button
-        class="danger"
-        title={question
-          ? tr("変更を破棄して HEAD の内容に戻す（元に戻せません）")
-          : tr("conflict しているファイルは破棄できません")}
-        disabled={!question || discarding}
-        onclick={discard}
-      >
-        {status === "U" ? tr("削除") : tr("破棄")}
-      </button>
-      <button title={tr("読み直す")} onclick={() => load()}>↻</button>
     </div>
     {#if noting}<AgentNote
         target={noting}
@@ -326,27 +327,39 @@
     background: var(--term-bg);
     color: var(--ink-text);
   }
+  /* 区画が狭いときは、ボタンの並びを次の行に回す（1 行に詰めると、右端のボタンが切れてパスも見えなくなる） */
   .bar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: 4px 6px;
     min-width: 0;
     padding: 3px 8px;
     border-bottom: 1px solid var(--ink-border);
     font-size: 12px;
   }
   .path {
+    min-width: 0;
     overflow: hidden;
     font-family: var(--mono);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .note {
-    flex: none;
+    min-width: 0;
+    overflow: hidden;
     color: var(--ink-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
-  .spacer {
-    flex: 1;
+  /* 右に寄せる。ボタンの並びより狭ければ、その中でも折り返す */
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px 6px;
+    margin-left: auto;
   }
   button {
     flex: none;

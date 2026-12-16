@@ -1,0 +1,165 @@
+import { tr } from "$lib/i18n/i18n.svelte";
+import type { MenuItem } from "$lib/domain/menu";
+import { relativeTime } from "$lib/domain/time";
+import type { Branch, Commit, RemoteBranch, Stash, Upstream, Worktree } from "$lib/ipc/git";
+import { askConfirm } from "$lib/state/confirm.svelte";
+import { baseName, type Repo, type Repos, type WorktreeItem } from "$lib/state/repos.svelte";
+
+/** 左の一覧（branch・worktree）の右クリックメニューと、そこから動かす git の操作に使う Repos のところ */
+export type BranchMenuHost = Pick<Repos, "copy" | "runOp" | "stashPop" | "hasGitKraken" | "openGitKraken" | "reveal">;
+
+/** メニューを作るときの前提。now は相対時刻の基準 */
+export interface BranchMenuContext {
+  repos: BranchMenuHost;
+  repo: Repo;
+  now: number;
+}
+
+/** worktree のブランチで作った stash（新しい順。detached HEAD なら detached で作ったもの） */
+export function stashesOf(repo: Repo, w: Worktree): Stash[] {
+  const s = repo.status;
+  return s?.kind === "repo" ? s.stashes.filter((st) => st.branch === w.branch) : [];
+}
+
+/** worktree の項目の名前。ブランチ名、detached なら短いハッシュ、git でなければフォルダ名 */
+export function branchLabel(it: WorktreeItem): string {
+  const w = it.wt;
+  if (!w) return baseName(it.path);
+  if (w.branch) return w.branch;
+  return `(detached) ${w.head?.slice(0, 7) ?? ""}`;
+}
+
+/** 追跡先の表示。同じ名前なら remote 名だけ（origin/feat/x → origin）、違えば全部 */
+export function upstreamLabel(branch: string, upstream: string): string {
+  return upstream.endsWith(`/${branch}`) ? upstream.slice(0, -(branch.length + 1)) : upstream;
+}
+
+/** stash（untracked も含める）。確認もメッセージの入力もせずにすぐ動かす（pop で元に戻せる） */
+export function stash(ctx: BranchMenuContext, path: string): Promise<boolean> {
+  return ctx.repos.runOp(ctx.repo.id, path, { op: "stash" }, "stash");
+}
+
+/**
+ * 上流に合わせる。確認したときのブランチ・HEAD・上流のコミットを渡し、確認している間にエージェントがブランチを
+ * 切り替えたりコミットしたりしていれば、バックエンドが reset せずに止める（確認していないものを消さないように）
+ */
+export async function resetToUpstream(ctx: BranchMenuContext, path: string, label: string, w: Worktree, up: Upstream) {
+  const { branch, head, dirty } = w;
+  const upstream = up.hash;
+  if (!branch || !head || !upstream) return;
+  const lost = [
+    dirty > 0 ? tr("・未コミットの変更（{0} 件。untracked のファイルは残ります）", dirty) : "",
+    up.ahead > 0 ? tr("・push していないコミット {0} 個", up.ahead) : "",
+  ].filter(Boolean);
+  const detail = lost.length > 0 ? tr("\n\n次のものが消えます:\n{0}", lost.join("\n")) : "";
+  const message = tr("「{0}」を {1} に合わせます（git reset --hard）。{2}\n\nよろしいですか？", label, up.name, detail);
+  if (!(await askConfirm(message, { ok: "reset", danger: true }))) return;
+  void ctx.repos.runOp(ctx.repo.id, path, { op: "reset_to_upstream", branch, head, upstream }, "reset");
+}
+
+function copyItems(repos: BranchMenuHost, name: string | null, c: Commit | null): MenuItem[] {
+  const items: MenuItem[] = [];
+  const nameLabel = tr("ブランチ名");
+  if (name) items.push({ label: tr("{0}をコピー", nameLabel), hint: name, action: () => repos.copy(name, nameLabel) });
+  if (c) {
+    items.push({ label: tr("ハッシュをコピー"), hint: c.hash, action: () => repos.copy(c.hash, tr("ハッシュ")) });
+    items.push({
+      label: tr("コミット名をコピー"),
+      hint: c.subject,
+      action: () => repos.copy(c.subject, tr("コミット名")),
+    });
+  }
+  return items;
+}
+
+/** pull・reset。上流がないときは出さない */
+function syncItems(ctx: BranchMenuContext, path: string, label: string, w: Worktree): MenuItem[] {
+  const up = w.upstream;
+  if (!up) return [];
+  const busy = !!ctx.repo.busy;
+  return [
+    {
+      label: up.behind > 0 ? tr("pull（{0} 個取り込む）", up.behind) : "pull",
+      hint: "git pull --ff-only",
+      disabled: busy,
+      action: () => void ctx.repos.runOp(ctx.repo.id, path, { op: "pull" }, "pull"),
+    },
+    {
+      label: tr("reset（{0} に合わせる）", up.name),
+      hint: "git reset --hard",
+      danger: true,
+      // ブランチ・HEAD・上流のコミットが分からないと、確認したものに合わせられないので出さない
+      disabled: busy || !w.branch || !w.head || !up.hash,
+      action: () => void resetToUpstream(ctx, path, label, w, up),
+    },
+    "separator",
+  ];
+}
+
+/** stash・stash pop（pop はそのブランチのいちばん新しい stash） */
+function stashItems(ctx: BranchMenuContext, path: string, w: Worktree): MenuItem[] {
+  const latest = stashesOf(ctx.repo, w)[0];
+  const busy = !!ctx.repo.busy;
+  return [
+    {
+      label: w.dirty > 0 ? tr("stash（変更 {0} 件）", w.dirty) : "stash",
+      hint: "git stash -u",
+      disabled: busy || w.dirty === 0,
+      action: () => void stash(ctx, path),
+    },
+    {
+      label: latest ? tr("stash pop（{0}の stash）", relativeTime(latest.time, ctx.now)) : "stash pop",
+      hint: "git stash pop",
+      disabled: busy || !latest,
+      action: () => latest && void ctx.repos.stashPop(ctx.repo.id, path, latest),
+    },
+    "separator",
+  ];
+}
+
+function gitKrakenItem(ctx: BranchMenuContext, path: string): MenuItem[] {
+  if (!ctx.repos.hasGitKraken) return [];
+  return [
+    "separator",
+    { label: tr("GitKraken で開く"), hint: baseName(path), action: () => ctx.repos.openGitKraken(ctx.repo.id, path) },
+  ];
+}
+
+/** branch モードの手元のブランチ。今いるブランチ（current の worktree のもの）なら pull・reset・stash も出す */
+export function branchMenuItems(ctx: BranchMenuContext, b: Branch, current: Worktree | null): MenuItem[] {
+  const isCurrent = current != null && b.name === current.branch;
+  return [
+    ...(isCurrent ? syncItems(ctx, current.path, b.name, current) : []),
+    ...(isCurrent ? stashItems(ctx, current.path, current) : []),
+    ...copyItems(ctx.repos, b.name, b.commit),
+    ...gitKrakenItem(ctx, ctx.repo.selected),
+  ];
+}
+
+/** branch モードの remote のブランチ */
+export function remoteMenuItems(ctx: BranchMenuContext, rb: RemoteBranch): MenuItem[] {
+  return [
+    ...copyItems(ctx.repos, rb.branch, rb.commit),
+    {
+      label: tr("remote 名つきでコピー"),
+      hint: rb.name,
+      action: () => ctx.repos.copy(rb.name, tr("ブランチ名")),
+    },
+    ...gitKrakenItem(ctx, ctx.repo.selected),
+  ];
+}
+
+/** worktree モードの項目。一覧から消えた worktree には、パスのコピーと（あれば）pull・reset だけを出す */
+export function worktreeMenuItems(ctx: BranchMenuContext, it: WorktreeItem): MenuItem[] {
+  const w = it.wt;
+  return [
+    ...(w ? syncItems(ctx, it.path, branchLabel(it), w) : []),
+    ...(w && !it.missing ? stashItems(ctx, it.path, w) : []),
+    ...copyItems(ctx.repos, w?.branch ?? null, w?.commit ?? null),
+    { label: tr("パスをコピー"), hint: it.path, action: () => ctx.repos.copy(it.path, tr("パス")) },
+    ...(it.missing
+      ? []
+      : [{ label: tr("エクスプローラーで開く"), action: () => ctx.repos.reveal(ctx.repo.id, it.path, false) }]),
+    ...(w && !it.missing ? gitKrakenItem(ctx, it.path) : []),
+  ];
+}

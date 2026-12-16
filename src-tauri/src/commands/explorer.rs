@@ -6,7 +6,7 @@ use meguri_core::files;
 /// エクスプローラーで開く。select ならファイル（フォルダ）のある場所を開き、それを選んだ状態にする
 #[tauri::command]
 pub fn reveal_in_explorer(distro: String, path: String, select: bool) -> Result<(), AppError> {
-    let unc = files::unc_path(&distro, &path).map_err(|e| e.to_string())?;
+    let unc = files::unc_path(&distro, &path)?;
     // explorer.exe は引数を自分で読むので、引用符を含むパスは渡さない（WSL では名前に使えるが、Windows からは開けない）
     if unc.contains('"') {
         return Err("このパスはエクスプローラーで開けません".into());

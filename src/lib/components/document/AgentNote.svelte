@@ -66,10 +66,12 @@
 </div>
 
 <style>
+  /* 幅が足りないときは折り返す（1 行に詰めると、縮められる入力欄だけが細くなって見えなくなるため） */
   .note {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: 4px 6px;
     min-width: 0;
     padding: 4px 8px;
     border-bottom: 1px solid var(--ink-border);
@@ -85,9 +87,10 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* 入力欄は 200 px を下回らない。入らなければ次の行に回り、その行の幅いっぱいに広がる */
   textarea {
-    flex: 1;
-    min-width: 0;
+    flex: 1 1 200px;
+    min-width: min(200px, 100%);
     min-height: 24px;
     max-height: 120px;
     padding: 2px 6px;

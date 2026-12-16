@@ -247,27 +247,28 @@
       {#if dirty}<span class="dirty" title={tr("保存していない変更があります（Ctrl+S で保存）")}>●</span>{/if}
       {#if readOnly}<span class="note">{tr("UTF-8 として読めない部分があるので編集できません")}</span>{/if}
       {#if note && !readOnly}<span class="note">{note}</span>{/if}
-      <span class="spacer"></span>
-      {#if !readOnly}<button title={tr("保存（Ctrl+S）")} disabled={!dirty} onclick={() => save()}>
-          {tr("保存")}
-        </button>{/if}
-      <button
-        title={selection
-          ? tr("選んだ行についてエージェントに指示する")
-          : tr("行を選ぶと、その行についてエージェントに指示できます")}
-        disabled={!selection}
-        onclick={() => (noting = selection)}
-      >
-        {tr("エージェントへ")}
-      </button>
-      <button title={tr("パスをコピー")} onclick={() => oncopy(path, tr("パス"))}>{tr("コピー")}</button>
-      <button
-        title={dirty ? tr("読み直す（保存していない変更は捨てます）") : tr("読み直す")}
-        disabled={saving}
-        onclick={reread}
-      >
-        ↻
-      </button>
+      <div class="actions">
+        {#if !readOnly}<button title={tr("保存（Ctrl+S）")} disabled={!dirty} onclick={() => save()}>
+            {tr("保存")}
+          </button>{/if}
+        <button
+          title={selection
+            ? tr("選んだ行についてエージェントに指示する")
+            : tr("行を選ぶと、その行についてエージェントに指示できます")}
+          disabled={!selection}
+          onclick={() => (noting = selection)}
+        >
+          {tr("エージェントへ")}
+        </button>
+        <button title={tr("パスをコピー")} onclick={() => oncopy(path, tr("パス"))}>{tr("コピー")}</button>
+        <button
+          title={dirty ? tr("読み直す（保存していない変更は捨てます）") : tr("読み直す")}
+          disabled={saving}
+          onclick={reread}
+        >
+          ↻
+        </button>
+      </div>
     </div>
     {#if noting}<AgentNote
         target={noting}
@@ -302,16 +303,19 @@
     background: var(--term-bg);
     color: var(--ink-text);
   }
+  /* 区画が狭いときは、ボタンの並びを次の行に回す（1 行に詰めると、右端のボタンが切れてパスも見えなくなる） */
   .bar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: 4px 8px;
     min-width: 0;
     padding: 3px 8px;
     border-bottom: 1px solid var(--ink-border);
     font-size: 12px;
   }
   .path {
+    min-width: 0;
     overflow: hidden;
     font-family: var(--mono);
     text-overflow: ellipsis;
@@ -322,11 +326,19 @@
     color: var(--ink-warn);
   }
   .note {
-    flex: none;
+    min-width: 0;
+    overflow: hidden;
     color: var(--ink-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
-  .spacer {
-    flex: 1;
+  /* 右に寄せる。ボタンの並びより狭ければ、その中でも折り返す */
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px 8px;
+    margin-left: auto;
   }
   button {
     flex: none;

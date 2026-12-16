@@ -121,7 +121,7 @@ fn check_hash(hash: &str) -> Result<&str, String> {
     if ok { Ok(hash) } else { Err(format!("コミットの指定が正しくありません: {hash:?}")) }
 }
 
-pub fn op_args(distro: Option<&str>, path: &str, op: &GitOp) -> Result<Vec<String>, String> {
+pub fn op_args(distro: Option<&str>, path: &str, op: &GitOp) -> Result<Vec<String>, AppError> {
     let git: Vec<&str> = match op {
         GitOp::Pull => vec!["pull", "--ff-only"],
         GitOp::ResetToUpstream { branch, head, upstream } => {
@@ -135,19 +135,19 @@ pub fn op_args(distro: Option<&str>, path: &str, op: &GitOp) -> Result<Vec<Strin
                 check_hash(head)?,
                 check_hash(upstream)?,
             ];
-            return wsl::exec_args(distro, &with_git_env(&argv)).map_err(|e| e.to_string());
+            return Ok(wsl::exec_args(distro, &with_git_env(&argv))?);
         }
         GitOp::Switch { branch } => vec!["switch", check_branch(branch)?],
         GitOp::Track { remote_branch } => vec!["switch", "--track", check_branch(remote_branch)?],
         GitOp::Stash => vec!["stash", "push", "--include-untracked"],
         GitOp::StashPop { .. } => return Err("stash pop は番号を調べてから動かす（stash_pop_args）".into()),
     };
-    git_args(distro, path, &git).map_err(|e| e.to_string())
+    Ok(git_args(distro, path, &git)?)
 }
 
 /// stash の番号とコミットの一覧（`stash@{n} \x1f ハッシュ` の行）を出す `wsl.exe` の引数
-pub fn stash_list_args(distro: Option<&str>, path: &str) -> Result<Vec<String>, String> {
-    git_args(distro, path, &["stash", "list", "--format=%gd%x1f%H"]).map_err(|e| e.to_string())
+pub fn stash_list_args(distro: Option<&str>, path: &str) -> Result<Vec<String>, AppError> {
+    Ok(git_args(distro, path, &["stash", "list", "--format=%gd%x1f%H"])?)
 }
 
 /// [`stash_list_args`] の出力から、hash の stash の番号（`stash@{n}`）を探す
@@ -165,11 +165,11 @@ fn is_stash_selector(s: &str) -> bool {
 }
 
 /// `git stash pop <stash@{n}>` の `wsl.exe` の引数
-pub fn stash_pop_args(distro: Option<&str>, path: &str, selector: &str) -> Result<Vec<String>, String> {
+pub fn stash_pop_args(distro: Option<&str>, path: &str, selector: &str) -> Result<Vec<String>, AppError> {
     if !is_stash_selector(selector) {
-        return Err(format!("stash の指定が正しくありません: {selector:?}"));
+        return Err(AppError::other(format!("stash の指定が正しくありません: {selector:?}")));
     }
-    git_args(distro, path, &["stash", "pop", selector]).map_err(|e| e.to_string())
+    Ok(git_args(distro, path, &["stash", "pop", selector])?)
 }
 
 /// オプションと取り違えないよう、`-` で始まる名前や空白・制御文字を含む名前は受け付けない

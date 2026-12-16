@@ -1,0 +1,97 @@
+/*
+ * 左の一覧（branch・worktree）の項目で共通の見た目。.wt-list の中だけに効かせる。
+ * 一覧は左の一覧（aside）の直下に置き、残りの高さをすべて使ってスクロールする
+ */
+.wt-list {
+  position: relative;
+  flex: 1;
+  margin: 0;
+  padding: 0 6px;
+  overflow-y: auto;
+  list-style: none;
+}
+.wt-list .none {
+  padding: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.wt-list .item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  cursor: pointer;
+  /* ボタンとして押すものなので、ダブルクリックで文字を選ばない（名前は右クリックの「コピー」で取る） */
+  user-select: none;
+}
+.wt-list .item:hover:not(.selected) {
+  background: var(--sidebar-hover);
+}
+.wt-list .item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+/* 選んでいる行は、地を一段明るくし、左端に水色の細い線を引く（枠で囲むより静かに見せる） */
+.wt-list .item.selected {
+  border-color: color-mix(in srgb, var(--border) 60%, transparent);
+  background: var(--panel);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+/*
+ * 1 行目は、名前と印（tag）、右端に変更の数・上流との差など（.meta）。入らなければ折り返して何も隠さない
+ * （1 行に詰めると、名前が「m…」まで縮んだり、右端の数が切れたりする）。.meta はまとめて次の行の右端に回る
+ */
+.wt-list .row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  min-width: 0;
+}
+/* 次の行に回っても行より広いとき（数が大きいとき）は、その中でも折り返して右に寄せる */
+.wt-list .meta {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px 6px;
+  max-width: 100%;
+  margin-left: auto;
+}
+/* 行より長い名前は省く。前の状態の印（幅 14 px と間の 6 px）と同じ行に残す */
+.wt-list .branch {
+  max-width: calc(100% - 20px);
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wt-list .tag {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: var(--sidebar-hover);
+  color: var(--muted);
+  font-size: 11px;
+}
+.wt-list .dirty {
+  flex: none;
+  color: var(--warn);
+  font-size: 11px;
+}
+.wt-list .sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+}

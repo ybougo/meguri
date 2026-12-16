@@ -237,10 +237,12 @@
     flex-direction: column;
     min-height: 0;
   }
+  /* 左の一覧が狭いときは、説明から縮めて消し、それでも入らなければボタンを次の行に回す */
   .head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    gap: 2px 8px;
     padding: 2px 8px 4px 12px;
   }
   .title {

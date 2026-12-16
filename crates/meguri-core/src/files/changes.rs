@@ -96,16 +96,16 @@ pub fn parse_changes(stdout: &[u8]) -> Vec<Change> {
 }
 
 /// HEAD のときのファイルの中身を出す `wsl.exe` の引数。path はリポジトリのルートからのパス
-pub fn show_head_args(distro: Option<&str>, worktree: &str, path: &str) -> Result<Vec<String>, PathError> {
+pub fn show_head_args(distro: Option<&str>, worktree: &str, path: &str) -> Result<Vec<String>, AppError> {
     let spec = format!("HEAD:{}", check_rel(path)?);
-    git::git_args(distro, worktree, &["show", &spec]).map_err(|e| PathError::InvalidPath(e.to_string()))
+    Ok(git::git_args(distro, worktree, &["show", &spec])?)
 }
 
 /// 破棄するファイルのパスを検査する。[`check_rel`] に加え、オプションと取り違えないよう `-` 始まりも拒む
-fn check_discard_path(path: &str) -> Result<&str, String> {
+fn check_discard_path(path: &str) -> Result<&str, PathError> {
     match check_rel(path) {
         Ok(p) if !p.starts_with('-') => Ok(p),
-        _ => Err(PathError::InvalidPath(path.into()).to_string()),
+        _ => Err(PathError::InvalidPath(path.into())),
     }
 }
 

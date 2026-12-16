@@ -1,0 +1,115 @@
+<script lang="ts">
+  import { tr } from "$lib/i18n/i18n.svelte";
+  import type { SidebarMode } from "$lib/domain/settings";
+  import { relativeTime } from "$lib/domain/time";
+  import type { Repo } from "$lib/state/repos.svelte";
+
+  interface Props {
+    repo: Repo;
+    mode: SidebarMode;
+    /** git のリポジトリか（でなければ、フォルダとファイルのモードだけを出す） */
+    isGit: boolean;
+    /** 選んでいる worktree の未コミットの変更の数（変更のモードに数を添える） */
+    dirty: number;
+    /** 相対時刻の基準 */
+    now: number;
+    onmode: (mode: SidebarMode) => void;
+    onfetch: () => void;
+    onhide: () => void;
+  }
+  let { repo, mode, isGit, dirty, now, onmode, onfetch, onhide }: Props = $props();
+
+  function fetchTitle(): string {
+    if (repo.fetching) return tr("fetch 中…");
+    const last = repo.fetchedAt
+      ? tr("最後の fetch: {0}", relativeTime(repo.fetchedAt / 1000, now))
+      : tr("まだ fetch していません");
+    return `git fetch（${last}）`;
+  }
+</script>
+
+{#snippet tab(value: SidebarMode, on: boolean, label: string, title?: string, badge = 0)}
+  <button class:on role="tab" aria-selected={on} {title} onclick={() => onmode(value)}>
+    {label}{#if badge > 0}<span class="badge">{badge}</span>{/if}
+  </button>
+{/snippet}
+
+<header>
+  <div class="modes" role="tablist">
+    {#if isGit}
+      {@render tab("branch", mode === "branch", "branch")}
+      {@render tab("worktree", mode === "worktree", "worktree")}
+      {@render tab("files", mode === "files", tr("ファイル"), tr("ファイル（Ctrl+Shift+E）"))}
+      {@render tab("changes", mode === "changes", tr("変更"), tr("変更（Ctrl+Shift+G）"), dirty)}
+    {:else}
+      {@render tab("worktree", mode !== "files", tr("フォルダ"))}
+      {@render tab("files", mode === "files", tr("ファイル"), tr("ファイル（Ctrl+Shift+E）"))}
+    {/if}
+  </div>
+  <span class="spacer"></span>
+  {#if isGit}
+    <button class="icon" class:busy={repo.fetching} title={fetchTitle()} onclick={onfetch}>↻</button>
+  {/if}
+  <button class="icon" title={tr("左の一覧を隠す（Ctrl+Shift+B）")} onclick={onhide}>«</button>
+</header>
+
+<style>
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 8px 6px 10px;
+  }
+  .spacer {
+    flex: 1;
+  }
+  .modes {
+    display: flex;
+    flex-wrap: wrap;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--sidebar-hover);
+  }
+  .modes button {
+    padding: 1px 7px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .modes button.on {
+    background: var(--panel);
+    color: var(--text);
+    box-shadow: 0 1px 2px var(--shadow);
+  }
+  /* 変更の数（VS Code のソース管理のバッジ） */
+  .badge {
+    display: inline-block;
+    min-width: 16px;
+    margin-left: 4px;
+    padding: 0 4px;
+    border-radius: 8px;
+    background: var(--accent);
+    color: var(--accent-text);
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 15px;
+    text-align: center;
+  }
+  .icon {
+    padding: 0 6px;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-size: 15px;
+  }
+  .icon:hover {
+    color: var(--text);
+  }
+  /* fetch 中（動かさずに色だけ変える） */
+  .busy {
+    color: var(--accent);
+  }
+</style>

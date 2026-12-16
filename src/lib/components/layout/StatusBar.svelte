@@ -22,7 +22,7 @@
   {#if repo && wt}
     <button
       class="item branch"
-      title={wt.branch ? tr("ブランチ名をコピー") : tr("コミットのハッシュをコピー（detached）")}
+      title={`${branch}\n${wt.branch ? tr("ブランチ名をコピー") : tr("コミットのハッシュをコピー（detached）")}`}
       onclick={() => branch && repos.copy(branch, wt.branch ? tr("ブランチ名") : tr("ハッシュ"))}
     >
       ⎇ {branch}{wt.detached ? tr("（detached）") : ""}
@@ -88,6 +88,7 @@
     color: var(--muted);
     font-size: 12px;
     white-space: nowrap;
+    overflow: hidden;
   }
   .item {
     flex: none;
@@ -122,6 +123,14 @@
     border-radius: 50%;
     background: var(--warn);
     content: "";
+  }
+  /* 長いブランチ名は縮めて省く（縮めないと、右の場所やディストリビューションが画面の外に押し出される）。
+     ただし先頭が読める幅は残す */
+  .branch {
+    flex: 0 1 auto;
+    min-width: min(8em, 30%);
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .path {
     flex: 0 1 auto;

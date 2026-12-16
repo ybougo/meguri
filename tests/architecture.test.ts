@@ -103,7 +103,11 @@ describe("画面の依存の向き", () => {
     return matches.sort((a, b) => b.length - a.length)[0];
   };
   const stateRank = (file: string) => frontend.state.indexOf(file.replace(/^lib\/state\//, "").replace(/\.ts$/, ""));
-  const componentGroup = (file: string) => frontend.components.indexOf(file.split("/")[2]);
+  /** lib/components の部品の順（グループの順に並べ、グループの中も一覧の順）。一覧にないものは -1 */
+  const componentOrder = Object.entries(frontend.components).flatMap(([group, names]) =>
+    names.map((name) => `lib/components/${group}/${name}`),
+  );
+  const componentRank = (file: string) => componentOrder.indexOf(file.replace(/\.(svelte|ts)$/, ""));
   const typeOnly: Record<string, string[]> = frontend.typeOnly;
 
   it("import の指定から、型だけの使用を見分ける", () => {
@@ -131,8 +135,16 @@ describe("画面の依存の向き", () => {
   it("どのファイルも層の一覧に入っている", () => {
     const missing = files.filter((f) => !layerOf(f));
     const state = files.filter((f) => layerOf(f) === "lib/state" && stateRank(f) < 0);
-    const components = files.filter((f) => layerOf(f) === "lib/components" && componentGroup(f) < 0);
+    const components = files.filter((f) => layerOf(f) === "lib/components" && componentRank(f) < 0);
     expect({ missing, state, components }).toEqual({ missing: [], state: [], components: [] });
+  });
+
+  it("一覧に、もうないファイルを書いていない", () => {
+    const known = new Set(files.map((f) => f.replace(/\.(svelte|ts)$/, "")));
+    const stale = [...frontend.state.map((name) => `lib/state/${name}`), ...componentOrder].filter(
+      (f) => !known.has(f),
+    );
+    expect(stale).toEqual([]);
   });
 
   it("下の層から上の層を使わない（層の中も一覧の順。型としてだけ使える層は実行時に使わない）", () => {
@@ -146,8 +158,8 @@ describe("画面の依存の向き", () => {
           wrong.push(`${from} → ${to}（${a} から上の層 ${b}）`);
         } else if (a === "lib/state" && b === a && stateRank(to) > stateRank(from)) {
           wrong.push(`${from} → ${to}（state の中で後ろのもの）`);
-        } else if (a === "lib/components" && b === a && componentGroup(to) > componentGroup(from)) {
-          wrong.push(`${from} → ${to}（components の中で後ろのグループ）`);
+        } else if (a === "lib/components" && b === a && componentRank(to) > componentRank(from)) {
+          wrong.push(`${from} → ${to}（components の中で後ろのもの）`);
         }
         if (runtime && (typeOnly[a] ?? []).includes(b)) {
           wrong.push(`${from} → ${to}（${a} からは ${b} を型としてだけ使える）`);

@@ -8,7 +8,7 @@ use std::time::Duration;
 /// 指定したフォルダのリポジトリの worktree と状態
 #[tauri::command]
 pub async fn repo_status(app: tauri::AppHandle, distro: Option<String>, path: String) -> Result<RepoStatus, AppError> {
-    let args = git::status_args(distro.as_deref(), &path).map_err(|e| e.to_string())?;
+    let args = git::status_args(distro.as_deref(), &path)?;
     let output = wslcmd::run_async(args, Some(git::STATUS_SCRIPT), wslcmd::QUERY_TIMEOUT).await?;
     git::parse_status(&output.stdout).map_err(|e| {
         // stderr には git のエラー文だけが出る（ファイルの中身は出ない）
@@ -21,7 +21,7 @@ pub async fn repo_status(app: tauri::AppHandle, distro: Option<String>, path: St
 /// `git fetch`。認証を聞かれる remote では待たずに失敗する
 #[tauri::command]
 pub async fn repo_fetch(app: tauri::AppHandle, distro: Option<String>, path: String) -> Result<(), AppError> {
-    let args = git::fetch_args(distro.as_deref(), &path).map_err(|e| e.to_string())?;
+    let args = git::fetch_args(distro.as_deref(), &path)?;
     let output = wslcmd::run_async(args, None, wslcmd::NETWORK_TIMEOUT).await?;
     if output.status.success() {
         return Ok(());
@@ -100,7 +100,7 @@ pub async fn gitkraken_available(distro: Option<String>) -> bool {
 /// 起動済みの GitKraken は、渡したリポジトリのタブに切り替える（開いていなければタブを足す）。
 #[tauri::command]
 pub async fn open_in_gitkraken(app: tauri::AppHandle, distro: Option<String>, path: String) -> Result<(), AppError> {
-    let args = meguri_core::apps::gitkraken_args(distro.as_deref(), &path).map_err(|e| e.to_string())?;
+    let args = meguri_core::apps::gitkraken_args(distro.as_deref(), &path)?;
     let output = wslcmd::run_async(args, None, wslcmd::QUERY_TIMEOUT).await?;
     if !output.status.success() {
         return Err(wslcmd::failure_or(&app, "open_in_gitkraken", &output, |_| {
