@@ -39,7 +39,7 @@ export async function closeDocs(repos: Closer, docs: DocTab[]) {
 }
 
 /** ターミナルをまとめて閉じる。動いているものが 2 個以上なら確認する（中のエージェントも止まるため） */
-export async function closeTerminals(repos: Closer, terms: TermTab[]) {
+export async function closeTerminals(repos: Pick<Closer, "closeTerminal">, terms: TermTab[]) {
   const running = terms.filter((t) => !t.exited).length;
   const message = tr("ターミナル {0} 個を閉じますか？中で動いているプログラムも止まります。", running);
   if (running > 1 && !(await confirmClose(message))) return;

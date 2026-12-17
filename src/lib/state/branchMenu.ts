@@ -2,11 +2,15 @@ import { tr } from "$lib/i18n/i18n.svelte";
 import type { MenuItem } from "$lib/domain/menu";
 import { relativeTime } from "$lib/domain/time";
 import type { Branch, Commit, RemoteBranch, Stash, Upstream, Worktree } from "$lib/ipc/git";
+import { closeTerminals } from "$lib/state/closing";
 import { askConfirm } from "$lib/state/confirm.svelte";
 import { baseName, type Repo, type Repos, type WorktreeItem } from "$lib/state/repos.svelte";
 
 /** 左の一覧（branch・worktree）の右クリックメニューと、そこから動かす git の操作に使う Repos のところ */
-export type BranchMenuHost = Pick<Repos, "copy" | "runOp" | "stashPop" | "hasGitKraken" | "openGitKraken" | "reveal">;
+export type BranchMenuHost = Pick<
+  Repos,
+  "copy" | "runOp" | "stashPop" | "hasGitKraken" | "openGitKraken" | "reveal" | "group" | "closeTerminal"
+>;
 
 /** メニューを作るときの前提。now は相対時刻の基準 */
 export interface BranchMenuContext {
@@ -167,17 +171,39 @@ export function remoteMenuItems(ctx: BranchMenuContext, rb: RemoteBranch): MenuI
   ];
 }
 
-/** worktree モードの項目。一覧から消えた worktree には、パスのコピーと（あれば）pull・reset だけを出す */
+/**
+ * 消えた worktree に残ったターミナルをまとめて閉じる。一覧から消えたものは、閉じると一覧からも外れる。フォルダだけ
+ * 消えて prunable になったものは git の一覧に残るので、ターミナルだけを閉じる。ターミナルがなければ出さない
+ */
+function goneTerminalsItem(ctx: BranchMenuContext, it: WorktreeItem): MenuItem[] {
+  const terms = ctx.repos.group(ctx.repo, it.path)?.terms ?? [];
+  if (terms.length === 0) return [];
+  return [
+    {
+      label: it.missing ? tr("ターミナルを閉じて一覧から外す") : tr("ターミナルを閉じる"),
+      hint: String(terms.length),
+      action: () => void closeTerminals(ctx.repos, [...terms]),
+    },
+  ];
+}
+
+/**
+ * worktree モードの項目。消えた worktree（一覧から消えたもの・フォルダだけ消えて prunable になったもの）には、
+ * コピーと、残ったターミナルを閉じる項目だけを出す（フォルダがないので、git の操作やエクスプローラーは使えない）。
+ * git のないフォルダ（wt がない）はエクスプローラーで開ける
+ */
 export function worktreeMenuItems(ctx: BranchMenuContext, it: WorktreeItem): MenuItem[] {
   const w = it.wt;
+  const gone = it.missing || !!w?.prunable;
+  const live = w && !gone ? w : null;
   return [
-    ...(w ? syncItems(ctx, it.path, branchLabel(it), w) : []),
-    ...(w && !it.missing ? stashItems(ctx, it.path, w) : []),
+    ...(live ? syncItems(ctx, it.path, branchLabel(it), live) : []),
+    ...(live ? stashItems(ctx, it.path, live) : []),
     ...copyItems(ctx.repos, w?.branch ?? null, w?.commit ?? null),
     { label: tr("パスをコピー"), hint: it.path, action: () => ctx.repos.copy(it.path, tr("パス")) },
-    ...(it.missing
-      ? []
+    ...(gone
+      ? goneTerminalsItem(ctx, it)
       : [{ label: tr("エクスプローラーで開く"), action: () => ctx.repos.reveal(ctx.repo.id, it.path, false) }]),
-    ...(w && !it.missing ? gitKrakenItem(ctx, it.path) : []),
+    ...(live ? gitKrakenItem(ctx, it.path) : []),
   ];
 }

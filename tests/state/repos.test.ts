@@ -623,6 +623,145 @@ describe("リポジトリと区画", () => {
     expectConsistent(repos);
   });
 
+  it("消えた worktree のタブを閉じきってほかのリポジトリに移った後、タブを選び直すと、メインの worktree を出す", async () => {
+    vi.mocked(backend.repoStatus).mockImplementation(async (_distro, path) =>
+      path === "/other" ? repoAt("/other") : withWorktree(false),
+    );
+    await repos.open({ distro: null, path: "/r" });
+    await repos.open({ distro: null, path: "/other" });
+    const [repo] = repos.list;
+    repos.select(repo.id);
+    repos.selectWorktree(repo.id, "/r-x");
+    const pane = repos.focusedPane!;
+    expect(repos.panes).toHaveLength(2);
+
+    vi.mocked(backend.repoStatus).mockImplementation(async (_distro, path) =>
+      path === "/other" ? repoAt("/other") : withWorktree(null),
+    );
+    await repos.refresh(repo.id);
+    // 区画が 2 つあるので、タブを閉じきると区画も閉じ、ほかのリポジトリの区画に移る
+    repos.closeTerminal(repos.termsIn(pane)[0].id);
+    expect(repos.panes).toHaveLength(1);
+    expect(repos.focusedPane?.repoId).not.toBe(repo.id);
+
+    // 消えた場所に新しいターミナルを開き直さず、メインの worktree を出す
+    repos.select(repo.id);
+    expect(repos.focusedPane?.path).toBe("/r");
+    expect(repo.groups.find((g) => g.path === "/r-x")?.terms ?? []).toHaveLength(0);
+    expect(worktreeItems(repo).map((i) => i.path)).toEqual(["/r"]);
+    expectConsistent(repos);
+  });
+
+  it("消えた worktree の空の区画が残っていても、タブを押したり落としたりするとメインの worktree を出す", async () => {
+    vi.mocked(backend.repoStatus).mockImplementation(async (_distro, path) =>
+      path === "/other" ? repoAt("/other") : withWorktree(false),
+    );
+    await repos.open({ distro: null, path: "/r" });
+    const repo = repos.list[0];
+    repos.selectWorktree(repo.id, "/r-x");
+    const stale = repos.focusedPane!;
+    repos.closeTerminal(repos.termsIn(stale)[0].id);
+    await repos.open({ distro: null, path: "/other" });
+    expect(repos.panes).toHaveLength(2);
+    vi.mocked(backend.repoStatus).mockImplementation(async (_distro, path) =>
+      path === "/other" ? repoAt("/other") : withWorktree(null),
+    );
+    await repos.refresh(repo.id);
+    expect(stale.path).toBe("/r-x");
+    expect(repo.selected).toBe("/r-x");
+    // 左のファイル・変更の欄は、消えたことを見て案内を出す
+    expect(repos.vanished(repo, "/r-x")).toBe(true);
+    expect(repos.vanished(repo, "/r")).toBe(false);
+    expect(repos.mainPath(repo)).toBe("/r");
+
+    // タブを区画の端に落としても、消えた場所にターミナルを開かない
+    const otherPane = repos.panes.find((p) => p !== stale)!;
+    repos.drop(otherPane.id, "right", { kind: "worktree", repoId: repo.id, path: repo.selected, tab: true });
+    expect(repos.focusedPane?.path).toBe("/r");
+    expect(repos.group(repo, "/r-x")?.terms ?? []).toHaveLength(0);
+    repos.closePane(repos.focusedPaneId!);
+
+    // タブを押すと、空の区画にメインの worktree を出す（区画は足さない）
+    repos.select(repo.id);
+    expect(repos.panes).toHaveLength(2);
+    expect(repos.focusedPaneId).toBe(stale.id);
+    expect(stale.path).toBe("/r");
+    expect(repos.group(repo, "/r-x")?.terms ?? []).toHaveLength(0);
+    expectConsistent(repos);
+  });
+
+  it("消えた worktree の区画にファイルのタブだけが残っていても、タブを押すとファイルのタブを残してメインの worktree を出す", async () => {
+    for (const keepMain of [true, false]) {
+      backend = fakeBackend();
+      repos = new Repos(backend);
+      vi.mocked(backend.repoStatus).mockImplementation(async (_distro, path) =>
+        path === "/other" ? repoAt("/other") : withWorktree(false),
+      );
+      await repos.open({ distro: null, path: "/r" });
+      const repo = repos.list[0];
+      const main = repos.termsIn(repos.focusedPane!)[0];
+      if (!keepMain) repos.closeTerminal(main.id);
+      repos.selectWorktree(repo.id, "/r-x");
+      const stale = repos.focusedPane!;
+      repos.closeTerminal(repos.termsIn(stale)[0].id);
+      repos.openFile("/r-x/a.txt", null, false, repo.id);
+      const doc = stale.docs[0];
+      doc.dirty = true;
+      await repos.open({ distro: null, path: "/other" });
+      vi.mocked(backend.repoStatus).mockImplementation(async (_distro, path) =>
+        path === "/other" ? repoAt("/other") : withWorktree(null),
+      );
+      await repos.refresh(repo.id);
+
+      repos.select(repo.id);
+      expect(repos.panes).toHaveLength(2);
+      expect(repos.focusedPaneId).toBe(stale.id);
+      expect(stale.path).toBe("/r");
+      // ファイルのタブと編集中の内容は残す
+      expect(stale.docs).toEqual([doc]);
+      expect(stale.docs[0].dirty).toBe(true);
+      if (keepMain) {
+        // メインの worktree の裏にあったターミナルを引き取る
+        expect(repos.termsIn(stale)).toEqual([main]);
+      } else {
+        // ターミナルがなければ、見ていたファイルを出し続け、ターミナルは開かない
+        expect(repos.termsIn(stale)).toHaveLength(0);
+        expect(stale.activeDocId).toBe(doc.id);
+      }
+      expect(repos.group(repo, "/r-x")?.terms ?? []).toHaveLength(0);
+      expectConsistent(repos);
+    }
+  });
+
+  it("消えた worktree から戻るときは、同じリポジトリのほかの worktree の区画より先にメインの worktree を出す", async () => {
+    const status = (gone: boolean): RepoStatus => {
+      const base = withWorktree(false);
+      if (base.kind !== "repo") throw new Error("repo");
+      const y = { ...base.worktrees[0], path: "/r-y", is_main: false, branch: "y" };
+      const worktrees = [...base.worktrees.filter((w) => !gone || w.path !== "/r-x"), y];
+      return { ...base, worktrees };
+    };
+    vi.mocked(backend.repoStatus).mockResolvedValue(status(false));
+    await repos.open({ distro: null, path: "/r" });
+    const repo = repos.list[0];
+    repos.selectWorktree(repo.id, "/r-x");
+    const stale = repos.focusedPane!;
+    repos.closeTerminal(repos.termsIn(stale)[0].id);
+    repos.drop(stale.id, "right", { kind: "worktree", repoId: repo.id, path: "/r-y" });
+    const y = repos.focusedPane!;
+    expect(y.path).toBe("/r-y");
+    repos.focusPane(stale.id);
+    expect(repo.selected).toBe("/r-x");
+    vi.mocked(backend.repoStatus).mockResolvedValue(status(true));
+    await repos.refresh(repo.id);
+
+    repos.select(repo.id);
+    expect(repos.focusedPaneId).toBe(stale.id);
+    expect(stale.path).toBe("/r");
+    expect(y.path).toBe("/r-y");
+    expectConsistent(repos);
+  });
+
   it("消えた worktree の最後の区画に残ったほかのリポジトリのタブを、リポジトリごと閉じたら、メインの worktree に出し直す", async () => {
     vi.mocked(backend.repoStatus).mockImplementation(async (_distro, path) =>
       path === "/other" ? repoAt("/other") : withWorktree(false),

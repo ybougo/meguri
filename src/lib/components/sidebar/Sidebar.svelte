@@ -66,6 +66,8 @@
   /** WSL に git がないときの知らせ */
   const gitMissing = $derived(gitMissingText(repo, repos.distroName(repo.id)));
   const current = $derived(currentWorktree(repo));
+  /** 選んでいる worktree が消えた（ファイルの一覧も変更も取れないので、代わりに案内を出す） */
+  const gone = $derived(repos.vanished(repo, repo.selected));
   /** フォーカスしている区画で出しているファイル・差分（一覧で目印を付ける） */
   const activeDoc = $derived(repos.activeDoc(repos.focusedPane));
   const ctx: BranchMenuContext = $derived({ repos, repo, now });
@@ -137,6 +139,13 @@
       focusRequest={searchFocus}
       bind:view={searchView}
     />
+  {:else if gone && (mode === "files" || mode === "changes")}
+    <p class="info">
+      {tr("選んでいる worktree は消えました（{0}）。", repo.selected)}
+      <button onclick={() => repos.selectWorktree(repo.id, repos.mainPath(repo))}>
+        {tr("メインの worktree に移る")}
+      </button>
+    </p>
   {:else if mode === "files"}
     <FileTree
       distro={repos.distroName(repo.id)}

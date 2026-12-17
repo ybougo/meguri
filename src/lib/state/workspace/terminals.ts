@@ -108,9 +108,15 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
   }
 
   /** ドラッグしたものを区画に落とす。端なら区画を分け、真ん中ならその区画に出す */
-  drop(paneId: number, zone: Zone, source: DragSource) {
+  drop(paneId: number, zone: Zone, dragged: DragSource) {
     const target = this.pane(paneId);
     if (!target || !this.layout) return;
+    // リポジトリのタブは、押したときと同じ worktree を出す（選んでいた worktree が消えていれば、メインの worktree）
+    let source = dragged;
+    if (dragged.kind === "worktree" && dragged.tab) {
+      const repo = this.find(dragged.repoId);
+      if (repo) source = { ...dragged, path: this.landingPath(repo) };
+    }
     if (zone === "center") {
       if (source.kind === "term") {
         const found = this.termById(source.termId);

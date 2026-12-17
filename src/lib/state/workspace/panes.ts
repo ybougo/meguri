@@ -1,5 +1,5 @@
 import { appendRight, insertPane, paneIds, type Side, removePane } from "$lib/domain/layout";
-import type { Pane } from "./types";
+import type { Pane, Repo } from "./types";
 import { worktreeItems } from "./labels";
 import { WorkspaceStatus } from "./status";
 import { newId } from "./ids";
@@ -16,17 +16,27 @@ export abstract class WorkspacePanes extends WorkspaceStatus {
   select(repoId: number) {
     const repo = this.find(repoId);
     if (!repo) return;
-    const shown =
-      this.panes.find((p) => p.repoId === repoId && p.path === repo.selected) ??
-      this.panes.find((p) => p.repoId === repoId);
+    const path = this.landingPath(repo);
+    const mine = this.panes.filter((p) => p.repoId === repoId);
+    // 消えた worktree を出したまま、ターミナルのなくなった区画（空か、ファイルのタブだけ）は、出していることにしない
+    // （そこに戻ると、また消えた場所に留まる）。区画を足さずに、そこへ出す
+    const stale = (p: Pane) => this.termsIn(p).length === 0 && this.vanished(repo, p.path);
+    // 消えた worktree から戻るときは、同じリポジトリのほかの worktree の区画より、メインの worktree を出すことを先にする
+    const back = path !== repo.selected;
+    const shown = mine.find((p) => p.path === path) ?? (back ? undefined : mine.find((p) => !stale(p)));
+    const reuse = mine.find(stale);
     if (shown) {
       this.focusPane(shown.id);
+    } else if (reuse) {
+      this.showKeepingDocs(reuse, repoId, path);
+      this.focusPane(reuse.id);
+      this.onchange();
     } else if (!this.layout) {
-      this.selectWorktree(repoId, repo.selected);
+      this.selectWorktree(repoId, path);
     } else {
-      const created = this.newPane(repoId, repo.selected);
+      const created = this.newPane(repoId, path);
       this.layout = appendRight(this.layout, created.id);
-      this.show(created, repoId, repo.selected, "ifNone");
+      this.show(created, repoId, path, "ifNone");
       this.focusPane(created.id);
       this.onchange();
     }
@@ -200,6 +210,16 @@ export abstract class WorkspacePanes extends WorkspaceStatus {
   }
 
   /**
+   * 区画に worktree を出し直す。ファイルのタブ（編集中の内容も）はそのまま残し、ターミナルがなければ見ていたファイルの
+   * タブを出し続ける（新しくターミナルは開かない）
+   */
+  private showKeepingDocs(pane: Pane, repoId: number, path: string) {
+    const doc = pane.activeDocId;
+    this.show(pane, repoId, path, pane.docs.length > 0 ? "never" : "ifNew");
+    if (pane.activeTermId == null) pane.activeDocId = doc ?? pane.docs[0]?.id ?? null;
+  }
+
+  /**
    * 最後の 1 つの区画が空で、出している worktree が一覧から消えていれば（エージェントが消したなど。フォルダだけ消えて
    * prunable になったものも）、メインの worktree に出し直す（消えた場所のまま残すと、区画を閉じる手段がないため）。
    * タブを閉じきったとき・ほかの区画やリポジトリを閉じて最後の区画が残ったときと、消えたことが分かったとき（状態を
@@ -209,12 +229,31 @@ export abstract class WorkspacePanes extends WorkspaceStatus {
     const pane = this.panes.length === 1 ? this.panes[0] : null;
     if (!pane || !this.isEmpty(pane)) return;
     const repo = this.find(pane.repoId);
-    const status = repo?.status;
-    if (!repo || status?.kind !== "repo" || status.worktrees.some((w) => w.path === pane.path && !w.prunable)) return;
-    const main = status.worktrees.find((w) => w.is_main && !w.bare)?.path ?? repo.path;
-    this.show(pane, repo.id, main, "ifNew");
+    if (!repo || !this.vanished(repo, pane.path)) return;
+    this.show(pane, repo.id, this.mainPath(repo), "ifNew");
     this.focusPane(pane.id);
     this.onchange();
+  }
+
+  /**
+   * リポジトリのタブを選んだとき・区画に落としたときに出す worktree。選んでいた worktree が一覧から消えていて、
+   * そこにターミナルも残っていなければ、メインの worktree（消えた場所に新しいターミナルを開き直さないように）
+   */
+  protected landingPath(repo: Repo): string {
+    const left = this.group(repo, repo.selected)?.terms.length ?? 0;
+    return left === 0 && this.vanished(repo, repo.selected) ? this.mainPath(repo) : repo.selected;
+  }
+
+  /** worktree が一覧から消えたか（フォルダだけ消えて prunable になったものも）。git の状態がまだなければ false */
+  vanished(repo: Repo, path: string): boolean {
+    const status = repo.status;
+    return status?.kind === "repo" && !status.worktrees.some((w) => w.path === path && !w.prunable);
+  }
+
+  /** メインの worktree のパス（bare なら開いたフォルダ） */
+  mainPath(repo: Repo): string {
+    const status = repo.status;
+    return (status?.kind === "repo" && status.worktrees.find((w) => w.is_main && !w.bare)?.path) || repo.path;
   }
 
   protected override statusChanged() {

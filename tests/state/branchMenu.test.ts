@@ -11,7 +11,7 @@ import {
   type BranchMenuHost,
 } from "$lib/state/branchMenu";
 import { answerConfirm, confirmRequest } from "$lib/state/confirm.svelte";
-import type { Repo } from "$lib/state/repos.svelte";
+import type { Repo, TermGroup, TermTab } from "$lib/state/repos.svelte";
 
 // 日本語の文言のまま比べる（{0} などは引数で埋める）
 vi.mock("$lib/i18n/i18n.svelte", () => ({
@@ -79,6 +79,8 @@ function host(hasGitKraken = false) {
     hasGitKraken,
     openGitKraken: vi.fn(async () => {}),
     reveal: vi.fn(),
+    group: vi.fn<BranchMenuHost["group"]>(() => undefined),
+    closeTerminal: vi.fn(),
   } satisfies BranchMenuHost;
 }
 
@@ -122,14 +124,45 @@ describe("左の一覧のメニュー", () => {
     expect(find(busy, "pull")).toMatchObject({ disabled: true });
   });
 
-  it("一覧から消えた worktree には stash・エクスプローラーを出さない", () => {
-    const items = labels(
-      worktreeMenuItems(
-        { repos: host(true), repo: repo(worktree()), now: 0 },
-        { path: "/old", wt: null, missing: true },
-      ),
+  it("一覧から消えた worktree には stash・エクスプローラーを出さず、残ったターミナルをまとめて閉じる項目を出す", () => {
+    const repos = host(true);
+    const terms = [
+      { id: 1, exited: true },
+      { id: 2, exited: true },
+    ] as TermTab[];
+    repos.group.mockReturnValue({ path: "/old", terms, activeTermId: null } as TermGroup);
+    const items = worktreeMenuItems(
+      { repos, repo: repo(worktree()), now: 0 },
+      { path: "/old", wt: null, missing: true },
     );
-    expect(items).toEqual(["パスをコピー"]);
+    expect(labels(items)).toEqual(["パスをコピー", "ターミナルを閉じて一覧から外す"]);
+    // 動いていなければ確認を出さずに閉じる
+    find(items, "ターミナルを閉じて").action();
+    expect(repos.closeTerminal.mock.calls).toEqual([[1], [2]]);
+  });
+
+  it("フォルダだけ消えて prunable になった worktree には、git の操作とエクスプローラーを出さず、ターミナルだけを閉じる項目を出す", () => {
+    const repos = host(true);
+    const w = worktree({ prunable: true });
+    const ctx = { repos, repo: repo(w), now: 0 };
+    const item = { path: "/r", wt: w, missing: false };
+    const none = labels(worktreeMenuItems(ctx, item));
+    expect(none.some((l) => /^(pull|reset|stash|エクスプローラー|GitKraken|ターミナル)/.test(l))).toBe(false);
+
+    repos.group.mockReturnValue({ path: "/r", terms: [{ id: 7, exited: true }], activeTermId: null } as TermGroup);
+    const items = worktreeMenuItems(ctx, item);
+    find(items, "ターミナルを閉じる").action();
+    expect(repos.closeTerminal.mock.calls).toEqual([[7]]);
+  });
+
+  it("git のないフォルダは、ターミナルがあってもエクスプローラーで開ける", () => {
+    const repos = host();
+    repos.group.mockReturnValue({ path: "/f", terms: [{ id: 1, exited: false }], activeTermId: null } as TermGroup);
+    const items = labels(
+      worktreeMenuItems({ repos, repo: repo(worktree()), now: 0 }, { path: "/f", wt: null, missing: false }),
+    );
+    expect(items).toContain("エクスプローラーで開く");
+    expect(items.some((l) => l.startsWith("ターミナルを閉じる"))).toBe(false);
   });
 
   it("remote のブランチは remote 名なしと remote 名つきの名前をコピーできる", () => {
