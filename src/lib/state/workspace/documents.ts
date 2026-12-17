@@ -177,7 +177,7 @@ export abstract class WorkspaceDocuments extends WorkspaceTerminals {
     if (pane.activeDocId === docId) {
       pane.activeDocId = pane.docs[Math.min(i, pane.docs.length - 1)]?.id ?? null;
     }
-    if (this.isEmpty(pane) && this.panes.length > 1) this.closePane(pane.id);
+    this.settleEmptied(pane);
     this.onchange();
   }
 

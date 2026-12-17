@@ -7,7 +7,7 @@ Meguri (巡り) is an agentic development environment (ADE) for Windows: a deskt
 ## Features
 
 - **Repository tabs.** Open WSL folders such as `\\wsl.localhost\…`. Worktrees from the same repository are grouped in one tab.
-- **Workspaces.** Group the open repositories and pane layout for each task, and switch between them from the left end of the tab bar. Terminals in other workspaces keep running, and changes are saved automatically. An unnamed workspace shows the names of its repositories.
+- **Workspaces.** Group the open repositories and pane layout for each task, and switch between them from the top right of the tab bar. Terminals in other workspaces keep running, and changes are saved automatically. An unnamed workspace shows the names of its repositories.
 - **Branch and worktree views.** See the latest commit, ahead and behind counts, and uncommitted changes. Filter by branch name and press Enter to switch. Double-click a remote-only branch to create and switch to a local tracking branch. Drag the sidebar divider to resize it. Meguri remembers the width.
 - **Terminals and split panes.** Open several terminals per worktree and arrange worktrees from different repositories side by side or vertically. Terminals keep running as you move between worktrees. Meguri saves and restores the pane layout.
 - **Launch presets.** Click the terminal's `+` button to open the menu for a shell, Claude Code, Codex CLI, or GitHub Copilot CLI. A built-in CLI is selectable when Meguri finds it in the current worktree's WSL shell. Add repository-specific commands such as `npm run dev`.

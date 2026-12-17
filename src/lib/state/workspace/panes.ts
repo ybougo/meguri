@@ -172,7 +172,10 @@ export abstract class WorkspacePanes extends WorkspaceStatus {
     this.onchange();
   }
 
-  /** 区画を閉じる。中のターミナルは裏に回る（止めない。左の一覧から選び直せる） */
+  /**
+   * 区画を閉じる。中のターミナルは裏に回る（止めない。左の一覧から選び直せる）。残った最後の区画が空なら
+   * {@link leaveVanished}
+   */
   closePane(paneId: number) {
     if (this.panes.length < 2) return;
     const ids = paneIds(this.layout);
@@ -182,7 +185,40 @@ export abstract class WorkspacePanes extends WorkspaceStatus {
       const rest = paneIds(this.layout);
       this.focusPane(rest[Math.max(0, Math.min(i - 1, rest.length - 1))] ?? null);
     }
+    this.leaveVanished();
     this.onchange();
+  }
+
+  /** タブを閉じて空になった区画の後始末。ほかに区画があれば閉じ、最後の 1 つなら {@link leaveVanished} */
+  protected settleEmptied(pane: Pane) {
+    if (!this.isEmpty(pane)) return;
+    if (this.panes.length > 1) {
+      this.closePane(pane.id);
+      return;
+    }
+    this.leaveVanished();
+  }
+
+  /**
+   * 最後の 1 つの区画が空で、出している worktree が一覧から消えていれば（エージェントが消したなど。フォルダだけ消えて
+   * prunable になったものも）、メインの worktree に出し直す（消えた場所のまま残すと、区画を閉じる手段がないため）。
+   * タブを閉じきったとき・ほかの区画やリポジトリを閉じて最後の区画が残ったときと、消えたことが分かったとき（状態を
+   * 取り直したとき）に見る
+   */
+  protected leaveVanished() {
+    const pane = this.panes.length === 1 ? this.panes[0] : null;
+    if (!pane || !this.isEmpty(pane)) return;
+    const repo = this.find(pane.repoId);
+    const status = repo?.status;
+    if (!repo || status?.kind !== "repo" || status.worktrees.some((w) => w.path === pane.path && !w.prunable)) return;
+    const main = status.worktrees.find((w) => w.is_main && !w.bare)?.path ?? repo.path;
+    this.show(pane, repo.id, main, "ifNew");
+    this.focusPane(pane.id);
+    this.onchange();
+  }
+
+  protected override statusChanged() {
+    this.leaveVanished();
   }
 
   protected removePane(paneId: number) {

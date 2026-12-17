@@ -103,7 +103,7 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
       pane.activeTermId = next?.id ?? null;
       if (next) next.unread = false;
     }
-    if (this.isEmpty(pane) && this.panes.length > 1) this.closePane(pane.id);
+    this.settleEmptied(pane);
     this.onchange();
   }
 

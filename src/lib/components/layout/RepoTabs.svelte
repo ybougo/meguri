@@ -109,86 +109,91 @@
   };
 </script>
 
-<nav class="tabs repo-tabs" bind:this={tabsEl}>
-  <button
-    class="workspace"
-    class:open={workspaceMenu !== null}
-    aria-haspopup="menu"
-    aria-expanded={workspaceMenu !== null}
-    disabled={!prefs.loaded}
-    title={tr("ワークスペース（開いているリポジトリと区画の並びの組）を切り替える")}
-    onclick={(e) => toggleWorkspaceMenu(e.currentTarget)}
-  >
-    <StatusMark status={backgroundMark.status} unread={backgroundMark.unread} />
-    <span class="label">{workspaces.displayName(workspaces.currentWorkspace)}</span>
-    <span class="caret">▾</span>
-  </button>
-  {#each repos.list as r (r.id)}
-    {@const mark = termsMark(r.groups.flatMap((g) => g.terms))}
-    {@const warning = r.error || r.fetchError || gitMissingText(r, r.distro ?? defaultDistro ?? "")}
-    <div
-      class="tab"
-      class:active={r.id === repos.activeId}
-      class:shown={r.id !== repos.activeId && repos.panes.some((p) => p.repoId === r.id)}
-      title={tr("{0}:{1}（ドラッグでタブを並べ替える・区画に出す）", r.distro ?? defaultDistro ?? "", r.path)}
-      role="tab"
-      tabindex="-1"
-      aria-selected={r.id === repos.activeId}
-      onclick={() => repos.select(r.id)}
-      onkeydown={() => {}}
-      onpointerdown={(e) =>
-        drag.start(e, { kind: "worktree", repoId: r.id, path: r.selected, tab: true }, baseName(r.path))}
-      onauxclick={(e) => onAuxClick(e, () => void closeRepo(repos, r))}
-    >
-      <StatusMark status={mark.status} unread={mark.unread} />
-      <span class="label">{baseName(r.path)}</span>
-      {#if warning}<span class="warn" title={warning}>⚠</span>{/if}
-      <button
-        class="close"
-        title={tr("閉じる")}
-        onclick={(e) => {
-          e.stopPropagation();
-          void closeRepo(repos, r);
-        }}
+<!-- タブの列だけを横にスクロールし、右の操作（ワークスペース・明るさ・言語）はタブが多くても常に見えるよう外に置く -->
+<header class="repo-bar">
+  <nav class="tabs repo-tabs" bind:this={tabsEl}>
+    {#each repos.list as r (r.id)}
+      {@const mark = termsMark(r.groups.flatMap((g) => g.terms))}
+      {@const warning = r.error || r.fetchError || gitMissingText(r, r.distro ?? defaultDistro ?? "")}
+      <div
+        class="tab"
+        class:active={r.id === repos.activeId}
+        class:shown={r.id !== repos.activeId && repos.panes.some((p) => p.repoId === r.id)}
+        title={tr("{0}:{1}（ドラッグでタブを並べ替える・区画に出す）", r.distro ?? defaultDistro ?? "", r.path)}
+        role="tab"
+        tabindex="-1"
+        aria-selected={r.id === repos.activeId}
+        onclick={() => repos.select(r.id)}
+        onkeydown={() => {}}
+        onpointerdown={(e) =>
+          drag.start(e, { kind: "worktree", repoId: r.id, path: r.selected, tab: true }, baseName(r.path))}
+        onauxclick={(e) => onAuxClick(e, () => void closeRepo(repos, r))}
       >
-        ×
-      </button>
-    </div>
-  {/each}
-  <button class="add" title={tr("フォルダを開く（Ctrl+Shift+O）")} onclick={onopenfolder}>+</button>
-  {#if error}<span class="error" title={error}>{error}</span>{/if}
-  <div class="theme" role="radiogroup" aria-label={tr("画面の明るさ")}>
-    {#each THEMES as t (t)}
-      <button
-        role="radio"
-        aria-checked={getTheme() === t}
-        class:on={getTheme() === t}
-        title={themeLabel(t)}
-        disabled={!prefs.loaded}
-        onclick={() => {
-          setTheme(t);
-          prefs.scheduleSave(true);
-        }}
-      >
-        {THEME_ICONS[t]}
-      </button>
+        <StatusMark status={mark.status} unread={mark.unread} />
+        <span class="label">{baseName(r.path)}</span>
+        {#if warning}<span class="warn" title={warning}>⚠</span>{/if}
+        <button
+          class="close"
+          title={tr("閉じる")}
+          onclick={(e) => {
+            e.stopPropagation();
+            void closeRepo(repos, r);
+          }}
+        >
+          ×
+        </button>
+      </div>
     {/each}
+    <button class="add" title={tr("フォルダを開く（Ctrl+Shift+O）")} onclick={onopenfolder}>+</button>
+  </nav>
+  <div class="controls">
+    {#if error}<span class="error" title={error}>{error}</span>{/if}
+    <button
+      class="workspace"
+      class:open={workspaceMenu !== null}
+      aria-haspopup="menu"
+      aria-expanded={workspaceMenu !== null}
+      disabled={!prefs.loaded}
+      title={tr("ワークスペース（開いているリポジトリと区画の並びの組）を切り替える")}
+      onclick={(e) => toggleWorkspaceMenu(e.currentTarget)}
+    >
+      <StatusMark status={backgroundMark.status} unread={backgroundMark.unread} />
+      <span class="label">{workspaces.displayName(workspaces.currentWorkspace)}</span>
+      <span class="caret">▾</span>
+    </button>
+    <div class="theme" role="radiogroup" aria-label={tr("画面の明るさ")}>
+      {#each THEMES as t (t)}
+        <button
+          role="radio"
+          aria-checked={getTheme() === t}
+          class:on={getTheme() === t}
+          title={themeLabel(t)}
+          disabled={!prefs.loaded}
+          onclick={() => {
+            setTheme(t);
+            prefs.scheduleSave(true);
+          }}
+        >
+          {THEME_ICONS[t]}
+        </button>
+      {/each}
+    </div>
+    <select
+      class="language"
+      aria-label={tr("表示言語")}
+      title={tr("表示言語")}
+      value={getLanguage()}
+      disabled={!prefs.loaded}
+      onchange={(e) => {
+        setLanguage(e.currentTarget.value === "en" ? "en" : "ja");
+        prefs.scheduleSave(true);
+      }}
+    >
+      <option value="ja" lang="ja">日本語</option>
+      <option value="en" lang="en">English</option>
+    </select>
   </div>
-  <select
-    class="language"
-    aria-label={tr("表示言語")}
-    title={tr("表示言語")}
-    value={getLanguage()}
-    disabled={!prefs.loaded}
-    onchange={(e) => {
-      setLanguage(e.currentTarget.value === "en" ? "en" : "ja");
-      prefs.scheduleSave(true);
-    }}
-  >
-    <option value="ja" lang="ja">日本語</option>
-    <option value="en" lang="en">English</option>
-  </select>
-</nav>
+</header>
 {#if workspaceMenu}
   <ContextMenu
     x={workspaceMenu.x}
@@ -200,10 +205,24 @@
 {/if}
 
 <style>
-  .repo-tabs {
+  .repo-bar {
+    display: flex;
+    min-width: 0;
     background: var(--panel-2);
+    box-shadow: inset 0 -1px 0 var(--border);
   }
-  /* ワークスペースの切り替え（タブの列の左端） */
+  .repo-tabs {
+    flex: 1 1 auto;
+  }
+  /* 右の操作。タブの列（.tabs）と同じく上を空け、下の境界線の上にそろえる */
+  .controls {
+    display: flex;
+    flex: none;
+    align-items: center;
+    max-width: 50%;
+    padding: 4px 6px 0 0;
+  }
+  /* ワークスペースの切り替え（右上。明るさの切り替えの左） */
   .workspace {
     display: flex;
     flex: 0 1 auto;
@@ -243,7 +262,9 @@
     font-size: 12px;
   }
   .error {
-    align-self: center;
+    flex: 0 1 auto;
+    min-width: 0;
+    margin: 0 8px 3px 0;
     overflow: hidden;
     color: var(--danger);
     font-size: 12px;
@@ -256,7 +277,7 @@
     flex: none;
     align-self: center;
     gap: 1px;
-    margin: 0 6px 3px auto;
+    margin: 0 6px 3px 0;
     padding: 2px;
     border-radius: 7px;
     background: var(--sidebar-hover);

@@ -85,6 +85,7 @@ export abstract class WorkspaceRepoActions extends WorkspaceDocuments {
       }
       if (this.isEmpty(p) && this.panes.length > 1) this.removePane(p.id);
     }
+    this.leaveVanished();
     if (this.panes.length === 0) {
       this.layout = null;
       this.activeId = null;

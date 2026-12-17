@@ -49,7 +49,11 @@ export abstract class WorkspaceStatus extends WorkspaceBase {
     if (repo.status !== null && this.statusJson.get(repo) === json) return;
     this.statusJson.set(repo, json);
     repo.status = status;
+    this.statusChanged();
   }
+
+  /** 状態を入れ替えた後に、区画の側で見直すことがあれば（消えた worktree を出している区画など） */
+  protected statusChanged() {}
 
   /**
    * worktree の一覧と状態を取り直す。リポジトリごとに 1 本ずつ動かし、取り直している間に頼まれたら（pull の後など）

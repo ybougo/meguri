@@ -548,6 +548,110 @@ describe("リポジトリと区画", () => {
     expectConsistent(repos);
   });
 
+  /** /r と /r-x の worktree を持つ状態。gone が null なら /r-x は一覧から消え、true ならフォルダだけ消えて prunable */
+  const withWorktree = (gone: boolean | null): RepoStatus => {
+    const status = repoAt("/r");
+    if (status.kind !== "repo") throw new Error("repo");
+    const extra = { ...status.worktrees[0], path: "/r-x", is_main: false, branch: "x", prunable: !!gone };
+    return { ...status, worktrees: gone === null ? status.worktrees : [...status.worktrees, extra] };
+  };
+
+  it("最後の区画で、一覧から消えた worktree のタブを閉じきったら、メインの worktree に出し直す", async () => {
+    for (const gone of [null, true]) {
+      backend = fakeBackend();
+      repos = new Repos(backend);
+      vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(false));
+      await repos.open({ distro: null, path: "/r" });
+      const repo = repos.list[0];
+      const main = repos.termsIn(repos.focusedPane!)[0];
+      repos.selectWorktree(repo.id, "/r-x");
+      const pane = repos.focusedPane!;
+      const term = repos.termsIn(pane)[0];
+
+      // 消えていなければ、空の区画のまま残す
+      repos.closeTerminal(term.id);
+      expect(pane.path).toBe("/r-x");
+      repos.addTerminal(pane.id);
+
+      // エージェントが worktree を消した（gone が null なら一覧から消え、true ならフォルダだけ消えて prunable）
+      vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(gone));
+      await repos.refresh(repo.id);
+      repos.closeTerminal(repos.termsIn(pane)[0].id);
+      expect(repos.panes).toEqual([pane]);
+      expect(pane.path).toBe("/r");
+      expect(repos.termsIn(pane)).toEqual([main]);
+      expect(repo.selected).toBe("/r");
+      expectConsistent(repos);
+    }
+  });
+
+  it("空の最後の区画が出している worktree が消えたと分かったら、メインの worktree に出し直す", async () => {
+    vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(false));
+    await repos.open({ distro: null, path: "/r" });
+    const repo = repos.list[0];
+    repos.selectWorktree(repo.id, "/r-x");
+    const pane = repos.focusedPane!;
+    repos.closeTerminal(repos.termsIn(pane)[0].id);
+    expect(pane.path).toBe("/r-x");
+
+    vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(null));
+    await repos.refresh(repo.id);
+    expect(pane.path).toBe("/r");
+    expect(repos.termsIn(pane)).toHaveLength(1);
+    expectConsistent(repos);
+  });
+
+  it("消えた worktree の空の区画を残してほかの区画を閉じたら、残った区画をメインの worktree に出し直す", async () => {
+    vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(false));
+    await repos.open({ distro: null, path: "/r" });
+    const repo = repos.list[0];
+    repos.selectWorktree(repo.id, "/r-x");
+    const pane = repos.focusedPane!;
+    repos.closeTerminal(repos.termsIn(pane)[0].id);
+    repos.splitPane(pane.id, "right");
+    const other = repos.focusedPaneId!;
+    expect(repos.panes).toHaveLength(2);
+
+    // 区画が 2 つある間に消えたと分かっても、空の区画はそのまま（閉じるのは利用者に任せる）
+    vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(null));
+    await repos.refresh(repo.id);
+    expect(pane.path).toBe("/r-x");
+
+    repos.closePane(other);
+    expect(repos.panes).toEqual([pane]);
+    expect(pane.path).toBe("/r");
+    expectConsistent(repos);
+  });
+
+  it("消えた worktree の最後の区画に残ったほかのリポジトリのタブを、リポジトリごと閉じたら、メインの worktree に出し直す", async () => {
+    vi.mocked(backend.repoStatus).mockImplementation(async (_distro, path) =>
+      path === "/other" ? repoAt("/other") : withWorktree(false),
+    );
+    await repos.open({ distro: null, path: "/r" });
+    await repos.open({ distro: null, path: "/other" });
+    const [repo, other] = repos.list;
+    repos.select(repo.id);
+    repos.selectWorktree(repo.id, "/r-x");
+    const pane = repos.focusedPane!;
+    for (const p of repos.panes.filter((p) => p !== pane)) repos.closePane(p.id);
+    // ターミナルを閉じて空にしてから開くと、ファイルはこの区画に入る
+    repos.closeTerminal(repos.termsIn(pane)[0].id);
+    repos.openFile("/other/a.txt", null, false, other.id);
+    expect(repos.panes).toEqual([pane]);
+    expect(pane.docs).toHaveLength(1);
+
+    vi.mocked(backend.repoStatus).mockImplementation(async (_distro, path) =>
+      path === "/other" ? repoAt("/other") : withWorktree(null),
+    );
+    await repos.refresh(repo.id);
+    // ファイルのタブが残っているうちは、消えた worktree のまま
+    expect(pane.path).toBe("/r-x");
+    repos.closeRepo(other.id);
+    expect(repos.panes).toEqual([pane]);
+    expect(pane.path).toBe("/r");
+    expectConsistent(repos);
+  });
+
   it("保存した区画の並びに壊れた要素があっても、残りを開き直す", async () => {
     const saved = {
       root: {
