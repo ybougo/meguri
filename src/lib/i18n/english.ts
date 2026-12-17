@@ -274,6 +274,7 @@ export const english = {
   破棄できません: "Unable to discard changes",
   "破棄できません: {0}": "Unable to discard changes: {0}",
   "フォルダが見つかりません: {0}": "Folder not found: {0}",
+  "フォルダがもうないので、ターミナルを開けません: {0}": "The folder no longer exists, so a terminal cannot open: {0}",
   "{0} に conflict の解決を頼みました（{1} 件）": "Asked {0} to resolve conflicts in {1} files",
   "{0}しました": "Completed: {0}",
   "{0}に失敗": "Failed: {0}",

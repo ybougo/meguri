@@ -146,7 +146,8 @@ export abstract class WorkspaceRepoActions extends WorkspaceDocuments {
 
   /**
    * conflict の解決を AI に頼む。その worktree のターミナルを出している区画（フォーカスしている区画を優先）に
-   * 新しいターミナルを開き、依頼文を引数にして CLI を起動する。ターミナルの区画がなければ、フォーカスしている区画の下に作る
+   * 新しいターミナルを開き、依頼文を引数にして CLI を起動する。ターミナルの区画がなければ、フォーカスしている区画の下に作る。
+   * 起動できたときだけ、頼んだことを知らせる（起動を止めたときの知らせを上書きしないように）
    */
   askToResolve(repoId: number, path: string, files: string[], cli: AgentCli) {
     const repo = this.find(repoId);
@@ -156,18 +157,18 @@ export abstract class WorkspaceRepoActions extends WorkspaceDocuments {
     const kept = repo.status?.kind === "repo" && popped && repo.status.stashes.some((s) => s.hash === popped.hash);
     const command = agentCommand(cli, conflictPrompt(files, kept ? popped : null));
 
-    this.startAgent(repoId, path, cli, command);
+    if (!this.startAgent(repoId, path, cli, command)) return;
     this.notify(tr("{0} に conflict の解決を頼みました（{1} 件）", cli, files.length));
   }
 
   /**
    * worktree の作成と環境構築を AI に頼む。メインの作業ツリーの新しいターミナルで CLI を起動し、依頼文を渡す
-   * （アプリは git を動かさない。作った worktree は、状態を取り直すと一覧に出る）
+   * （アプリは git を動かさない。作った worktree は、状態を取り直すと一覧に出る）。起動できたときだけ、頼んだことを知らせる
    */
   askToCreateWorktree(repoId: number, request: WorktreeRequest, cli: AgentCli) {
     const repo = this.find(repoId);
     if (!repo) return;
-    this.startAgent(repoId, repo.path, cli, agentCommand(cli, worktreePrompt(request)));
+    if (!this.startAgent(repoId, repo.path, cli, agentCommand(cli, worktreePrompt(request)))) return;
     this.notify(tr("{0} に worktree の作成を頼みました: {1}", cli, request.path));
   }
 
@@ -201,7 +202,7 @@ export abstract class WorkspaceRepoActions extends WorkspaceDocuments {
     const known = repo.status.branches.find((b) => b.name === branch);
     if (known?.worktree) {
       if (known.worktree !== repo.selected) {
-        this.selectWorktree(repoId, known.worktree);
+        this.selectWorktree(repoId, known.worktree, true);
         this.notify(tr("「{0}」は別の worktree で使っているので、そちらに移りました", branch));
       }
       return;

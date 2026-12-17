@@ -733,6 +733,237 @@ describe("リポジトリと区画", () => {
     }
   });
 
+  it("動いているターミナルのある区画で別の worktree を選ぶと、下に区画を足して開く", async () => {
+    vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(false));
+    await repos.open({ distro: null, path: "/r" });
+    const repo = repos.list[0];
+    const top = repos.focusedPane!;
+    const main = repos.termsIn(top)[0];
+
+    repos.selectWorktree(repo.id, "/r-x", true);
+    const below = repos.focusedPane!;
+    expect(below).not.toBe(top);
+    expect(repos.layout).toEqual({
+      kind: "split",
+      dir: "column",
+      children: [
+        { kind: "pane", id: top.id },
+        { kind: "pane", id: below.id },
+      ],
+      sizes: [0.5, 0.5],
+    });
+    // 元の区画のターミナルは見えたまま動かす
+    expect(top.path).toBe("/r");
+    expect(repos.termsIn(top)).toEqual([main]);
+    expect(below.path).toBe("/r-x");
+    expect(repos.termsIn(below)).toHaveLength(1);
+    expect(repo.selected).toBe("/r-x");
+
+    // ほかの区画に出している worktree を選び直したら、区画を足さずにそこへ移る
+    repos.selectWorktree(repo.id, "/r", true);
+    expect(repos.panes).toHaveLength(2);
+    expect(repos.focusedPaneId).toBe(top.id);
+    expectConsistent(repos);
+  });
+
+  it("区画に動いているターミナルがないとき・キーで worktree を移るときは、その区画で入れ替える", async () => {
+    for (const how of ["closed", "exited", "cycle"] as const) {
+      backend = fakeBackend();
+      repos = new Repos(backend);
+      vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(false));
+      await repos.open({ distro: null, path: "/r" });
+      const repo = repos.list[0];
+      const pane = repos.focusedPane!;
+      const main = repos.termsIn(pane)[0];
+      if (how === "closed") repos.closeTerminal(main.id);
+      if (how === "exited") repos.markExited(repo.id, "/r", main.id);
+      if (how === "cycle") repos.cycleWorktree(1);
+      else repos.selectWorktree(repo.id, "/r-x", true);
+      expect(repos.panes, how).toEqual([pane]);
+      expect(pane.path, how).toBe("/r-x");
+      expect(repos.termsIn(pane), how).toHaveLength(1);
+      expectConsistent(repos);
+    }
+  });
+
+  it("prunable の worktree を選んでも、消えたフォルダでシェルを開かず、空の区画も足さない", async () => {
+    for (const opened of [true, false]) {
+      backend = fakeBackend();
+      repos = new Repos(backend);
+      vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(false));
+      await repos.open({ distro: null, path: "/r" });
+      const repo = repos.list[0];
+      const top = repos.focusedPane!;
+      const main = repos.termsIn(top)[0];
+      if (opened) {
+        // 一度開いてターミナルをすべて閉じる（足した区画は空になって閉じる）
+        repos.selectWorktree(repo.id, "/r-x", true);
+        repos.closeTerminal(repos.termsIn(repos.focusedPane!)[0].id);
+        expect(repos.panes).toEqual([top]);
+      }
+      // フォルダだけ消えて prunable になる
+      vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(true));
+      await repos.refresh(repo.id);
+
+      repos.selectWorktree(repo.id, "/r-x", true);
+      expect(repos.panes, `${opened}`).toEqual([top]);
+      expect(top.path).toBe("/r-x");
+      expect(repos.group(repo, "/r-x")?.terms ?? []).toHaveLength(0);
+      // 左の欄の「メインの worktree に移る」で、裏に回ったターミナルに戻る
+      repos.selectWorktree(repo.id, repos.mainPath(repo));
+      expect(top.path).toBe("/r");
+      expect(repos.termsIn(top)).toEqual([main]);
+      expectConsistent(repos);
+    }
+  });
+
+  it("消えた worktree では、手で開くターミナル・区画の分割・指示の依頼でもシェルを開かない", async () => {
+    vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(false));
+    await repos.open({ distro: null, path: "/r" });
+    const repo = repos.list[0];
+    const top = repos.focusedPane!;
+    vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(true));
+    await repos.refresh(repo.id);
+    repos.selectWorktree(repo.id, "/r-x", true);
+    expect(top.path).toBe("/r-x");
+    const layout = repos.layout;
+
+    // 空の区画の「ターミナルを開く」・新しいターミナルのキー・起動プリセット
+    expect(repos.addTerminal(top.id)).toBe(false);
+    expect(repos.addTerminal(top.id, "claude", "Claude Code")).toBe(false);
+    expect(repos.notice).toMatchObject({ error: true });
+    // 区画の分割は、区画を足す前に止める
+    repos.splitPane(top.id, "right");
+    // エージェントへの依頼も、区画を足す前に止める
+    repos.startAgent(repo.id, "/r-x", "claude", "claude '直して'");
+    expect(repos.panes).toEqual([top]);
+    expect(repos.layout).toBe(layout);
+    expect(repos.group(repo, "/r-x")?.terms ?? []).toHaveLength(0);
+
+    // 消えていない worktree では開ける
+    repos.selectWorktree(repo.id, "/r");
+    expect(repos.addTerminal(top.id)).toBe(true);
+    expectConsistent(repos);
+  });
+
+  it("タブのフォルダがないと分かったら（no_dir）、そのフォルダとその下ではシェルを開かない", async () => {
+    for (const git of [true, false]) {
+      backend = fakeBackend();
+      repos = new Repos(backend);
+      if (git) vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(false));
+      await repos.open({ distro: null, path: "/r" });
+      const repo = repos.list[0];
+      const top = repos.focusedPane!;
+      const main = repos.termsIn(top)[0];
+      vi.mocked(backend.repoStatus).mockResolvedValue({ kind: "no_dir" });
+      await repos.refresh(repo.id);
+      const layout = repos.layout;
+
+      expect(repos.addTerminal(top.id), `${git}`).toBe(false);
+      expect(repos.notice).toMatchObject({ error: true });
+      repos.splitPane(top.id, "bottom");
+      repos.startAgent(repo.id, "/r", "claude", "claude '直して'");
+      expect(repos.panes).toEqual([top]);
+      expect(repos.layout).toBe(layout);
+      expect(repos.termsIn(top)).toEqual([main]);
+      expect(repos.missingFolder(repo, "/r/sub")).toBe(true);
+      // タブのフォルダの外にある worktree は、あるかどうか分からないので止めない
+      expect(repos.missingFolder(repo, "/r-x")).toBe(false);
+      expectConsistent(repos);
+    }
+  });
+
+  it("エージェントの起動を止めたときは、頼んだという知らせで上書きしない", async () => {
+    vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(false));
+    await repos.open({ distro: null, path: "/r" });
+    const repo = repos.list[0];
+    const request = {
+      repoPath: "/r",
+      path: "/r-new",
+      branch: "feat",
+      source: { kind: "new", base: "main" },
+      note: "",
+    } as const;
+
+    // フォルダがあれば起動して、頼んだことを知らせる
+    repos.askToCreateWorktree(repo.id, request, "claude");
+    expect(repos.notice).toMatchObject({ error: false });
+    expect(repos.group(repo, "/r")?.terms.at(-1)?.presetName).toBe("Claude Code");
+
+    // 作成ダイアログを開いている間にメインのフォルダが消えた
+    vi.mocked(backend.repoStatus).mockResolvedValue({ kind: "no_dir" });
+    await repos.refresh(repo.id);
+    const before = repos.group(repo, "/r")?.terms.length;
+    repos.askToCreateWorktree(repo.id, request, "claude");
+    expect(repos.notice).toMatchObject({ error: true });
+    repos.askToResolve(repo.id, "/r", ["a.txt"], "codex");
+    expect(repos.notice).toMatchObject({ error: true });
+    expect(repos.group(repo, "/r")?.terms.length).toBe(before);
+    expectConsistent(repos);
+  });
+
+  it("消えた worktree の区画の最後のターミナルを自分の端に落としたら、元の区画にシェルを開かずに閉じる", async () => {
+    vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(false));
+    await repos.open({ distro: null, path: "/r" });
+    const repo = repos.list[0];
+    repos.selectWorktree(repo.id, "/r-x", true);
+    const pane = repos.focusedPane!;
+    const term = repos.termsIn(pane)[0];
+    vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(true));
+    await repos.refresh(repo.id);
+
+    repos.drop(pane.id, "right", { kind: "term", termId: term.id });
+    expect(repos.pane(pane.id)).toBeUndefined();
+    expect(repos.panes).toHaveLength(2);
+    expect(repos.group(repo, "/r-x")?.terms).toEqual([term]);
+    expect(repos.focusedPane?.path).toBe("/r-x");
+    expectConsistent(repos);
+  });
+
+  it("prunable の worktree に裏のターミナルが残っていれば、下に区画を足してそれを出す", async () => {
+    vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(false));
+    await repos.open({ distro: null, path: "/r" });
+    const repo = repos.list[0];
+    const top = repos.focusedPane!;
+    repos.selectWorktree(repo.id, "/r-x");
+    const left = repos.termsIn(top)[0];
+    repos.selectWorktree(repo.id, "/r");
+    vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(true));
+    await repos.refresh(repo.id);
+
+    repos.selectWorktree(repo.id, "/r-x", true);
+    const below = repos.focusedPane!;
+    expect(repos.panes).toHaveLength(2);
+    expect(below.path).toBe("/r-x");
+    expect(repos.termsIn(below)).toEqual([left]);
+    expectConsistent(repos);
+  });
+
+  it("対応待ちへの移動と指示の貼り付けは、区画を足さずにその区画で裏のターミナルを出す", async () => {
+    vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(false));
+    await repos.open({ distro: null, path: "/r" });
+    const repo = repos.list[0];
+    const pane = repos.focusedPane!;
+    const main = repos.termsIn(pane)[0];
+    repos.selectWorktree(repo.id, "/r-x");
+    const waiting = repos.termsIn(pane)[0];
+    repos.selectWorktree(repo.id, "/r");
+    expect(repos.termsIn(pane)).toEqual([main]);
+    repos.setStatus(repo.id, "/r-x", waiting.id, { state: "blocked", kind: null });
+
+    repos.jumpToBlockedTerminal(waiting.id);
+    expect(repos.panes).toEqual([pane]);
+    expect(pane.path).toBe("/r-x");
+    expect(pane.activeTermId).toBe(waiting.id);
+
+    repos.selectWorktree(repo.id, "/r");
+    repos.pasteToTerminal(waiting.id, "指示");
+    expect(repos.panes).toEqual([pane]);
+    expect(pane.path).toBe("/r-x");
+    expect(pane.activeTermId).toBe(waiting.id);
+    expectConsistent(repos);
+  });
+
   it("消えた worktree の区画にファイルのタブだけが残っていたら、タブを真ん中に落としてもファイルを出し続ける", async () => {
     vi.mocked(backend.repoStatus).mockImplementation(async (_distro, path) =>
       path === "/other" ? repoAt("/other") : withWorktree(false),

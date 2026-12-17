@@ -80,7 +80,7 @@
   {#each items as it (it.path)}
     {@const terms = terminalsOf(it.path)}
     {@const w = it.wt}
-    {@const select = () => repos.selectWorktree(repo.id, it.path)}
+    {@const select = () => repos.selectWorktree(repo.id, it.path, true)}
     {@const menu = (e: MouseEvent | KeyboardEvent) => onmenu(e, worktreeMenuItems(ctx, it))}
     <li>
       <div

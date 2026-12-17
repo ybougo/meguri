@@ -1,3 +1,4 @@
+import { tr } from "$lib/i18n/i18n.svelte";
 import { appendRight, insertPane, paneIds, type Side, removePane } from "$lib/domain/layout";
 import type { Pane, Repo } from "./types";
 import { worktreeItems } from "./labels";
@@ -56,9 +57,12 @@ export abstract class WorkspacePanes extends WorkspaceStatus {
 
   /**
    * worktree を選ぶ。どこかの区画に出していればそこに移り、なければフォーカスしている区画に出す。
-   * 初めて選んだ worktree ではターミナルを 1 つ開く
+   * 初めて選んだ worktree ではターミナルを 1 つ開く。
+   * split（左の一覧から選んだとき）なら、フォーカスしている区画に動いているターミナルがあるときは、その下に区画を足して
+   * 出す（動いているターミナルを裏に回して見えなくしないように）。ただし、消えた worktree で引き取るターミナルもなければ
+   * 足さない（空の区画が残るため）。対応待ちへの移動や指示の貼り付けは split にしない（移るたびに区画が増えないように）
    */
-  selectWorktree(repoId: number, path: string) {
+  selectWorktree(repoId: number, path: string, split = false) {
     const repo = this.find(repoId);
     if (!repo) return;
     const focused = this.focusedPane;
@@ -69,6 +73,17 @@ export abstract class WorkspacePanes extends WorkspaceStatus {
     const shown = this.panes.find((p) => p.repoId === repoId && p.path === path);
     if (shown) {
       this.focusPane(shown.id);
+      return;
+    }
+    const running = focused && this.termsIn(focused).some((t) => !t.exited);
+    const claimable = this.group(repo, path)?.terms.some((t) => t.pane == null) ?? false;
+    if (split && focused && this.layout && running && (claimable || !this.missingFolder(repo, path))) {
+      const created = this.newPane(repoId, path);
+      this.layout = insertPane(this.layout, focused.id, "bottom", created.id);
+      // 足した区画は空にしない（裏のターミナルがなければ開く。フォルダのない worktree では開かない）
+      this.show(created, repoId, path, "ifNone");
+      this.focusPane(created.id);
+      this.onchange();
       return;
     }
     let pane = focused;
@@ -82,7 +97,8 @@ export abstract class WorkspacePanes extends WorkspaceStatus {
 
   /**
    * 区画に worktree を出す。区画にあったターミナルは裏に回し（動き続ける）、その worktree の裏にあるターミナルを引き取る。
-   * 引き取るものがないとき、open が ifNew なら初めての worktree だけ、ifNone なら必ずターミナルを開く
+   * 引き取るものがないとき、open が ifNew なら初めての worktree だけ、ifNone なら必ずターミナルを開く。
+   * フォルダのない worktree（{@link missingFolder}）では開かない（ない場所でシェルを起動しないように）
    */
   protected show(pane: Pane, repoId: number, path: string, open: "ifNew" | "ifNone" | "never") {
     for (const t of this.termsIn(pane)) t.pane = null;
@@ -99,7 +115,7 @@ export abstract class WorkspacePanes extends WorkspaceStatus {
     if (active) {
       pane.activeTermId = active.id;
       active.unread = false;
-    } else if (open === "ifNone" || (open === "ifNew" && !group)) {
+    } else if ((open === "ifNone" || (open === "ifNew" && !group)) && !this.missingFolder(repo, path)) {
       this.addTerminal(pane.id);
     }
   }
@@ -150,11 +166,16 @@ export abstract class WorkspacePanes extends WorkspaceStatus {
     this.selectWorktree(repo.id, items[(i + delta + items.length) % items.length].path);
   }
 
-  /** 区画にターミナルを開く（区画の worktree で） */
-  addTerminal(paneId: number | null, command: string | null = null, presetName: string | null = null) {
+  /**
+   * 区画にターミナルを開く（区画の worktree で）。開いたら true。区画のフォルダがなければ（{@link missingFolder}）
+   * 開かずに知らせる（ない場所を `wsl.exe --cd` に渡さないように。シェルを作るのはここだけなので、
+   * ボタン・キー・起動プリセット・指示の依頼のどれから開いても同じように止まる）
+   */
+  addTerminal(paneId: number | null, command: string | null = null, presetName: string | null = null): boolean {
     const pane = this.pane(paneId);
     const repo = pane && this.find(pane.repoId);
-    if (!pane || !repo) return;
+    if (!pane || !repo) return false;
+    if (this.refuseMissing(repo, pane.path)) return false;
     let group = this.group(repo, pane.path);
     if (!group) {
       repo.groups.push({ path: pane.path, terms: [], activeTermId: null, seq: 0 });
@@ -180,6 +201,14 @@ export abstract class WorkspacePanes extends WorkspaceStatus {
     pane.activeTermId = id;
     pane.activeDocId = null;
     this.onchange();
+    return true;
+  }
+
+  /** フォルダがなければ（{@link missingFolder}）、ターミナルを開けないことを知らせて true */
+  protected refuseMissing(repo: Repo, path: string): boolean {
+    if (!this.missingFolder(repo, path)) return false;
+    this.notify(tr("フォルダがもうないので、ターミナルを開けません: {0}", path), true);
+    return true;
   }
 
   /**
@@ -255,6 +284,17 @@ export abstract class WorkspacePanes extends WorkspaceStatus {
     return status?.kind === "repo" && !status.worktrees.some((w) => w.path === path && !w.prunable);
   }
 
+  /**
+   * シェルを起動できないパスか。worktree が一覧から消えた（{@link vanished}）か、状態の取り直しでタブのフォルダ（メインの
+   * worktree か、git でないフォルダ）がないと分かったとき（`no_dir`）のそのフォルダとその下。`no_dir` のときは worktree の
+   * 一覧が取れないので、タブのフォルダの外にある worktree は止めない（フォルダがあるかどうか分からないため）
+   */
+  missingFolder(repo: Repo, path: string): boolean {
+    if (repo.status?.kind !== "no_dir") return this.vanished(repo, path);
+    const root = repo.path.endsWith("/") ? repo.path : `${repo.path}/`;
+    return path === repo.path || path.startsWith(root);
+  }
+
   /** メインの worktree のパス（bare なら開いたフォルダ） */
   mainPath(repo: Repo): string {
     const status = repo.status;
@@ -277,7 +317,10 @@ export abstract class WorkspacePanes extends WorkspaceStatus {
   /** 区画を分けて、同じ worktree のターミナルを新しく開く（VS Code の「エディターの分割」） */
   splitPane(paneId: number, side: Side) {
     const pane = this.pane(paneId);
-    if (!pane || !this.layout) return;
+    const repo = pane && this.find(pane.repoId);
+    if (!pane || !repo || !this.layout) return;
+    // フォルダがなければ、区画を足す前に止める（ターミナルを開けない空の区画を残さないように）
+    if (this.refuseMissing(repo, pane.path)) return;
     const created = this.newPane(pane.repoId, pane.path);
     this.layout = insertPane(this.layout, paneId, side, created.id);
     this.addTerminal(created.id);

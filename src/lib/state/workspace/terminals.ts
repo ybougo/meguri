@@ -153,7 +153,7 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
 
   /**
    * ターミナルを別の区画（同じ worktree を出している）に移す。元の区画が空になれば閉じる。
-   * ただし元の区画が keep なら閉じずに新しいシェルを開く
+   * ただし元の区画が keep なら閉じずに新しいシェルを開く（フォルダがなければ開けないので閉じる）
    */
   protected moveTerm(term: TermTab, to: Pane, keep: number | null = null) {
     const from = this.pane(term.pane);
@@ -164,7 +164,8 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
     if (!from || from === to) return;
     if (from.activeTermId === term.id) from.activeTermId = this.termsIn(from)[0]?.id ?? null;
     if (!this.isEmpty(from)) return;
-    if (from.id === keep) this.addTerminal(from.id);
+    const repo = this.find(from.repoId);
+    if (from.id === keep && repo && !this.missingFolder(repo, from.path)) this.addTerminal(from.id);
     else this.removePane(from.id);
   }
 
@@ -196,20 +197,24 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
     if (t && !t.unread && !this.visible(t)) t.unread = true;
   }
 
-  /** 依頼文を渡してエージェントを起動する（{@link runInTerminal}）。タブには CLI の名前を出す */
-  startAgent(repoId: number, path: string, cli: AgentCli, command: string) {
-    this.runInTerminal(repoId, path, command, AGENT_NAMES[cli]);
+  /** 依頼文を渡してエージェントを起動する（{@link runInTerminal}）。タブには CLI の名前を出す。起動できたら true */
+  startAgent(repoId: number, path: string, cli: AgentCli, command: string): boolean {
+    return this.runInTerminal(repoId, path, command, AGENT_NAMES[cli]);
   }
 
   /**
    * worktree の新しいターミナルでコマンドを動かす。その worktree を出している区画にターミナルがあればそこに、
    * なければ下に区画を足して開く。
    * 起動プリセットと同じく、プロンプトを出す前にシェルの引数として実行する（シェルに打ち込むと、エージェントが
-   * 画面を描くまでの間、長いコマンドが見えてしまう）。タブには `name` を出す
+   * 画面を描くまでの間、長いコマンドが見えてしまう）。タブには `name` を出す。
+   * ターミナルを開けたら true（フォルダがないときなどは false。呼び出し元は、そのときに成功を知らせない）
    */
-  runInTerminal(repoId: number, path: string, command: string, name: string) {
+  runInTerminal(repoId: number, path: string, command: string, name: string): boolean {
     const focused = this.focusedPane;
-    if (!this.find(repoId) || !focused || !this.layout) return;
+    const repo = this.find(repoId);
+    if (!repo || !focused || !this.layout) return false;
+    // フォルダがなければ、区画を足す前に止める
+    if (this.refuseMissing(repo, path)) return false;
     const showing = this.panes.filter((p) => p.repoId === repoId && p.path === path);
     let pane =
       [focused, ...showing].find((p) => showing.includes(p) && this.termsIn(p).length > 0) ??
@@ -219,7 +224,8 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
       this.layout = insertPane(this.layout, focused.id, "bottom", pane.id);
       this.show(pane, repoId, path, "never");
     }
-    this.addTerminal(pane.id, command, name);
+    if (!this.addTerminal(pane.id, command, name)) return false;
     this.focusPane(pane.id);
+    return true;
   }
 }
