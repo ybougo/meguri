@@ -128,7 +128,10 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
         }
         this.moveTerm(found.term, target);
       } else if (target.repoId !== source.repoId || target.path !== source.path) {
-        this.show(target, source.repoId, source.path, "ifNone");
+        // リポジトリのタブを、そのリポジトリの消えた worktree の区画に落としたときは、押したときと同じくファイルのタブを残す
+        const repo = this.find(source.repoId);
+        if (source.tab && repo && this.isStale(repo, target)) this.showKeepingDocs(target, source.repoId, source.path);
+        else this.show(target, source.repoId, source.path, "ifNone");
       }
       this.focusPane(target.id);
     } else {

@@ -18,9 +18,9 @@ export abstract class WorkspacePanes extends WorkspaceStatus {
     if (!repo) return;
     const path = this.landingPath(repo);
     const mine = this.panes.filter((p) => p.repoId === repoId);
-    // 消えた worktree を出したまま、ターミナルのなくなった区画（空か、ファイルのタブだけ）は、出していることにしない
+    // 消えた worktree を出したまま、ターミナルのなくなった区画は、出していることにしない
     // （そこに戻ると、また消えた場所に留まる）。区画を足さずに、そこへ出す
-    const stale = (p: Pane) => this.termsIn(p).length === 0 && this.vanished(repo, p.path);
+    const stale = (p: Pane) => this.isStale(repo, p);
     // 消えた worktree から戻るときは、同じリポジトリのほかの worktree の区画より、メインの worktree を出すことを先にする
     const back = path !== repo.selected;
     const shown = mine.find((p) => p.path === path) ?? (back ? undefined : mine.find((p) => !stale(p)));
@@ -209,11 +209,16 @@ export abstract class WorkspacePanes extends WorkspaceStatus {
     this.leaveVanished();
   }
 
+  /** 消えた worktree を出したまま、ターミナルのなくなった区画（空か、ファイルのタブだけ）か */
+  protected isStale(repo: Repo, pane: Pane): boolean {
+    return pane.repoId === repo.id && this.termsIn(pane).length === 0 && this.vanished(repo, pane.path);
+  }
+
   /**
    * 区画に worktree を出し直す。ファイルのタブ（編集中の内容も）はそのまま残し、ターミナルがなければ見ていたファイルの
    * タブを出し続ける（新しくターミナルは開かない）
    */
-  private showKeepingDocs(pane: Pane, repoId: number, path: string) {
+  protected showKeepingDocs(pane: Pane, repoId: number, path: string) {
     const doc = pane.activeDocId;
     this.show(pane, repoId, path, pane.docs.length > 0 ? "never" : "ifNew");
     if (pane.activeTermId == null) pane.activeDocId = doc ?? pane.docs[0]?.id ?? null;

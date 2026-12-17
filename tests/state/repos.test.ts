@@ -733,6 +733,63 @@ describe("リポジトリと区画", () => {
     }
   });
 
+  it("消えた worktree の区画にファイルのタブだけが残っていたら、タブを真ん中に落としてもファイルを出し続ける", async () => {
+    vi.mocked(backend.repoStatus).mockImplementation(async (_distro, path) =>
+      path === "/other" ? repoAt("/other") : withWorktree(false),
+    );
+    await repos.open({ distro: null, path: "/r" });
+    const repo = repos.list[0];
+    repos.closeTerminal(repos.termsIn(repos.focusedPane!)[0].id);
+    repos.selectWorktree(repo.id, "/r-x");
+    const stale = repos.focusedPane!;
+    repos.closeTerminal(repos.termsIn(stale)[0].id);
+    repos.openFile("/r-x/a.txt", null, false, repo.id);
+    const doc = stale.docs[0];
+    await repos.open({ distro: null, path: "/other" });
+    vi.mocked(backend.repoStatus).mockImplementation(async (_distro, path) =>
+      path === "/other" ? repoAt("/other") : withWorktree(null),
+    );
+    await repos.refresh(repo.id);
+
+    repos.drop(stale.id, "center", { kind: "worktree", repoId: repo.id, path: repo.selected, tab: true });
+    expect(repos.panes).toHaveLength(2);
+    expect(repos.focusedPaneId).toBe(stale.id);
+    expect(stale.path).toBe("/r");
+    expect(stale.docs).toEqual([doc]);
+    expect(stale.activeDocId).toBe(doc.id);
+    expect(repos.termsIn(stale)).toHaveLength(0);
+    expect(repos.group(repo, "/r-x")?.terms ?? []).toHaveLength(0);
+    expectConsistent(repos);
+  });
+
+  it("保存した後に消えた worktree の区画は、開き直すときにメインの worktree で開く", async () => {
+    for (const gone of [null, true]) {
+      backend = fakeBackend();
+      repos = new Repos(backend);
+      vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(gone));
+      const saved = {
+        root: {
+          dir: "row",
+          sizes: [1, 1],
+          children: [
+            { pane: { repo: 0, path: "/r", terms: 1 } },
+            { pane: { repo: 0, path: "/r-x", terms: 2, docs: [{ kind: "file", path: "/r-x/a.txt" }], activeDoc: 0 } },
+          ],
+        },
+        focused: 1,
+      } as unknown as Parameters<ReposT["restore"]>[2];
+      await repos.restore([{ distro: null, path: "/r", selected: "/r-x" }], 0, saved);
+      const repo = repos.list[0];
+      expect(repos.panes.map((p) => p.path)).toEqual(["/r", "/r"]);
+      // 消えた場所ではターミナルを開かない
+      expect(repos.group(repo, "/r-x")?.terms ?? []).toHaveLength(0);
+      expect(repos.termsIn(repos.panes[1])).toHaveLength(2);
+      expect(repos.panes[1].docs.map((d) => d.path)).toEqual(["/r-x/a.txt"]);
+      expect(repo.selected).toBe("/r");
+      expectConsistent(repos);
+    }
+  });
+
   it("消えた worktree から戻るときは、同じリポジトリのほかの worktree の区画より先にメインの worktree を出す", async () => {
     const status = (gone: boolean): RepoStatus => {
       const base = withWorktree(false);

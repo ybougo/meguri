@@ -99,7 +99,10 @@ export abstract class WorkspacePersistence extends WorkspaceRepoActions {
           bySavedIndex.push(null);
           return null;
         }
-        const path = homeOf(repo.distro, saved.path);
+        // 保存した後に worktree が消えていれば（一覧から消えた・フォルダだけ消えた）、メインの worktree で開く
+        // （消えた場所でターミナルを開かないように。状態はこの前に取り直してある）
+        const home = homeOf(repo.distro, saved.path);
+        const path = this.vanished(repo, home) ? this.mainPath(repo) : home;
         const pane = this.newPane(repo.id, path);
         shows.push({ pane, saved: { ...saved, path } });
         bySavedIndex.push(pane.id);
