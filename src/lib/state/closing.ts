@@ -6,6 +6,7 @@
 import { tr } from "$lib/i18n/i18n.svelte";
 import { askConfirm } from "$lib/state/confirm.svelte";
 import { baseName, type DocTab, type Pane, type Repo, type Repos, type TermTab } from "$lib/state/repos.svelte";
+import type { Workspace, Workspaces } from "$lib/state/workspaces.svelte";
 
 /** 閉じる操作に使う Repos のところ */
 export type Closer = Pick<
@@ -65,4 +66,25 @@ export async function closeRepo(repos: Closer, r: Repo) {
   const docs = tr("保存していない変更のあるファイルが {0} 個あります。閉じますか？", dirty);
   if (dirty > 0 && !(await confirmClose(docs))) return;
   repos.closeRepo(r.id);
+}
+
+/** ワークスペースを閉じるのに使う Workspaces のところ */
+export type WorkspaceCloser = Pick<Workspaces, "remove" | "displayName">;
+
+/**
+ * ワークスペースを閉じる（一覧から消す）。動いているターミナルか、保存していない変更のあるファイルがあれば確認する。
+ * 動いていなくても、名前を付けた組は消えると戻せないので確認する
+ */
+export async function closeWorkspace(workspaces: WorkspaceCloser, ws: Workspace) {
+  const repos = ws.repos;
+  const running = repos?.list.flatMap((r) => r.groups.flatMap((g) => g.terms)).filter((t) => !t.exited).length ?? 0;
+  const dirty = repos?.panes.flatMap((p) => p.docs).filter((d) => d.dirty).length ?? 0;
+  const name = workspaces.displayName(ws);
+  const lines = [
+    tr("ワークスペース「{0}」を閉じて、一覧から消しますか？", name),
+    running > 0 ? tr("・動いているターミナル {0} 個も止まります", running) : "",
+    dirty > 0 ? tr("・保存していない変更のあるファイルが {0} 個あります", dirty) : "",
+  ].filter(Boolean);
+  if (!(await confirmClose(lines.join("\n")))) return;
+  workspaces.remove(ws.id);
 }

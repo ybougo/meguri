@@ -12,6 +12,7 @@
   import { matchShortcut } from "$lib/domain/shortcuts";
   import { presetCommandFinder, settingsBackend, workspaceBackend } from "$lib/app/backends";
   import { Repos, baseName, termLabel, worktreeLabel, type Pane, type Repo } from "$lib/state/repos.svelte";
+  import { Workspaces } from "$lib/state/workspaces.svelte";
   import { Preferences, SIDEBAR_MIN } from "$lib/state/preferences.svelte";
   import { PaneGeometry } from "$lib/state/paneGeometry.svelte";
   import { PresetCommandCache } from "$lib/state/presetCommands";
@@ -33,12 +34,14 @@
   import SidebarResize from "$lib/components/sidebar/SidebarResize.svelte";
   import TerminalPresets from "$lib/components/terminal/TerminalPresets.svelte";
 
-  // 上段はリポジトリのタブ、左は worktree の一覧、右は区画に分けたターミナル
-  const repos = new Repos(workspaceBackend);
+  // 上段はワークスペースとリポジトリのタブ、左は worktree の一覧、右は区画に分けたターミナル。
+  // 画面に出すのは今のワークスペースの Repos（裏のワークスペースのターミナルは Screens に置いたまま隠す）
+  const workspaces = new Workspaces(() => new Repos(workspaceBackend));
+  const repos = $derived(workspaces.current);
   let home = $state<WslHome | null>(null);
   let error = $state("");
-  const prefs = new Preferences(repos, settingsBackend, (message) => (error = message));
-  repos.onchange = () => prefs.scheduleSave();
+  const prefs = new Preferences(workspaces, settingsBackend, (message) => (error = message));
+  workspaces.onchange = () => prefs.scheduleSave();
   const geometry = new PaneGeometry();
   drag.paneAt = (x, y) => geometry.paneAt(x, y);
   drag.ondrop = (paneId, zone, source) => repos.drop(paneId, zone, source);
@@ -58,9 +61,8 @@
       await killAllPtys().catch(() => {});
       try {
         home = await wslHome();
-        repos.defaultDistro = home.distro;
-        repos.defaultHome = home.home;
-        void gitKrakenAvailable().then((v) => (repos.hasGitKraken = v));
+        workspaces.setDefaults(home.distro, home.home);
+        void gitKrakenAvailable().then((v) => workspaces.setGitKraken(v));
       } catch (e) {
         error = String(e);
       }
@@ -68,7 +70,7 @@
       if (settings) {
         setDiffMode(prefs.diffMode);
         try {
-          await repos.restore(settings.repos, settings.active, settings.layout);
+          await workspaces.restore(settings);
         } catch (e) {
           // 開き直せなくても起動は続ける（キー操作や新しく開くことはできる）。保存はしない
           prefs.blockSaving(tr("前回の画面を開き直せないので、このあいだの変更は保存しません: {0}", e));
@@ -79,7 +81,7 @@
         await repos.open({ distro: null, path: home?.home ?? "~" }).catch((e) => (error = String(e)));
       }
       prefs.markLoaded();
-      await repos.fetchDue(prefs.fetchIntervalMin);
+      await workspaces.fetchDue(prefs.fetchIntervalMin);
     })();
 
     // 区画に出しているリポジトリは 10 秒ごとに取り直す（WSL のファイルは Windows 側から監視できない）
@@ -88,7 +90,8 @@
       if (document.visibilityState !== "visible") return;
       for (const id of new Set(repos.panes.map((p) => p.repoId))) void repos.refresh(id);
     }, 10_000);
-    const fetchTimer = setInterval(() => void repos.fetchDue(prefs.fetchIntervalMin), 60_000);
+    // 自動 fetch は、裏のワークスペースで開いているリポジトリも対象にする（上流との差を古いままにしないように）
+    const fetchTimer = setInterval(() => void workspaces.fetchDue(prefs.fetchIntervalMin), 60_000);
     const onFocus = () => {
       now = Date.now();
       const r = repos.active;
@@ -162,15 +165,20 @@
     | { kind: "tab"; anchor?: undefined; x: number; y: number; items: MenuItem[] }
     | null
   >(null);
-  const blockedTerminals = $derived(repos.blockedTerminals);
+  const blockedTerminals = $derived(workspaces.blockedTerminals);
   const menuItems = $derived.by(() => {
     if (!panelMenu) return [];
     if (panelMenu.kind !== "blocked") return panelMenu.items;
-    return blockedTerminals.map(({ repo, group, term }) => ({
-      label: `${baseName(repo.path)} › ${worktreeLabel(repo, group.path)} › ${termLabel(term)}`,
-      hint: term.status ? statusLabel(term.status) : undefined,
-      action: () => repos.jumpToBlockedTerminal(term.id),
-    }));
+    return blockedTerminals.map((blocked) => {
+      const { workspace, repo, group, term } = blocked;
+      // ほかのワークスペースのものは、ワークスペースの名前を前に付ける
+      const where = workspace.id === workspaces.currentId ? "" : `${workspaces.displayName(workspace)} › `;
+      return {
+        label: `${where}${baseName(repo.path)} › ${worktreeLabel(repo, group.path)} › ${termLabel(term)}`,
+        hint: term.status ? statusLabel(term.status) : undefined,
+        action: () => workspaces.jumpToBlockedTerminal(blocked),
+      };
+    });
   });
   $effect(() => {
     if (panelMenu?.kind === "blocked" && blockedTerminals.length === 0) panelMenu = null;
@@ -237,7 +245,9 @@
       e.preventDefault();
       return;
     }
-    if (presetEditor || confirmRequest()) return;
+    // ダイアログ（確認・起動プリセット・worktree の作成など）を開いている間は、アプリのキー操作を止める
+    // （後ろのターミナルを閉じたり、左の一覧ごとダイアログを消して入力を失ったりしないように）
+    if (presetEditor || confirmRequest() || document.querySelector("dialog[open]")) return;
     const action = matchShortcut(e);
     if (!action) return;
     e.preventDefault();
@@ -289,7 +299,7 @@
         repos.cycleWorktree(-1);
         break;
       case "nextBlockedTerminal":
-        repos.nextBlockedTerminal();
+        workspaces.nextBlockedTerminal();
         break;
       case "openFolder":
         void openFolder();
@@ -304,7 +314,7 @@
 <svelte:window bind:innerWidth={windowWidth} onkeydown={onKeydown} oncontextmenu={onContextMenu} />
 
 <main>
-  <RepoTabs {repos} {prefs} defaultDistro={home?.distro ?? null} {error} onopenfolder={openFolder} />
+  <RepoTabs {workspaces} {repos} {prefs} defaultDistro={home?.distro ?? null} {error} onopenfolder={openFolder} />
 
   <div
     class="body"
@@ -347,7 +357,9 @@
       {:else}
         <div class="empty"><button onclick={openFolder}>{tr("フォルダを開く")}</button></div>
       {/if}
-      <Screens {repos} {prefs} {geometry} onopenurl={openUrl} />
+      {#each workspaces.opened as ws (ws.id)}
+        <Screens repos={ws.repos} {prefs} {geometry} onopenurl={openUrl} />
+      {/each}
     </section>
   </div>
   <StatusBar

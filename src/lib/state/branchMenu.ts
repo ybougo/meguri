@@ -13,6 +13,11 @@ export interface BranchMenuContext {
   repos: BranchMenuHost;
   repo: Repo;
   now: number;
+  /**
+   * その branch で worktree を作るダイアログを開く（なければメニューに出さない）。remote は remote の欄から開いたときの
+   * remote 名つきの名前（`fork/topic`。同じ名前の branch がほかの remote にあっても、選んだものを追跡するように）
+   */
+  oncreateworktree?: (branch: string, remote: string | null) => void;
 }
 
 /** worktree のブランチで作った stash（新しい順。detached HEAD なら detached で作ったもの） */
@@ -117,6 +122,16 @@ function stashItems(ctx: BranchMenuContext, path: string, w: Worktree): MenuItem
   ];
 }
 
+/** その branch で worktree を作る（作成と環境構築は AI に頼む） */
+function createWorktreeItem(ctx: BranchMenuContext, branch: string, remote: string | null = null): MenuItem[] {
+  const open = ctx.oncreateworktree;
+  if (!open) return [];
+  return [
+    { label: tr("この branch で worktree を作る…"), hint: tr("AI に頼む"), action: () => open(branch, remote) },
+    "separator",
+  ];
+}
+
 function gitKrakenItem(ctx: BranchMenuContext, path: string): MenuItem[] {
   if (!ctx.repos.hasGitKraken) return [];
   return [
@@ -131,6 +146,8 @@ export function branchMenuItems(ctx: BranchMenuContext, b: Branch, current: Work
   return [
     ...(isCurrent ? syncItems(ctx, current.path, b.name, current) : []),
     ...(isCurrent ? stashItems(ctx, current.path, current) : []),
+    // ほかの worktree で使っている branch では作れない（git が止める）
+    ...(b.worktree ? [] : createWorktreeItem(ctx, b.name)),
     ...copyItems(ctx.repos, b.name, b.commit),
     ...gitKrakenItem(ctx, ctx.repo.selected),
   ];
@@ -139,6 +156,7 @@ export function branchMenuItems(ctx: BranchMenuContext, b: Branch, current: Work
 /** branch モードの remote のブランチ */
 export function remoteMenuItems(ctx: BranchMenuContext, rb: RemoteBranch): MenuItem[] {
   return [
+    ...createWorktreeItem(ctx, rb.branch, rb.name),
     ...copyItems(ctx.repos, rb.branch, rb.commit),
     {
       label: tr("remote 名つきでコピー"),

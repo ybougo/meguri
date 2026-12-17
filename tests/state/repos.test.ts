@@ -433,6 +433,121 @@ describe("リポジトリと区画", () => {
     expect(repos.focusedPane?.path).toBe("/r");
   });
 
+  it("開き直している間にタブを並べ替えても、区画は保存したときのリポジトリで開く", async () => {
+    let release: () => void = () => {};
+    const waiting = new Promise<void>((resolve) => (release = resolve));
+    backend.repoStatus = vi.fn(async (): Promise<RepoStatus> => {
+      await waiting;
+      return { kind: "not_git" };
+    });
+    const saved = {
+      root: { pane: { repo: 0, path: "/a", terms: 1, docs: [] } },
+      focused: 0,
+    } as unknown as Parameters<ReposT["restore"]>[2];
+    const restoring = repos.restore(
+      [
+        { distro: "Ubuntu", path: "/a", selected: null },
+        { distro: "Debian", path: "/b", selected: null },
+      ],
+      0,
+      saved,
+    );
+    const [a, b] = repos.list;
+    repos.moveRepo(b.id, 0);
+    release();
+    await restoring;
+    expect(repos.list.map((r) => r.id)).toEqual([b.id, a.id]);
+    expect(repos.panes.map((p) => [repos.find(p.repoId)?.distro, p.path])).toEqual([["Ubuntu", "/a"]]);
+    expectConsistent(repos);
+  });
+
+  it("開き直している間にタブを押して開いた区画とターミナルは、開き直した並びの右に残す", async () => {
+    let release: () => void = () => {};
+    const waiting = new Promise<void>((resolve) => (release = resolve));
+    backend.repoStatus = vi.fn(async (): Promise<RepoStatus> => {
+      await waiting;
+      return { kind: "not_git" };
+    });
+    const saved = {
+      root: { pane: { repo: 0, path: "/a", terms: 1, docs: [] } },
+      focused: 0,
+    } as unknown as Parameters<ReposT["restore"]>[2];
+    const restoring = repos.restore(
+      [
+        { distro: null, path: "/a", selected: null },
+        { distro: null, path: "/b", selected: null },
+      ],
+      0,
+      saved,
+    );
+    const b = repos.list[1];
+    repos.select(b.id);
+    const clicked = repos.focusedPaneId!;
+    const term = repos.termsIn(repos.focusedPane!)[0];
+    // 待っている間に上下に分けた形も、向きと比率を保って残す
+    repos.splitPane(clicked, "bottom");
+    const split = repos.focusedPaneId!;
+    const during = repos.layout;
+    release();
+    await restoring;
+    expect(repos.panes.map((p) => p.path)).toEqual(["/b", "/b", "/a"]);
+    const restoredPane = repos.panes[2].id;
+    expect(repos.layout).toEqual({
+      kind: "split",
+      dir: "row",
+      children: [{ kind: "pane", id: restoredPane }, during],
+      sizes: [0.5, 0.5],
+    });
+    expect(during).toMatchObject({ kind: "split", dir: "column", children: [{ id: clicked }, { id: split }] });
+    expect(repos.focusedPaneId).toBe(split);
+    expect(repos.visible(term)).toBe(true);
+    expectConsistent(repos);
+  });
+
+  it("開き直す前に同じリポジトリのタブを開いていたら、タブを足さずにそれを使い、ターミナルも残す", async () => {
+    repos.defaultDistro = "Ubuntu";
+    await repos.open({ distro: null, path: "/a" });
+    const known = repos.list[0];
+    const term = repos.termsIn(repos.focusedPane!)[0];
+    const saved = {
+      root: { pane: { repo: 0, path: "/a", terms: 1, docs: [] } },
+      focused: 0,
+    } as unknown as Parameters<ReposT["restore"]>[2];
+    await repos.restore(
+      [
+        // 既定のディストリビューションを名前で書いても同じタブ
+        { distro: "Ubuntu", path: "/a", selected: null },
+        { distro: null, path: "/b", selected: null },
+      ],
+      0,
+      saved,
+    );
+    expect(repos.list.map((r) => r.path)).toEqual(["/a", "/b"]);
+    expect(repos.list[0].id).toBe(known.id);
+    expect(repos.panes.every((p) => p.repoId === known.id)).toBe(true);
+    expect(repos.panes.flatMap((p) => repos.termsIn(p)).map((t) => t.id)).toContain(term.id);
+    expect(term.exited).toBe(false);
+    expectConsistent(repos);
+  });
+
+  it("フォルダの状態を問い合わせている間に同じフォルダが開き直されたら、タブを足さない", async () => {
+    let release: () => void = () => {};
+    const waiting = new Promise<void>((resolve) => (release = resolve));
+    backend.repoStatus = vi
+      .fn(async (): Promise<RepoStatus> => ({ kind: "not_git" }))
+      .mockImplementationOnce(async () => {
+        await waiting;
+        return { kind: "not_git" };
+      });
+    const opening = repos.open({ distro: null, path: "/a" });
+    await repos.restore([{ distro: null, path: "/a", selected: null }], 0, null);
+    expect(repos.list).toHaveLength(1);
+    release();
+    await opening;
+    expect(repos.list.map((r) => r.path)).toEqual(["/a"]);
+    expectConsistent(repos);
+  });
+
   it("保存した区画の並びに壊れた要素があっても、残りを開き直す", async () => {
     const saved = {
       root: {

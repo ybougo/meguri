@@ -56,6 +56,7 @@ export const frontend = {
     "workspace/persistence",
     "repos.svelte",
     // Repos を使うもの
+    "workspaces.svelte",
     "preferences.svelte",
     "paneGeometry.svelte",
     "presetCommands",
@@ -83,6 +84,7 @@ export const frontend = {
       "BranchList",
       "WorktreeList",
       "GitMissing",
+      "WorktreeCreate",
       "SidebarHeader",
       "Sidebar",
       "SidebarResize",

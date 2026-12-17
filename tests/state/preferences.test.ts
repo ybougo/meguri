@@ -8,7 +8,7 @@ vi.mock("$lib/i18n/i18n.svelte", () => ({ tr: (s: string) => s, getLanguage: () 
 vi.mock("$lib/state/theme.svelte", () => ({ getTheme: () => "system", setTheme: vi.fn() }));
 
 const workspace: SavedWorkspace = {
-  entries: () => ({ repos: [], active: null, layout: null }),
+  entries: () => ({ repos: [], active: null, layout: null, workspaces: [], workspace: null }),
   sameDistro: (a, b) => a === b,
   defaultDistro: "Ubuntu",
   defaultHome: null,
@@ -27,6 +27,8 @@ const stored: AppSettings = {
   agent_cli: "unknown-cli",
   terminal_presets: [],
   layout: null,
+  workspaces: [],
+  workspace: null,
 };
 
 function backend(load: () => Promise<AppSettings | null>) {

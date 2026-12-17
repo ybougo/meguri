@@ -1,17 +1,27 @@
 <script lang="ts">
   import { tr } from "$lib/i18n/i18n.svelte";
+  import { untrack } from "svelte";
   import { answerConfirm, confirmRequest } from "$lib/state/confirm.svelte";
 
   let dialog: HTMLDialogElement;
   let okButton = $state<HTMLButtonElement>();
   let cancelButton = $state<HTMLButtonElement>();
+  let inputEl = $state<HTMLInputElement>();
   const request = $derived(confirmRequest());
 
   $effect(() => {
     if (request) {
       if (!dialog.open) dialog.showModal();
-      // 元に戻せない操作は、Enter で進まないよう最初のフォーカスをキャンセルに置く
-      (request.danger ? cancelButton : okButton)?.focus();
+      // 入力した文字は追わない（打つたびに全体を選び直さないように）
+      const withInput = untrack(() => request.input !== null);
+      if (withInput) {
+        // 入れておいた文字はそのまま使うか、打ち直せるよう全体を選んでおく
+        inputEl?.focus();
+        inputEl?.select();
+      } else {
+        // 元に戻せない操作は、Enter で進まないよう最初のフォーカスをキャンセルに置く
+        (request.danger ? cancelButton : okButton)?.focus();
+      }
     } else if (dialog.open) {
       dialog.close();
     }
@@ -23,6 +33,16 @@
 <dialog bind:this={dialog} onclose={() => !dialog.open && answerConfirm(false)} aria-labelledby="confirm-message">
   {#if request}
     <p id="confirm-message">{request.message}</p>
+    {#if request.input !== null}
+      <form
+        onsubmit={(e) => {
+          e.preventDefault();
+          answerConfirm(true);
+        }}
+      >
+        <input bind:this={inputEl} bind:value={request.input} aria-labelledby="confirm-message" />
+      </form>
+    {/if}
     <footer>
       <button bind:this={cancelButton} onclick={() => answerConfirm(false)}>{tr("キャンセル")}</button>
       <button bind:this={okButton} class="ok" class:danger={request.danger} onclick={() => answerConfirm(true)}>
@@ -60,6 +80,11 @@
     line-height: 1.65;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+  input {
+    box-sizing: border-box;
+    width: 100%;
+    margin: -8px 0 20px;
   }
   footer {
     display: flex;

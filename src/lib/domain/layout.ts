@@ -27,16 +27,20 @@ export function paneIds(node: LayoutNode | null): number[] {
  * そうでなければ、全体と新しい区画を横に半分ずつ並べる
  */
 export function appendRight(root: LayoutNode, id: number): LayoutNode {
-  const leaf: LayoutNode = { kind: "pane", id };
+  return appendNodeRight(root, { kind: "pane", id });
+}
+
+/** 並び全体の右端に、区画の並び（分割の向きと比率を含む）をそのまま足す */
+export function appendNodeRight(root: LayoutNode, node: LayoutNode): LayoutNode {
   if (root.kind === "split" && root.dir === "row") {
     const n = root.children.length;
     return {
       ...root,
-      children: [...root.children, leaf],
+      children: [...root.children, node],
       sizes: [...root.sizes.map((s) => (s * n) / (n + 1)), 1 / (n + 1)],
     };
   }
-  return { kind: "split", dir: "row", children: [root, leaf], sizes: [0.5, 0.5] };
+  return { kind: "split", dir: "row", children: [root, node], sizes: [0.5, 0.5] };
 }
 
 /** target の区画の side 側に新しい区画を入れた並びを返す */

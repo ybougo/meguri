@@ -1,4 +1,5 @@
 import {
+  appendNodeRight,
   paneIds,
   type LayoutNode,
   type SavedDoc,
@@ -7,7 +8,7 @@ import {
   type SavedPane,
 } from "$lib/domain/layout";
 import type { RepoEntry } from "$lib/ipc/settings";
-import type { DocTab, Pane } from "./types";
+import type { DocTab, Pane, Repo } from "./types";
 import { diffDoc, fileDoc } from "./documents";
 import { WorkspaceRepoActions } from "./repoActions";
 
@@ -65,9 +66,24 @@ export abstract class WorkspacePersistence extends WorkspaceRepoActions {
     // ターミナルを開く前に合わせる
     const homeOf = (distro: string | null, path: string) =>
       path === "~" && this.defaultHome && this.sameDistro(distro, null) ? this.defaultHome : path;
+    // 保存したときの添字 → 開き直したリポジトリ。状態を取る間もタブは並べ替え・閉じられるので、区画やタブが指す
+    // 添字は今のタブの順ではなくここで引く（閉じられたものは開かない）。同じディストリビューション・パスのタブが
+    // もうあれば（設定を読み込む前に開いたもの）、タブを足さずにそれを使う（そのタブのターミナルを残したまま 1 つにする）
+    const restored: Repo[] = [];
     for (const e of entries) {
-      this.list.push(this.newRepo(e.distro, homeOf(e.distro, e.path), homeOf(e.distro, e.selected ?? e.path)));
+      const path = homeOf(e.distro, e.path);
+      const known = this.list.find((r) => this.sameDistro(r.distro, e.distro) && r.path === path);
+      if (known) {
+        restored.push(known);
+        continue;
+      }
+      this.list.push(this.newRepo(e.distro, path, homeOf(e.distro, e.selected ?? e.path)));
+      restored.push(this.list[this.list.length - 1]);
     }
+    const repoAt = (index: unknown): Repo | undefined => {
+      const repo = typeof index === "number" ? restored[index] : undefined;
+      return repo && this.find(repo.id);
+    };
     await Promise.all(this.list.map((r) => this.refresh(r.id)));
 
     const shows: { pane: Pane; saved: SavedPane }[] = [];
@@ -78,7 +94,7 @@ export abstract class WorkspacePersistence extends WorkspaceRepoActions {
       if (typeof node !== "object" || node === null) return null;
       if ("pane" in node) {
         const saved = node.pane as SavedPane | null | undefined;
-        const repo = typeof saved?.repo === "number" ? this.list[saved.repo] : undefined;
+        const repo = repoAt(saved?.repo);
         if (!saved || !repo || typeof saved.path !== "string") {
           bySavedIndex.push(null);
           return null;
@@ -110,14 +126,18 @@ export abstract class WorkspacePersistence extends WorkspaceRepoActions {
         sizes: kept.map((k) => k.size / total),
       };
     };
-    const root = saved?.root ? load(saved.root) : null;
-    if (root) {
+    // 状態を取る間にタブを押すなどして作られた区画（とそのターミナル）。上書きすると画面から消えるので、
+    // 分割の向きと比率を保ったまま開き直した並びの右に足し、フォーカスもそのままにする
+    const during = this.layout;
+    const created = paneIds(during);
+    const restoredRoot = saved?.root ? load(saved.root) : null;
+    if (restoredRoot) {
+      const root = during ? appendNodeRight(restoredRoot, during) : restoredRoot;
       this.layout = root;
-      for (const { pane, saved: sp } of shows) this.restorePane(pane, sp);
-      const ids = paneIds(root);
-      this.focusPane(bySavedIndex[saved?.focused ?? 0] ?? ids[0]);
-    } else {
-      const repo = this.list[active ?? 0] ?? this.list[0];
+      for (const { pane, saved: sp } of shows) this.restorePane(pane, sp, repoAt);
+      if (created.length === 0) this.focusPane(bySavedIndex[saved?.focused ?? 0] ?? paneIds(root)[0]);
+    } else if (created.length === 0) {
+      const repo = repoAt(active ?? 0) ?? this.list[0];
       if (repo) this.select(repo.id);
     }
   }
@@ -126,7 +146,7 @@ export abstract class WorkspacePersistence extends WorkspaceRepoActions {
    * 保存した区画の中身を戻す。ターミナルは保存したときの数だけ開き直し（なかった区画には開かない）、
    * ファイル・差分のタブを開き直す（保存していなかった変更は戻らない）
    */
-  protected restorePane(pane: Pane, saved: SavedPane) {
+  protected restorePane(pane: Pane, saved: SavedPane, repoAt: (index: unknown) => Repo | undefined) {
     const docs = Array.isArray(saved.docs) ? saved.docs : [];
     const terms = typeof saved.terms === "number" ? Math.min(Math.max(0, saved.terms), 8) : 0;
     this.show(pane, pane.repoId, saved.path, "never");
@@ -139,7 +159,7 @@ export abstract class WorkspacePersistence extends WorkspaceRepoActions {
       const count = pane.docs.length;
       // 区画と別のリポジトリのファイル・差分は、そのリポジトリのものとして開く（指すリポジトリがなければ開かない。
       // 区画のリポジトリで開くと、別のディストリビューションの同じパスを開き、差分の破棄もそちらに効いてしまう）
-      const repo = d?.repo == null ? this.find(pane.repoId) : this.list[d.repo];
+      const repo = d?.repo == null ? this.find(pane.repoId) : repoAt(d.repo);
       if (!repo) {
         restored.push(undefined);
         continue;

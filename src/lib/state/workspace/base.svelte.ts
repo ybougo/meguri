@@ -29,6 +29,12 @@ export abstract class WorkspaceBase {
 
   notice = $state<Notice | null>(null);
 
+  /**
+   * 裏のワークスペースの Repos（何も画面に出していない）。区画に出しているターミナルも見えていないものとして扱い、
+   * 出力があれば「新しい出力」の印を付ける
+   */
+  hidden = $state(false);
+
   /** WSL 側に GitKraken が入っているか（入っていなければメニューに出さない） */
   hasGitKraken = $state(false);
 
@@ -71,6 +77,7 @@ export abstract class WorkspaceBase {
   }
 
   visible(t: TermTab): boolean {
+    if (this.hidden) return false;
     const pane = this.pane(t.pane);
     return pane != null && pane.activeDocId == null && pane.activeTermId === t.id;
   }

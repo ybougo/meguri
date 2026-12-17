@@ -2,13 +2,20 @@
   import "$lib/components/common/tabs.css";
   import { getLanguage, setLanguage, tr } from "$lib/i18n/i18n.svelte";
   import { getTheme, setTheme, THEMES, type Theme } from "$lib/state/theme.svelte";
+  import { statusLabel } from "$lib/domain/agentStatus";
+  import type { MenuItem } from "$lib/domain/menu";
+  import { askText } from "$lib/state/confirm.svelte";
   import { baseName, gitMissingText, termsMark, type Repos } from "$lib/state/repos.svelte";
+  import type { Workspaces } from "$lib/state/workspaces.svelte";
   import type { Preferences } from "$lib/state/preferences.svelte";
-  import { closeRepo } from "$lib/state/closing";
+  import { closeRepo, closeWorkspace } from "$lib/state/closing";
   import { drag } from "$lib/state/drag.svelte";
   import StatusMark from "$lib/components/common/StatusMark.svelte";
+  import ContextMenu from "$lib/components/common/ContextMenu.svelte";
 
   interface Props {
+    workspaces: Workspaces;
+    /** 今のワークスペースのリポジトリ */
     repos: Repos;
     prefs: Preferences;
     /** 既定のディストリビューション名（distro が null のリポジトリの見出しに出す） */
@@ -17,7 +24,58 @@
     error: string;
     onopenfolder: () => void;
   }
-  let { repos, prefs, defaultDistro, error, onopenfolder }: Props = $props();
+  let { workspaces, repos, prefs, defaultDistro, error, onopenfolder }: Props = $props();
+
+  /** ワークスペースの切り替えのメニュー（開いていなければ null） */
+  let workspaceMenu = $state<{ x: number; y: number; anchor: HTMLElement } | null>(null);
+
+  /** 裏のワークスペースのターミナルの印（いちばん急ぎのもの。切り替えのボタンに出す） */
+  const backgroundMark = $derived(
+    termsMark(
+      workspaces.opened
+        .filter((w) => w.id !== workspaces.currentId)
+        .flatMap((w) => w.repos.list.flatMap((r) => r.groups.flatMap((g) => g.terms))),
+    ),
+  );
+
+  function toggleWorkspaceMenu(anchor: HTMLElement) {
+    const rect = anchor.getBoundingClientRect();
+    workspaceMenu = workspaceMenu ? null : { x: rect.left, y: rect.bottom + 4, anchor };
+  }
+
+  async function renameWorkspace() {
+    const ws = workspaces.currentWorkspace;
+    const name = await askText(
+      tr("ワークスペースの名前（空にすると、開いているリポジトリの名前を出します）"),
+      workspaces.displayName(ws),
+      { ok: tr("保存") },
+    );
+    if (name !== null) workspaces.rename(ws.id, name);
+  }
+
+  const workspaceItems = $derived.by((): MenuItem[] => {
+    const current = workspaces.currentWorkspace;
+    return [
+      ...workspaces.items.map((w): MenuItem => {
+        const mark = workspaces.mark(w);
+        const status = mark.status && mark.status.state !== "idle" ? statusLabel(mark.status) : undefined;
+        return {
+          label: `${w.id === current.id ? "● " : ""}${workspaces.displayName(w)}`,
+          hint: w.id === current.id ? tr("表示中") : (status ?? (mark.unread ? tr("新しい出力") : undefined)),
+          action: () => void workspaces.switchTo(w.id),
+        };
+      }),
+      "separator",
+      { label: tr("新しいワークスペース"), action: () => workspaces.create() },
+      { label: tr("名前を変える…"), action: () => void renameWorkspace() },
+      {
+        label: tr("このワークスペースを閉じる…"),
+        danger: true,
+        disabled: workspaces.items.length < 2,
+        action: () => void closeWorkspace(workspaces, current),
+      },
+    ];
+  });
 
   const THEME_ICONS: Record<Theme, string> = { system: "◐", light: "☀", dark: "☾" };
   function themeLabel(t: Theme): string {
@@ -52,6 +110,19 @@
 </script>
 
 <nav class="tabs repo-tabs" bind:this={tabsEl}>
+  <button
+    class="workspace"
+    class:open={workspaceMenu !== null}
+    aria-haspopup="menu"
+    aria-expanded={workspaceMenu !== null}
+    disabled={!prefs.loaded}
+    title={tr("ワークスペース（開いているリポジトリと区画の並びの組）を切り替える")}
+    onclick={(e) => toggleWorkspaceMenu(e.currentTarget)}
+  >
+    <StatusMark status={backgroundMark.status} unread={backgroundMark.unread} />
+    <span class="label">{workspaces.displayName(workspaces.currentWorkspace)}</span>
+    <span class="caret">▾</span>
+  </button>
   {#each repos.list as r (r.id)}
     {@const mark = termsMark(r.groups.flatMap((g) => g.terms))}
     {@const warning = r.error || r.fetchError || gitMissingText(r, r.distro ?? defaultDistro ?? "")}
@@ -118,10 +189,49 @@
     <option value="en" lang="en">English</option>
   </select>
 </nav>
+{#if workspaceMenu}
+  <ContextMenu
+    x={workspaceMenu.x}
+    y={workspaceMenu.y}
+    anchor={workspaceMenu.anchor}
+    items={workspaceItems}
+    onclose={() => (workspaceMenu = null)}
+  />
+{/if}
 
 <style>
   .repo-tabs {
     background: var(--panel-2);
+  }
+  /* ワークスペースの切り替え（タブの列の左端） */
+  .workspace {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: center;
+    align-self: center;
+    gap: 5px;
+    min-width: 0;
+    max-width: 200px;
+    margin: 0 6px 3px 0;
+    padding: 1px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--panel);
+    color: var(--text);
+    font-size: 12px;
+  }
+  .workspace.open {
+    border-color: var(--accent);
+  }
+  .workspace .label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .caret {
+    flex: none;
+    color: var(--muted);
+    font-size: 10px;
   }
   /* フォーカスしていない区画に出しているリポジトリ */
   .tab.shown {

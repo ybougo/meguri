@@ -1,0 +1,372 @@
+import { describe, expect, it, vi } from "vitest";
+import type { RepoStatus } from "$lib/ipc/git";
+import type { AppSettings } from "$lib/ipc/settings";
+import { Repos, type WorkspaceBackend } from "$lib/state/repos.svelte";
+import { Workspaces } from "$lib/state/workspaces.svelte";
+
+/** バックエンドの代わり。どのフォルダも git でないフォルダとして返す */
+function fakeBackend(): WorkspaceBackend {
+  return {
+    repoStatus: vi.fn(async (): Promise<RepoStatus> => ({ kind: "not_git" })),
+    repoFetch: vi.fn(async () => true),
+    repoOp: vi.fn(async () => ""),
+    openInGitKraken: vi.fn(async () => {}),
+    gitChanges: vi.fn(async () => []),
+    gitPrepareDiscard: vi.fn(async () => ""),
+    gitDiscard: vi.fn(async () => {}),
+    revealInExplorer: vi.fn(async () => {}),
+    writeText: vi.fn(async () => {}),
+    alertUnseen: vi.fn(),
+  };
+}
+
+function newWorkspaces() {
+  const workspaces = new Workspaces(() => new Repos(fakeBackend()));
+  workspaces.setDefaults("Ubuntu", "/home/me");
+  return workspaces;
+}
+
+/** 保存した設定（ワークスペースに関わるところ以外は既定値） */
+function settings(part: Partial<AppSettings>): AppSettings {
+  return {
+    repos: [],
+    active: null,
+    layout: null,
+    workspaces: [],
+    workspace: null,
+    language: "ja",
+    theme: "system",
+    fetch_interval_min: 0,
+    sidebar_mode: "branch",
+    sidebar_hidden: false,
+    sidebar_width: 300,
+    diff_mode: "split",
+    agent_cli: "claude",
+    terminal_presets: [],
+    ...part,
+  };
+}
+
+const terms = (repos: Repos) => repos.list.flatMap((r) => r.groups.flatMap((g) => g.terms));
+
+describe("ワークスペース", () => {
+  it("新しいワークスペースに切り替えても、前のワークスペースのターミナルは裏で動き続ける", async () => {
+    const workspaces = newWorkspaces();
+    const first = workspaces.current;
+    await first.open({ distro: null, path: "/a" });
+    expect(terms(first)).toHaveLength(1);
+
+    const created = workspaces.create();
+    expect(workspaces.currentId).toBe(created.id);
+    expect(workspaces.current).not.toBe(first);
+    expect(workspaces.current.list).toHaveLength(0);
+    expect(workspaces.opened.map((w) => w.repos)).toEqual([first, workspaces.current]);
+    expect(terms(first).every((t) => !t.exited)).toBe(true);
+
+    await workspaces.switchTo(workspaces.items[0].id);
+    expect(workspaces.current).toBe(first);
+  });
+
+  it("名前を付けなければ、開いているリポジトリの名前をつないで出す", async () => {
+    const workspaces = newWorkspaces();
+    const ws = workspaces.currentWorkspace;
+    expect(workspaces.displayName(ws)).toBe("Empty workspace");
+    for (const path of ["/r/a", "/r/b", "/r/c", "/r/d"]) await workspaces.current.open({ distro: null, path });
+    expect(workspaces.displayName(ws)).toBe("a + b + c + …");
+    workspaces.rename(ws.id, "  仕事 A ");
+    expect(workspaces.displayName(ws)).toBe("仕事 A");
+    workspaces.rename(ws.id, "");
+    expect(workspaces.displayName(ws)).toBe("a + b + c + …");
+  });
+
+  it("保存する形には全部のワークスペースを書き、今のものは repos・active・layout にも書く", async () => {
+    const workspaces = newWorkspaces();
+    await workspaces.current.open({ distro: null, path: "/a" });
+    workspaces.rename(workspaces.currentWorkspace.id, "A");
+    workspaces.create();
+    await workspaces.current.open({ distro: null, path: "/b" });
+
+    const saved = workspaces.entries();
+    expect(saved.workspace).toBe(1);
+    expect(saved.workspaces.map((w) => [w.name, w.repos.map((r) => r.path)])).toEqual([
+      ["A", ["/a"]],
+      ["", ["/b"]],
+    ]);
+    expect(saved.repos).toEqual(saved.workspaces[1].repos);
+    expect(saved.layout).toEqual(saved.workspaces[1].layout);
+  });
+
+  it("開き直すときは今のワークスペースだけを開き、ほかは切り替えたときに保存した中身で開く", async () => {
+    const workspaces = newWorkspaces();
+    const layout = (path: string) => ({ root: { pane: { repo: 0, path, terms: 1, docs: [] } }, focused: 0 });
+    await workspaces.restore(
+      settings({
+        workspaces: [
+          { name: "A", repos: [{ distro: null, path: "/a", selected: null }], active: 0, layout: layout("/a") },
+          { name: "B", repos: [{ distro: null, path: "/b", selected: null }], active: 0, layout: layout("/b") },
+        ],
+        workspace: 1,
+      }),
+    );
+    expect(workspaces.displayName(workspaces.currentWorkspace)).toBe("B");
+    expect(workspaces.opened.map((w) => w.name)).toEqual(["B"]);
+    expect(workspaces.current.list.map((r) => r.path)).toEqual(["/b"]);
+
+    // 開いていないワークスペースは、保存した中身のまま保存する
+    expect(workspaces.entries().workspaces[0].layout).toEqual(layout("/a"));
+
+    await workspaces.switchTo(workspaces.items[0].id);
+    expect(workspaces.current.list.map((r) => r.path)).toEqual(["/a"]);
+    expect(terms(workspaces.current)).toHaveLength(1);
+    expect(workspaces.opened.map((w) => w.name)).toEqual(["A", "B"]);
+  });
+
+  it("設定を読み込む前に開いたものは、最後に表示していたワークスペースに残す", async () => {
+    const workspaces = newWorkspaces();
+    const initial = workspaces.currentWorkspace;
+    const before = workspaces.current;
+    await before.open({ distro: null, path: "/x" });
+    const term = terms(before)[0];
+
+    await workspaces.restore(
+      settings({
+        workspaces: [
+          { name: "A", repos: [{ distro: null, path: "/a", selected: null }], active: 0, layout: null },
+          { name: "B", repos: [{ distro: null, path: "/b", selected: null }], active: 0, layout: null },
+        ],
+        workspace: 1,
+      }),
+    );
+    expect(workspaces.items.map((w) => w.name)).toEqual(["A", "B"]);
+    expect(workspaces.currentWorkspace.id).toBe(initial.id);
+    expect(workspaces.current).toBe(before);
+    expect(workspaces.current.list.map((r) => r.path).sort()).toEqual(["/b", "/x"]);
+    expect(terms(before)).toContain(term);
+    expect(term.exited).toBe(false);
+  });
+
+  it("ワークスペースを持たない古い設定は、repos・active・layout を 1 つ目にする", async () => {
+    const workspaces = newWorkspaces();
+    await workspaces.restore(settings({ repos: [{ distro: null, path: "/a", selected: null }], active: 0 }));
+    expect(workspaces.items).toHaveLength(1);
+    expect(workspaces.current.list.map((r) => r.path)).toEqual(["/a"]);
+  });
+
+  it("今のワークスペースを閉じたら隣に切り替え、最後の 1 つは閉じない", async () => {
+    const workspaces = newWorkspaces();
+    const first = workspaces.currentWorkspace;
+    const second = workspaces.create();
+    workspaces.remove(second.id);
+    expect(workspaces.items.map((w) => w.id)).toEqual([first.id]);
+    expect(workspaces.currentId).toBe(first.id);
+    workspaces.remove(first.id);
+    expect(workspaces.items).toHaveLength(1);
+  });
+
+  it("裏に回したワークスペースでは、区画に出していたターミナルの出力も新しい出力として印を付け、戻ったら消す", async () => {
+    const workspaces = newWorkspaces();
+    const first = workspaces.current;
+    await first.open({ distro: null, path: "/a" });
+    const repo = first.list[0];
+    const term = repo.groups[0].terms[0];
+    first.markUnread(repo.id, repo.groups[0].path, term.id);
+    expect(term.unread).toBe(false);
+
+    workspaces.create();
+    expect(first.visible(term)).toBe(false);
+    first.markUnread(repo.id, repo.groups[0].path, term.id);
+    expect(term.unread).toBe(true);
+
+    await workspaces.switchTo(workspaces.items[0].id);
+    expect(first.visible(term)).toBe(true);
+    expect(term.unread).toBe(false);
+  });
+
+  it("同じリポジトリを複数のワークスペースで開いていても、自動 fetch は 1 回だけにして結果を両方に写す", async () => {
+    const backend = fakeBackend();
+    backend.repoStatus = vi.fn(async (): Promise<RepoStatus> => ({
+      kind: "repo",
+      common_dir: "/a/.git",
+      toplevel: "/a",
+      worktrees: [],
+      branches: [],
+      remote_branches: [],
+      stashes: [],
+    }));
+    const workspaces = new Workspaces(() => new Repos(backend));
+    workspaces.setDefaults("Ubuntu", "/home/me");
+    const first = workspaces.current;
+    await first.open({ distro: null, path: "/a" });
+    workspaces.create();
+    const second = workspaces.current;
+    // 既定のディストリビューションを名前で書いても同じリポジトリ
+    await second.open({ distro: "Ubuntu", path: "/a" });
+
+    await workspaces.fetchDue(5);
+    expect(backend.repoFetch).toHaveBeenCalledTimes(1);
+    expect(first.list[0].fetchedAt).not.toBeNull();
+    expect(second.list[0].fetchedAt).toBe(first.list[0].fetchedAt);
+
+    // 間隔を過ぎていなければ、どちらも fetch しない
+    await workspaces.fetchDue(5);
+    expect(backend.repoFetch).toHaveBeenCalledTimes(1);
+
+    // fetch した後に、別のワークスペースで同じリポジトリを開いても fetch し直さず、結果を写す
+    workspaces.create();
+    const third = workspaces.current;
+    await third.open({ distro: null, path: "/a" });
+    expect(third.list[0].fetchedAt).toBeNull();
+    await workspaces.fetchDue(5);
+    expect(backend.repoFetch).toHaveBeenCalledTimes(1);
+    expect(third.list[0].fetchedAt).toBe(first.list[0].fetchedAt);
+
+    // どれかのタブで fetch している最中なら、間隔を過ぎていてもほかのタブから fetch しない
+    for (const r of [first, second, third]) r.list[0].fetchedAt = 0;
+    third.list[0].fetching = true;
+    await workspaces.fetchDue(5);
+    expect(backend.repoFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("先の fetch を待つ間に閉じたワークスペースのリポジトリは fetch しない", async () => {
+    const backend = fakeBackend();
+    backend.repoStatus = vi.fn(async (_distro: string | null, path: string): Promise<RepoStatus> => ({
+      kind: "repo",
+      common_dir: `${path}/.git`,
+      toplevel: path,
+      worktrees: [],
+      branches: [],
+      remote_branches: [],
+      stashes: [],
+    }));
+    let finish = () => {};
+    backend.repoFetch = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finish = () => resolve(true);
+        }),
+    );
+    const workspaces = new Workspaces(() => new Repos(backend));
+    workspaces.setDefaults("Ubuntu", "/home/me");
+    await workspaces.current.open({ distro: null, path: "/a" });
+    const closing = workspaces.create();
+    await workspaces.current.open({ distro: null, path: "/b" });
+
+    const running = workspaces.fetchDue(5);
+    await vi.waitFor(() => expect(backend.repoFetch).toHaveBeenCalledTimes(1));
+    workspaces.remove(closing.id);
+    finish();
+    await running;
+    expect(backend.repoFetch).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(backend.repoFetch).mock.calls[0][1]).toBe("/a");
+  });
+
+  it("fetch を始めたタブのワークスペースを閉じても、終わるまで残った側から fetch し直さず、終われば結果を写す", async () => {
+    const backend = fakeBackend();
+    backend.repoStatus = vi.fn(async (): Promise<RepoStatus> => ({
+      kind: "repo",
+      common_dir: "/a/.git",
+      toplevel: "/a",
+      worktrees: [],
+      branches: [],
+      remote_branches: [],
+      stashes: [],
+    }));
+    let finish = () => {};
+    backend.repoFetch = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finish = () => resolve(true);
+        }),
+    );
+    const workspaces = new Workspaces(() => new Repos(backend));
+    workspaces.setDefaults("Ubuntu", "/home/me");
+    const starter = workspaces.currentWorkspace;
+    await workspaces.current.open({ distro: null, path: "/a" });
+    // いちばん新しく fetch したタブから fetch するので、閉じる側が fetch を始めるようにする
+    workspaces.current.list[0].fetchedAt = 1;
+    workspaces.create();
+    const rest = workspaces.current;
+    await rest.open({ distro: null, path: "/a" });
+
+    const first = workspaces.fetchDue(5);
+    await vi.waitFor(() => expect(backend.repoFetch).toHaveBeenCalledTimes(1));
+    workspaces.remove(starter.id);
+    // 次の周期: 始めたタブはもうないが、終わるまで fetch しない
+    await workspaces.fetchDue(5);
+    expect(backend.repoFetch).toHaveBeenCalledTimes(1);
+    finish();
+    await first;
+    expect(rest.list[0].fetchedAt).toBeGreaterThan(1);
+    await workspaces.fetchDue(5);
+    expect(backend.repoFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("自動 fetch の結果は、終わった時点で同じリポジトリを開いているタブのうち、記録が古いものにだけ写す", async () => {
+    const backend = fakeBackend();
+    backend.repoStatus = vi.fn(async (): Promise<RepoStatus> => ({
+      kind: "repo",
+      common_dir: "/a/.git",
+      toplevel: "/a",
+      worktrees: [],
+      branches: [],
+      remote_branches: [],
+      stashes: [],
+    }));
+    const pending: (() => void)[] = [];
+    backend.repoFetch = vi.fn(() => new Promise<boolean>((resolve) => pending.push(() => resolve(true))));
+    let clock = 1_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => clock);
+    try {
+      const workspaces = new Workspaces(() => new Repos(backend));
+      workspaces.setDefaults("Ubuntu", "/home/me");
+      const starter = workspaces.currentWorkspace;
+      await workspaces.current.open({ distro: null, path: "/a" });
+      workspaces.create();
+      const manual = workspaces.current;
+      await manual.open({ distro: null, path: "/a" });
+
+      const auto = workspaces.fetchDue(5);
+      await vi.waitFor(() => expect(backend.repoFetch).toHaveBeenCalledTimes(1));
+      const autoAt = clock;
+      // 自動 fetch の間に、別のワークスペースで手で fetch して先に終える
+      clock += 1000;
+      const byHand = manual.fetch(manual.list[0].id);
+      await vi.waitFor(() => expect(backend.repoFetch).toHaveBeenCalledTimes(2));
+      pending[1]();
+      await byHand;
+      // さらに別のワークスペースで同じリポジトリを開き、自動 fetch を始めたワークスペースを閉じる
+      workspaces.create();
+      const late = workspaces.current;
+      await late.open({ distro: null, path: "/a" });
+      workspaces.remove(starter.id);
+      pending[0]();
+      await auto;
+
+      expect(manual.list[0].fetchedAt).toBe(autoAt + 1000);
+      expect(late.list[0].fetchedAt).toBe(autoAt);
+      // 結果が届いているので、間隔を過ぎるまで fetch し直さない
+      await workspaces.fetchDue(5);
+      expect(backend.repoFetch).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("対応待ちのターミナルはワークスペースをまたいで並べ、ほかのワークスペースのものに移ると切り替える", async () => {
+    const workspaces = newWorkspaces();
+    const first = workspaces.current;
+    await first.open({ distro: null, path: "/a" });
+    const repo = first.list[0];
+    const term = repo.groups[0].terms[0];
+    first.setStatus(repo.id, repo.groups[0].path, term.id, { state: "blocked", kind: "permission" });
+
+    workspaces.create();
+    const blocked = workspaces.blockedTerminals;
+    expect(blocked.map((b) => b.term.id)).toEqual([term.id]);
+    expect(workspaces.mark(workspaces.items[0]).status?.state).toBe("blocked");
+
+    workspaces.nextBlockedTerminal();
+    expect(workspaces.current).toBe(first);
+    expect(first.focusedPane?.activeTermId).toBe(term.id);
+  });
+});

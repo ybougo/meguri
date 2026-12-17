@@ -342,4 +342,60 @@ export const english = {
   正規表現: "Use regular expression",
   "前へ（Shift+Enter）": "Previous (Shift+Enter)",
   "次へ（Enter）": "Next (Enter)",
+
+  // ワークスペース
+  空のワークスペース: "Empty workspace",
+  ワークスペースを開き直せません: "Unable to reopen the workspace",
+  "ワークスペース「{0}」を閉じて、一覧から消しますか？": 'Close workspace "{0}" and remove it from the list?',
+  "・動いているターミナル {0} 個も止まります": "- {0} running terminals will stop",
+  "・保存していない変更のあるファイルが {0} 個あります": "- {0} files have unsaved changes",
+  "ワークスペースの名前（空にすると、開いているリポジトリの名前を出します）":
+    "Workspace name (leave empty to show the names of its repositories)",
+  表示中: "Current",
+  新しいワークスペース: "New workspace",
+  "名前を変える…": "Rename…",
+  "このワークスペースを閉じる…": "Close this workspace…",
+  "ワークスペース（開いているリポジトリと区画の並びの組）を切り替える":
+    "Switch workspaces (sets of open repositories and pane layouts)",
+  // worktree の作成
+  "branch 名を入力してください。": "Enter a branch name.",
+  "branch 名に使えない文字や形が含まれています。":
+    "The branch name contains characters or patterns Git does not allow.",
+  "作る場所は WSL の絶対パス（/ で始まるもの）で入力してください。":
+    "Enter the location as an absolute WSL path (starting with /).",
+  "作る場所に \\ や制御文字は使えません。": "The location cannot contain \\ or control characters.",
+  "作る場所に .. は使えません。": 'The location cannot contain "..".',
+  "branch「{0}」は worktree {1} で使っています。": 'Branch "{0}" is already checked out in worktree {1}.',
+  "{0}（{1} から新しく作る）": "{0} (create it from {1})",
+  "{0}（{1} を追跡する branch を作る）": "{0} (create it to track {1})",
+  "{0}（手元にある branch を使う）": "{0} (use the existing local branch)",
+  "この git のリポジトリ（{0}）に新しい worktree を作り、開発を始められる状態にしてください。":
+    "Create a new worktree for this Git repository ({0}) and get it ready for development. ",
+  "作る場所: {0}。branch: {1}。": "Location: {0}. Branch: {1}. ",
+  "(1) リポジトリに worktree を作るスクリプトや手順（bin/ や scripts/ のスクリプト、README・AGENTS.md・CLAUDE.md などの説明）があれば、それに従って作ってください。なければ git worktree add で作ってください。":
+    "(1) If the repository has a script or instructions for creating worktrees (scripts in bin/ or scripts/, or notes in README, AGENTS.md, CLAUDE.md, and so on), follow them. Otherwise, use git worktree add. ",
+  "(2) 作った worktree で、開発に要る準備をしてください（依存のインストール、.env などの設定ファイルの用意、DB やポートをほかの worktree とぶつからないように分けるなど）。手順書にあることを優先し、書かれていないことは推測で大きく変えないでください。":
+    "(2) In the new worktree, set up what development needs (install dependencies, prepare config files such as .env, and give it its own database and ports so it does not collide with other worktrees). Prefer the documented steps, and do not make large changes based on guesses. ",
+  "(3) 途中で失敗したら、そこまでに作ったもの（worktree・branch・DB など）を挙げて、消すかどうかを私に確認してください。確認せずに消さないでください。":
+    "(3) If something fails, list what you created so far (worktree, branch, database, and so on) and ask me whether to remove it. Do not remove anything without asking. ",
+  "(4) 終わったら、何をしたかと、その worktree で開発を始める方法を短く教えてください。":
+    "(4) When you finish, briefly tell me what you did and how to start working in the worktree. ",
+  "追加の指示: {0}": "Additional instructions: {0}",
+  "{0} に worktree の作成を頼みました: {1}": "Asked {0} to create a worktree: {1}",
+  "この branch で worktree を作る…": "Create a worktree for this branch…",
+  "AI に頼む": "Ask AI",
+  "作成元（branch またはコミット）を入力してください。": "Enter the branch or commit to start from.",
+  "そこにはもう worktree があります。": "A worktree already exists there.",
+  "worktree を作る": "Create a worktree",
+  "作成と環境構築（依存のインストールなど）を AI に頼みます。メインの worktree の新しいターミナルで CLI を起動し、依頼文を渡します。リポジトリに作成スクリプトや手順書があれば、それに従うよう頼みます。":
+    "An AI agent creates the worktree and sets it up (installing dependencies and so on). Meguri starts the CLI in a new terminal in the main worktree and passes it the request. If the repository has a creation script or instructions, the agent is asked to follow them.",
+  "手元にある branch を使います": "Uses the existing local branch",
+  "{0} を追跡する branch を作ります": "Creates a branch that tracks {0}",
+  "新しい branch を作ります": "Creates a new branch",
+  "作成元（branch またはコミット）": "Start from (branch or commit)",
+  作る場所: "Location",
+  "頼む CLI": "CLI",
+  "追加の指示（任意）": "Additional instructions (optional)",
+  "例: DB は worktree ごとに別の名前で作る": "Example: give each worktree its own database name",
+  "worktree を作る（作成と環境構築を AI に頼む）": "Create a worktree (an AI agent creates and sets it up)",
 };

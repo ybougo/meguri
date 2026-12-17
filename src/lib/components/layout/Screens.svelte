@@ -11,6 +11,7 @@
   import DiffView from "$lib/components/document/DiffView.svelte";
 
   interface Props {
+    /** ワークスペースの Repos。裏のワークスペース（hidden）なら何も画面に出さず、ターミナルは動かし続ける */
     repos: Repos;
     prefs: Preferences;
     geometry: PaneGeometry;
@@ -52,7 +53,7 @@
   {/each}
   {#each repos.panes as p (p.id)}
     {#each p.docs as d (d.id)}
-      {@const rect = p.activeDocId === d.id ? geometry.bodyRects[p.id] : undefined}
+      {@const rect = !repos.hidden && p.activeDocId === d.id ? geometry.bodyRects[p.id] : undefined}
       <PaneSlot {rect} onactivate={() => repos.focusPane(p.id)}>
         {#if d.kind === "file"}
           <FileView

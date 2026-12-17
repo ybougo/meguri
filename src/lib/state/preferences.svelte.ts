@@ -3,7 +3,8 @@ import { getTheme, setTheme } from "$lib/state/theme.svelte";
 import { AGENT_CLIS, type AgentCli } from "$lib/domain/agent";
 import { toDiffMode, toSidebarMode, type DiffMode, type SidebarMode } from "$lib/domain/settings";
 import type { AppSettings, RepoTerminalPresets, TerminalPreset } from "$lib/ipc/settings";
-import type { Repo, Repos } from "$lib/state/repos.svelte";
+import type { Repo } from "$lib/state/repos.svelte";
+import type { Workspaces } from "$lib/state/workspaces.svelte";
 
 /** 設定ファイルの読み書き（本物は src/lib/app/backends.ts で組み立てて渡し、テストでは差し替える） */
 export interface SettingsBackend {
@@ -12,8 +13,8 @@ export interface SettingsBackend {
   save(settings: AppSettings): Promise<void>;
 }
 
-/** 設定と一緒に保存する、開いているリポジトリと区画の並び（Repos のうち使うところだけ） */
-export type SavedWorkspace = Pick<Repos, "entries" | "sameDistro" | "defaultDistro" | "defaultHome">;
+/** 設定と一緒に保存する、ワークスペース（開いているリポジトリと区画の並び）。Workspaces のうち使うところだけ */
+export type SavedWorkspace = Pick<Workspaces, "entries" | "sameDistro" | "defaultDistro" | "defaultHome">;
 
 /** 左の一覧の幅の下限（px） */
 export const SIDEBAR_MIN = 180;
@@ -23,7 +24,7 @@ const SAVE_DELAY_MS = 500;
 
 /**
  * 画面の設定（左の一覧・差分の形・エージェントの CLI・起動プリセットなど）と、設定ファイルへの保存。
- * 開いているリポジトリと区画の並びは Repos から取って一緒に保存する。設定ファイルは SettingsBackend を通して読み書きする
+ * ワークスペース（開いているリポジトリと区画の並び）は Workspaces から取って一緒に保存する。設定ファイルは SettingsBackend を通して読み書きする
  */
 export class Preferences {
   /** 自動 fetch の間隔（分）。0 なら自動では fetch しない */

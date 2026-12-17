@@ -22,6 +22,7 @@
   import BranchList, { newBranchListView } from "$lib/components/sidebar/BranchList.svelte";
   import WorktreeList from "$lib/components/sidebar/WorktreeList.svelte";
   import GitMissing from "$lib/components/sidebar/GitMissing.svelte";
+  import WorktreeCreate from "$lib/components/sidebar/WorktreeCreate.svelte";
   import SidebarHeader from "$lib/components/sidebar/SidebarHeader.svelte";
 
   interface Props {
@@ -41,6 +42,8 @@
   let { repos, repo, mode, onmode, onhide, now, agentCli, onagentcli, searchFocus }: Props = $props();
 
   let menu = $state<MenuState | null>(null);
+  /** worktree を作るダイアログ（最初に入れておく branch 名）。閉じていれば null */
+  let creating = $state<{ repo: Repo; branch: string; remote: string | null } | null>(null);
   /** branch モードの絞り込みと欄の開閉。モードやリポジトリを切り替えても残す */
   let branchView = $state(newBranchListView());
   /** 変更の一覧で比べるもの（HEAD・ブランチ）。モードやリポジトリを切り替えても残す */
@@ -100,6 +103,7 @@
     {now}
     {onmode}
     onfetch={() => repos.fetch(repo.id)}
+    oncreateworktree={() => (creating = { repo, branch: "", remote: null })}
     {onhide}
   />
   {#if repo.error}<p class="error" title={repo.error}>{repo.error}</p>{/if}
@@ -166,7 +170,15 @@
       bind:scope={changesScope}
     />
   {:else if isGit && mode === "branch"}
-    <BranchList {repos} {repo} {current} {now} onmenu={openMenu} bind:view={branchView} />
+    <BranchList
+      {repos}
+      {repo}
+      {current}
+      {now}
+      onmenu={openMenu}
+      oncreateworktree={(branch, remote) => (creating = { repo, branch, remote })}
+      bind:view={branchView}
+    />
   {:else}
     <WorktreeList {repos} {repo} {now} onmenu={openMenu} menuOpen={menu !== null} />
   {/if}
@@ -174,6 +186,20 @@
 
 {#if menu}
   <ContextMenu x={menu.x} y={menu.y} items={menu.items} onclose={() => (menu = null)} />
+{/if}
+{#if creating}
+  {@const target = creating.repo}
+  <WorktreeCreate
+    repo={target}
+    initialBranch={creating.branch}
+    initialRemote={creating.remote}
+    {agentCli}
+    onsubmit={(request, cli) => {
+      onagentcli(cli);
+      repos.askToCreateWorktree(target.id, request, cli);
+    }}
+    onclose={() => (creating = null)}
+  />
 {/if}
 
 <style>

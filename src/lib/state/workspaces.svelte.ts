@@ -1,0 +1,319 @@
+import { tr } from "$lib/i18n/i18n.svelte";
+import type { AgentStatus } from "$lib/domain/agentStatus";
+import type { SavedLayout } from "$lib/domain/layout";
+import type { AppSettings, AppWorkspace, RepoEntry } from "$lib/ipc/settings";
+import { baseName, termsMark, type Repo, type Repos, type TermGroup, type TermTab } from "$lib/state/repos.svelte";
+
+/** ワークスペースの名前の候補に並べるリポジトリの数（多いときは残りを省く） */
+const NAME_REPOS = 3;
+
+/** 保存した中身（開いているリポジトリ・最後に表示していたリポジトリ・区画の並び） */
+export interface WorkspaceContent {
+  repos: RepoEntry[];
+  active: number | null;
+  layout: SavedLayout | null;
+}
+
+/** ワークスペース 1 つ（開いているリポジトリと区画の並びの組） */
+export interface Workspace {
+  id: number;
+  /** 付けた名前。空なら、開いているリポジトリの名前から作ったものを出す */
+  name: string;
+  /** 開いた（ターミナルや状態を持っている）ワークスペースの Repos。まだ開いていなければ null */
+  repos: Repos | null;
+  /**
+   * Repos を開き直し終えた。終わるまでは saved を保存する（開き直している途中の、区画の並びがまだない状態で
+   * 上書きしないように）。開き直せなかったときも saved を保存し続ける
+   */
+  restored: boolean;
+  /** 保存した中身（開く前と、開き直し終えるまで使う） */
+  saved: WorkspaceContent;
+}
+
+/** 対応を待っているターミナル（どのワークスペースのものか） */
+export interface BlockedTerminal {
+  workspace: Workspace;
+  repo: Repo;
+  group: TermGroup;
+  term: TermTab;
+}
+
+const EMPTY: WorkspaceContent = { repos: [], active: null, layout: null };
+
+/**
+ * ワークスペース（仕事ごとに使うリポジトリの組）。ワークスペースごとに Repos を 1 つ持ち、切り替えると画面に出す
+ * Repos を入れ替える。裏に回ったワークスペースのターミナルは動き続ける。中身を変えると、今のワークスペースに
+ * そのまま保存する。まだ開いていないワークスペース（起動してから一度も切り替えていないもの）は、保存した中身だけを
+ * 持っておき、切り替えたときに開き直す
+ */
+export class Workspaces {
+  items = $state<Workspace[]>([]);
+  currentId = $state(0);
+
+  /** 既定のディストリビューション名（distro が null のリポジトリと同じものか比べるのに使う） */
+  defaultDistro: string | null = null;
+  /** 既定のディストリビューションのホームの絶対パス */
+  defaultHome: string | null = null;
+  /** WSL 側に GitKraken が入っているか */
+  private gitKraken = false;
+  private nextId = 1;
+  /**
+   * 自動 fetch している最中のリポジトリ（ディストリビューションと共通の .git の組）。fetch を始めたタブのワークスペースを
+   * 閉じても、終わるまで同じリポジトリを fetch し直さないよう、タブとは別に持つ
+   */
+  // 中身を画面に出さないので、変化を追う SvelteSet にはしない
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  private readonly fetchingKeys = new Set<string>();
+  private readonly createRepos: () => Repos;
+
+  /** 設定を保存したいときに呼ばれる */
+  onchange: () => void = () => {};
+
+  constructor(createRepos: () => Repos) {
+    this.createRepos = createRepos;
+    const first = this.add("", EMPTY);
+    this.open(first);
+    first.restored = true;
+    this.setCurrent(first.id);
+  }
+
+  get currentWorkspace(): Workspace {
+    return this.items.find((w) => w.id === this.currentId) ?? this.items[0];
+  }
+
+  /** 今のワークスペースの Repos（今のワークスペースは必ず開いている） */
+  get current(): Repos {
+    const ws = this.currentWorkspace;
+    return ws.repos ?? this.open(ws);
+  }
+
+  /** 開いているワークスペース（画面にターミナルなどを置くもの） */
+  get opened(): (Workspace & { repos: Repos })[] {
+    return this.items.filter((w): w is Workspace & { repos: Repos } => w.repos !== null);
+  }
+
+  setDefaults(distro: string | null, home: string | null) {
+    this.defaultDistro = distro;
+    this.defaultHome = home;
+    for (const w of this.opened) {
+      w.repos.defaultDistro = distro;
+      w.repos.defaultHome = home;
+    }
+  }
+
+  setGitKraken(available: boolean) {
+    this.gitKraken = available;
+    for (const w of this.opened) w.repos.hasGitKraken = available;
+  }
+
+  sameDistro(a: string | null, b: string | null): boolean {
+    return (a ?? this.defaultDistro) === (b ?? this.defaultDistro);
+  }
+
+  /** 出す名前。名前を付けていなければ、開いているリポジトリの名前をつなぐ（空なら「空のワークスペース」） */
+  displayName(ws: Workspace): string {
+    if (ws.name.trim()) return ws.name.trim();
+    const paths = ws.repos ? ws.repos.list.map((r) => r.path) : ws.saved.repos.map((r) => r.path);
+    if (paths.length === 0) return tr("空のワークスペース");
+    const names = paths.slice(0, NAME_REPOS).map(baseName).join(" + ");
+    return paths.length > NAME_REPOS ? `${names} + …` : names;
+  }
+
+  /** ワークスペースのターミナルのうち、いちばん急ぎの状態と、見ていない出力があるか */
+  mark(ws: Workspace): { status: AgentStatus | null; unread: boolean } {
+    return termsMark(ws.repos?.list.flatMap((r) => r.groups.flatMap((g) => g.terms)) ?? []);
+  }
+
+  /**
+   * 保存したワークスペースを開き直す。保存したものがなければ（古い設定）、repos・active・layout を 1 つ目にする。
+   * 設定を読み込むまでの間に今のワークスペースで開いたもの（フォルダやターミナル）を消さないよう、今のワークスペースを
+   * そのまま、最後に表示していたワークスペースとして開き直す（開き直す Repos が、開いていたものを残して並べる）。
+   * ワークスペースの作成や切り替えは、呼ぶ側で、これが終わるまで止めておく
+   */
+  async restore(settings: AppSettings) {
+    const saved: AppWorkspace[] =
+      settings.workspaces.length > 0
+        ? settings.workspaces
+        : [{ name: "", repos: settings.repos, active: settings.active, layout: settings.layout }];
+    const requested = settings.workspaces.length > 0 ? (settings.workspace ?? 0) : 0;
+    const index = Math.min(Math.max(0, requested), saved.length - 1);
+    const keep = this.currentWorkspace;
+    this.items = saved.map((w, i) => {
+      const content = { repos: w.repos, active: w.active, layout: w.layout };
+      if (i !== index) return this.add(w.name, content, false);
+      keep.name = w.name;
+      keep.saved = content;
+      keep.restored = false;
+      return keep;
+    });
+    this.setCurrent(keep.id);
+    await this.restoreWorkspace(keep);
+  }
+
+  /** ワークスペースに切り替える。まだ開いていなければ、保存した中身を開き直す */
+  async switchTo(id: number) {
+    const ws = this.items.find((w) => w.id === id);
+    if (!ws || ws.id === this.currentId) return;
+    this.setCurrent(ws.id);
+    this.onchange();
+    if (!ws.repos) {
+      await this.restoreWorkspace(ws).catch((e) => this.current.notifyError(tr("ワークスペースを開き直せません"), e));
+      return;
+    }
+    // 画面に戻ったターミナルは見たものとする（区画に出したときと同じ）
+    for (const t of ws.repos.list.flatMap((r) => r.groups.flatMap((g) => g.terms))) {
+      if (ws.repos.visible(t)) t.unread = false;
+    }
+    // 裏にあった間の変化（エージェントのコミットなど）を取り直す
+    const shown = ws.repos.panes.map((p) => p.repoId);
+    for (const repoId of shown.filter((id, i) => shown.indexOf(id) === i)) void ws.repos.refresh(repoId);
+  }
+
+  /** 空のワークスペースを作って切り替える */
+  create(): Workspace {
+    const ws = this.add("", EMPTY);
+    this.open(ws);
+    ws.restored = true;
+    void this.switchTo(ws.id);
+    return ws;
+  }
+
+  /** 名前を付け直す。空にすると、開いているリポジトリの名前から作ったものに戻る */
+  rename(id: number, name: string) {
+    const ws = this.items.find((w) => w.id === id);
+    if (!ws) return;
+    ws.name = name.trim();
+    this.onchange();
+  }
+
+  /**
+   * ワークスペースを閉じる（一覧から消す。中のターミナルも止まる。確認は呼ぶ側で）。今のワークスペースなら、
+   * 隣のワークスペースに切り替える。最後の 1 つは閉じない
+   */
+  remove(id: number) {
+    const i = this.items.findIndex((w) => w.id === id);
+    if (i < 0 || this.items.length < 2) return;
+    if (this.currentId === id) void this.switchTo(this.items[i + 1 < this.items.length ? i + 1 : i - 1].id);
+    this.items.splice(i, 1);
+    this.onchange();
+  }
+
+  /** 対応を待っているターミナルを、ワークスペース・リポジトリ・worktree・タブの順に並べる */
+  get blockedTerminals(): BlockedTerminal[] {
+    return this.opened.flatMap((workspace) =>
+      workspace.repos.blockedTerminals.map(({ repo, group, term }) => ({ workspace, repo, group, term })),
+    );
+  }
+
+  /** 対応を待っているターミナルに移る（ほかのワークスペースのものなら、そこに切り替える） */
+  jumpToBlockedTerminal(blocked: BlockedTerminal) {
+    void this.switchTo(blocked.workspace.id);
+    blocked.workspace.repos?.jumpToBlockedTerminal(blocked.term.id);
+  }
+
+  /** 今のターミナルの次に並ぶ対応待ちへ移る。末尾から先頭へ戻る（ほかのワークスペースのものも含める） */
+  nextBlockedTerminal() {
+    const blocked = this.blockedTerminals;
+    if (blocked.length === 0) return;
+    const pane = this.current.focusedPane;
+    const current = pane?.activeDocId == null ? pane?.activeTermId : null;
+    const i = blocked.findIndex(({ term }) => term.id === current);
+    this.jumpToBlockedTerminal(blocked[(i + 1) % blocked.length]);
+  }
+
+  /**
+   * 開いているワークスペースのリポジトリを、間隔を過ぎたものから順に fetch する。同じリポジトリ（ディストリビューションと
+   * 共通の .git が同じもの）を複数のワークスペースで開いていれば、まとめてから判定する: どれかで fetch している最中なら
+   * （自動 fetch は、始めたタブのワークスペースを閉じていても、終わるまで）何もしない。いちばん新しい fetch から間隔を
+   * 過ぎていれば 1 回だけ fetch する。結果は、終わった時点で同じリポジトリを開いているタブ（fetch の間に開いたものも）
+   * のうち、記録した fetch がそれより古いものに写して状態を取り直す
+   */
+  async fetchDue(intervalMin: number) {
+    if (intervalMin <= 0) return;
+    const keys: string[] = [];
+    for (const w of this.opened) {
+      for (const repo of w.repos.list) {
+        const key = this.fetchKey(repo);
+        if (key !== null && !keys.includes(key)) keys.push(key);
+      }
+    }
+    for (const key of keys) {
+      // 前のリポジトリを fetch している間にタブやワークスペースが閉じられるので、その都度開いているものを集め直す
+      const members = this.fetchMembers(key);
+      if (members.length === 0 || this.fetchingKeys.has(key) || members.some((m) => m.repo.fetching)) continue;
+      const latest = members.reduce((a, b) => ((b.repo.fetchedAt ?? 0) > (a.repo.fetchedAt ?? 0) ? b : a));
+      const due = latest.repo.fetchedAt == null || Date.now() - latest.repo.fetchedAt >= intervalMin * 60_000;
+      if (due) {
+        this.fetchingKeys.add(key);
+        try {
+          await latest.repos.fetch(latest.repo.id, true);
+        } finally {
+          this.fetchingKeys.delete(key);
+        }
+      }
+      const from = latest.repo;
+      const others = this.fetchMembers(key).filter((m) => m.repos !== latest.repos || m.repo.id !== from.id);
+      await Promise.all(others.map((m) => m.repos.adoptFetch(m.repo.id, from)));
+    }
+  }
+
+  /** 自動 fetch でまとめる単位（ディストリビューションと共通の .git）。git のリポジトリでなければ null */
+  private fetchKey(repo: Repo): string | null {
+    if (repo.status?.kind !== "repo") return null;
+    return `${repo.distro ?? this.defaultDistro ?? ""}\0${repo.status.common_dir}`;
+  }
+
+  /** 今開いているワークスペースのタブのうち、同じ単位のもの */
+  private fetchMembers(key: string): { repos: Repos; repo: Repo }[] {
+    return this.opened.flatMap((w) =>
+      w.repos.list.filter((repo) => this.fetchKey(repo) === key).map((repo) => ({ repos: w.repos, repo })),
+    );
+  }
+
+  /** 保存する形。今のワークスペースの中身は、ワークスペースを持たない版も読めるよう repos・active・layout にも書く */
+  entries(): Pick<AppSettings, "repos" | "active" | "layout" | "workspaces" | "workspace"> {
+    const workspaces = this.items.map((ws) => ({
+      name: ws.name,
+      ...(ws.repos && ws.restored ? ws.repos.entries() : ws.saved),
+    }));
+    const i = Math.max(
+      0,
+      this.items.findIndex((w) => w.id === this.currentId),
+    );
+    const { repos, active, layout } = workspaces[i];
+    return { repos, active, layout, workspaces, workspace: i };
+  }
+
+  /** 今のワークスペースを決め、ほかの Repos を裏に回す（出力を見ていないものとして扱うように） */
+  private setCurrent(id: number) {
+    this.currentId = id;
+    for (const w of this.opened) w.repos.hidden = w.id !== id;
+  }
+
+  private add(name: string, saved: WorkspaceContent, push = true): Workspace {
+    const ws: Workspace = { id: this.nextId++, name, repos: null, restored: false, saved };
+    if (push) this.items.push(ws);
+    // 一覧に入れたもの（$state の proxy）を返す。中身を書き換えたら画面に出し直すように
+    return push ? this.items[this.items.length - 1] : ws;
+  }
+
+  /** ワークスペースの Repos を作る（中身は空） */
+  private open(ws: Workspace): Repos {
+    const repos = this.createRepos();
+    repos.defaultDistro = this.defaultDistro;
+    repos.defaultHome = this.defaultHome;
+    repos.hasGitKraken = this.gitKraken;
+    repos.onchange = () => this.onchange();
+    repos.hidden = ws.id !== this.currentId;
+    ws.repos = repos;
+    return repos;
+  }
+
+  /** 保存した中身を開き直す。開き直せなければ投げる（そのワークスペースは保存した中身を保存し続ける） */
+  private async restoreWorkspace(ws: Workspace) {
+    const repos = ws.repos ?? this.open(ws);
+    await repos.restore(ws.saved.repos, ws.saved.active, ws.saved.layout);
+    ws.restored = true;
+    this.onchange();
+  }
+}

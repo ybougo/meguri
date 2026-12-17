@@ -3,6 +3,7 @@
 //! 一部の項目が読めない（壊れた・古い版や新しい版の形）ときも、ほかの項目は残す。読めない項目だけ既定値にし、
 //! どれを捨てたかを返す（呼ぶ側は、上書きで消える前に元のファイルを退避する）。
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -10,7 +11,8 @@ use serde_json::{Map, Value};
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(default)]
 pub struct Settings {
-    /// 開いているリポジトリ（上段のタブの順）
+    /// 今のワークスペースで開いているリポジトリ（上段のタブの順）。ワークスペースを持たない版も読めるよう、
+    /// workspaces の今のものと同じ中身を書く
     pub repos: Vec<RepoEntry>,
     /// 最後に表示していたリポジトリ（repos の添字）
     pub active: Option<usize>,
@@ -34,6 +36,23 @@ pub struct Settings {
     pub terminal_presets: Vec<RepoTerminalPresets>,
     /// 区画の並び（画面側の形のまま保存する。読めなければ区画 1 つで開く）
     pub layout: Option<Value>,
+    /// ワークスペース（開いているリポジトリと区画の並びの組に名前を付けたもの）。空なら、repos・active・layout を
+    /// 1 つ目のワークスペースとして開く
+    pub workspaces: Vec<WorkspaceEntry>,
+    /// 今のワークスペース（workspaces の添字）
+    pub workspace: Option<usize>,
+}
+
+/// ワークスペース 1 つ。repos・active・layout の意味は Settings と同じ
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(default)]
+pub struct WorkspaceEntry {
+    /// 名前。空なら、開いているリポジトリの名前から作ったものを出す
+    pub name: String,
+    pub repos: Vec<RepoEntry>,
+    pub active: Option<usize>,
+    pub layout: Option<Value>,
 }
 
 impl Default for Settings {
@@ -51,6 +70,8 @@ impl Default for Settings {
             agent_cli: "claude".into(),
             terminal_presets: Vec::new(),
             layout: None,
+            workspaces: Vec::new(),
+            workspace: None,
         }
     }
 }
@@ -91,26 +112,42 @@ pub struct Loaded {
 }
 
 /// 一覧の項目のうち、1 件ずつ読み、読めないものだけを捨てるもの
-const LISTS: [&str; 2] = ["repos", "terminal_presets"];
+const LISTS: [&str; 3] = ["repos", "terminal_presets", "workspaces"];
 
 /// 設定ファイルを読む。JSON のオブジェクトとして読めなければエラー（全体を既定値にするので、呼ぶ側で退避する）
 pub fn parse(text: &str) -> Result<Loaded, String> {
     let Value::Object(file) = serde_json::from_str::<Value>(text).map_err(|e| e.to_string())? else {
         return Err("設定ファイルが JSON のオブジェクトではありません".into());
     };
-    let mut merged = match serde_json::to_value(Settings::default()) {
+    let mut dropped = Vec::new();
+    let merged = read_fields::<Settings>(file, "", &mut dropped);
+    let settings = serde_json::from_value(Value::Object(merged)).map_err(|e| e.to_string())?;
+    Ok(Loaded { settings, dropped })
+}
+
+/// 項目ごとに読み、読めない項目だけを既定値にする（設定全体と、ワークスペース 1 つ）。
+/// repos・active・layout を持つものは、リポジトリを指す添字を付け直す。prefix は dropped に書く名前の前に付ける
+fn read_fields<T: Serialize + DeserializeOwned + Default>(
+    file: Map<String, Value>,
+    prefix: &str,
+    dropped: &mut Vec<String>,
+) -> Map<String, Value> {
+    let mut merged = match serde_json::to_value(T::default()) {
         Ok(Value::Object(map)) => map,
         _ => Map::new(),
     };
-    let mut dropped = Vec::new();
-    // リポジトリの一覧から読めないものを除いて詰めたときの、元の添字 → 新しい添字
-    let mut repo_map: Option<RepoMap> = None;
+    // リポジトリ・ワークスペースの一覧から読めないものを除いて詰めたときの、元の添字 → 新しい添字
+    let mut repo_map: Option<IndexMap> = None;
     let mut repos_dropped = false;
+    let mut workspace_map: Option<IndexMap> = None;
+    let mut workspaces_dropped = false;
     for (key, value) in file {
         let value = if LISTS.contains(&key.as_str()) {
-            let (value, kept) = keep_readable(&key, value, &mut dropped);
-            if key == "repos" {
-                repo_map = kept;
+            let (value, kept) = keep_readable(&key, value, prefix, dropped);
+            match key.as_str() {
+                "repos" => repo_map = kept,
+                "workspaces" => workspace_map = kept,
+                _ => {}
             }
             value
         } else {
@@ -118,39 +155,46 @@ pub fn parse(text: &str) -> Result<Loaded, String> {
         };
         let mut trial = merged.clone();
         trial.insert(key.clone(), value);
-        if serde_json::from_value::<Settings>(Value::Object(trial.clone())).is_ok() {
+        if serde_json::from_value::<T>(Value::Object(trial.clone())).is_ok() {
             merged = trial;
         } else {
-            if key == "repos" {
-                repos_dropped = true;
+            match key.as_str() {
+                "repos" => repos_dropped = true,
+                "workspaces" => workspaces_dropped = true,
+                _ => {}
             }
-            dropped.push(key);
+            dropped.push(format!("{prefix}{key}"));
         }
     }
     // 何も除かなかったときも、範囲の外を指す添字は除く（存在しないリポジトリの区画は開けない）
-    let repo_count = merged.get("repos").and_then(Value::as_array).map_or(0, Vec::len);
-    let map = if repos_dropped {
-        RepoMap::AllDropped
-    } else {
-        repo_map.unwrap_or_else(|| RepoMap::Kept { kept: (0..repo_count).collect(), total: repo_count })
-    };
-    remap_active(&mut merged, &map);
+    let map = list_map(&merged, "repos", repos_dropped, repo_map);
+    remap_index(&mut merged, "active", &map);
     if clean_layout(&mut merged, &map) {
-        dropped.push("layout（壊れた区画）".into());
+        dropped.push(format!("{prefix}layout（壊れた区画）"));
     }
-    let settings = serde_json::from_value(Value::Object(merged)).map_err(|e| e.to_string())?;
-    Ok(Loaded { settings, dropped })
+    let map = list_map(&merged, "workspaces", workspaces_dropped, workspace_map);
+    remap_index(&mut merged, "workspace", &map);
+    merged
 }
 
-/// リポジトリの一覧を詰めたときの、元の添字から新しい添字への対応
-enum RepoMap {
+/// 一覧を詰めたときの添字の対応。一覧ごと読めなかったら、どの添字も指せない
+fn list_map(merged: &Map<String, Value>, key: &str, all_dropped: bool, kept: Option<IndexMap>) -> IndexMap {
+    if all_dropped {
+        return IndexMap::AllDropped;
+    }
+    let count = merged.get(key).and_then(Value::as_array).map_or(0, Vec::len);
+    kept.unwrap_or_else(|| IndexMap::Kept { kept: (0..count).collect(), total: count })
+}
+
+/// 一覧（リポジトリ・ワークスペース）を詰めたときの、元の添字から新しい添字への対応
+enum IndexMap {
     /// 残したものの元の添字（新しい添字の順）と、元の数
     Kept { kept: Vec<usize>, total: usize },
     /// 一覧ごと読めなかった（どの添字も指せない）
     AllDropped,
 }
 
-impl RepoMap {
+impl IndexMap {
     fn get(&self, old: u64) -> Option<usize> {
         match self {
             Self::Kept { kept, .. } => kept.iter().position(|&k| k as u64 == old),
@@ -164,10 +208,11 @@ impl RepoMap {
     }
 }
 
-/// 最後に表示していたリポジトリを指す添字を、詰めた後の添字に付け直す（除いたリポジトリを指していたら外す）
-fn remap_active(settings: &mut Map<String, Value>, map: &RepoMap) {
-    if let Some(active) = settings.get_mut("active") {
-        *active = active.as_u64().and_then(|old| map.get(old)).map_or(Value::Null, Value::from);
+/// 一覧を指す添字（最後に表示していたリポジトリ・今のワークスペース）を、詰めた後の添字に付け直す
+/// （除いたものを指していたら外す）
+fn remap_index(settings: &mut Map<String, Value>, key: &str, map: &IndexMap) {
+    if let Some(index) = settings.get_mut(key) {
+        *index = index.as_u64().and_then(|old| map.get(old)).map_or(Value::Null, Value::from);
     }
 }
 
@@ -182,7 +227,7 @@ fn remap_active(settings: &mut Map<String, Value>, map: &RepoMap) {
 /// - フォーカスしていた区画（左上から何番目か）も、除いた区画の分だけ前に詰める
 ///
 /// 区画が 1 つも残らなければ、区画の並びごと外す（開き直すときに区画 1 つで開く）
-fn clean_layout(settings: &mut Map<String, Value>, map: &RepoMap) -> bool {
+fn clean_layout(settings: &mut Map<String, Value>, map: &IndexMap) -> bool {
     let Some(layout) = settings.get_mut("layout") else { return false };
     if layout.is_null() {
         return false;
@@ -216,7 +261,7 @@ fn pane_repo(node: &Value) -> Option<Option<u64>> {
 }
 
 /// 区画（葉）ごとに、残すかどうかを左上からの順に並べる
-fn pane_keeps(node: &Value, map: &RepoMap, out: &mut Vec<bool>) {
+fn pane_keeps(node: &Value, map: &IndexMap, out: &mut Vec<bool>) {
     if let Some(repo) = pane_repo(node) {
         out.push(repo.is_some_and(|old| map.get(old).is_some()));
     } else if let Some(children) = node.get("children").and_then(Value::as_array) {
@@ -227,7 +272,7 @@ fn pane_keeps(node: &Value, map: &RepoMap, out: &mut Vec<bool>) {
 }
 
 /// 区画の並びの要素を確かめて直す。残すなら true（壊れた要素・除いたリポジトリの区画・子がなくなった分割は false）
-fn clean_node(node: &mut Value, map: &RepoMap, broken: &mut bool) -> bool {
+fn clean_node(node: &mut Value, map: &IndexMap, broken: &mut bool) -> bool {
     if let Some(repo) = pane_repo(node) {
         let Some(old) = repo else {
             *broken = true;
@@ -279,7 +324,7 @@ fn clean_node(node: &mut Value, map: &RepoMap, broken: &mut bool) -> bool {
 
 /// 区画のタブ（`docs`）のうち、リポジトリを指すもの（`repo`）を詰めた後の添字に付け直す。指せないタブは除き、
 /// 表に出していたタブ（`activeDoc`）の添字も合わせる（除いたタブなら外す）
-fn remap_docs(pane: &mut Map<String, Value>, map: &RepoMap, broken: &mut bool) {
+fn remap_docs(pane: &mut Map<String, Value>, map: &IndexMap, broken: &mut bool) {
     let active = pane.get("activeDoc").and_then(Value::as_u64);
     let Some(Value::Array(docs)) = pane.get_mut("docs") else { return };
     let mut new_active = None;
@@ -307,25 +352,33 @@ fn remap_docs(pane: &mut Map<String, Value>, map: &RepoMap, broken: &mut bool) {
 }
 
 /// 一覧のうち、読める項目だけを残す（読めないものは `key[i]` として dropped に足す）。
+/// ワークスペースは、中の読めない項目だけを既定値にして残す（オブジェクトでなければ除く）。
 /// 残したものの元の添字（元の添字 → 新しい添字の対応）も返す
-fn keep_readable(key: &str, value: Value, dropped: &mut Vec<String>) -> (Value, Option<RepoMap>) {
+fn keep_readable(key: &str, value: Value, prefix: &str, dropped: &mut Vec<String>) -> (Value, Option<IndexMap>) {
     let Value::Array(items) = value else { return (value, None) };
-    let readable = |item: &Value| match key {
-        "repos" => serde_json::from_value::<RepoEntry>(item.clone()).is_ok(),
-        _ => serde_json::from_value::<RepoTerminalPresets>(item.clone()).is_ok(),
-    };
     let total = items.len();
     let mut kept = Vec::new();
     let mut kept_index = Vec::new();
     for (i, item) in items.into_iter().enumerate() {
-        if readable(&item) {
+        let name = format!("{prefix}{key}[{i}]");
+        let item = match key {
+            "repos" => serde_json::from_value::<RepoEntry>(item.clone()).is_ok().then_some(item),
+            "workspaces" => match item {
+                Value::Object(obj) => {
+                    Some(Value::Object(read_fields::<WorkspaceEntry>(obj, &format!("{name}."), dropped)))
+                }
+                _ => None,
+            },
+            _ => serde_json::from_value::<RepoTerminalPresets>(item.clone()).is_ok().then_some(item),
+        };
+        if let Some(item) = item {
             kept.push(item);
             kept_index.push(i);
         } else {
-            dropped.push(format!("{key}[{i}]"));
+            dropped.push(name);
         }
     }
-    (Value::Array(kept), Some(RepoMap::Kept { kept: kept_index, total }))
+    (Value::Array(kept), Some(IndexMap::Kept { kept: kept_index, total }))
 }
 
 #[cfg(test)]
@@ -544,6 +597,45 @@ mod tests {
         let layout = loaded.settings.layout.unwrap();
         assert_eq!(layout["focused"], 1, "B は残った区画の 2 番目");
         assert_eq!(layout["root"]["children"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn ワークスペースの中も項目ごとに読み添字を付け直す() {
+        // 1 つ目は読めないリポジトリを含む。2 つ目はオブジェクトでないので除き、今のワークスペース（3 つ目）を詰める
+        let text = r#"{
+            "workspaces": [
+                {
+                    "name": "仕事",
+                    "repos": [{ "path": 1 }, { "distro": null, "path": "/b" }],
+                    "active": 1,
+                    "layout": { "root": { "pane": { "repo": 1, "path": "/b" } }, "focused": 0 }
+                },
+                3,
+                { "name": 7, "repos": [{ "distro": null, "path": "/c" }], "active": 4 }
+            ],
+            "workspace": 2
+        }"#;
+        let loaded = parse(text).unwrap();
+        let s = loaded.settings;
+        assert_eq!(s.workspaces.len(), 2);
+        assert_eq!(s.workspace, Some(1));
+        let first = &s.workspaces[0];
+        assert_eq!(first.name, "仕事");
+        assert_eq!(first.repos.iter().map(|r| r.path.as_str()).collect::<Vec<_>>(), ["/b"]);
+        assert_eq!(first.active, Some(0));
+        assert_eq!(
+            first.layout,
+            Some(serde_json::json!({ "root": { "pane": { "repo": 0, "path": "/b" } }, "focused": 0 }))
+        );
+        let second = &s.workspaces[1];
+        assert_eq!((second.name.as_str(), second.active), ("", None), "読めない名前は既定値、範囲の外の添字は外す");
+        let mut dropped = loaded.dropped.clone();
+        dropped.sort();
+        assert_eq!(dropped, ["workspaces[0].repos[0]", "workspaces[1]", "workspaces[2].name"]);
+
+        // 今のワークスペースを除いたら外す
+        let s = parse(r#"{ "workspaces": [{ "name": "a" }, null], "workspace": 1 }"#).unwrap().settings;
+        assert_eq!((s.workspaces.len(), s.workspace), (1, None));
     }
 
     #[test]

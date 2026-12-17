@@ -105,8 +105,26 @@ export abstract class WorkspaceStatus extends WorkspaceBase {
   async fetchDue(intervalMin: number) {
     if (intervalMin <= 0) return;
     const due = this.list.filter(
-      (r) => r.status?.kind === "repo" && (r.fetchedAt == null || Date.now() - r.fetchedAt >= intervalMin * 60_000),
+      (r) =>
+        r.status?.kind === "repo" &&
+        !r.fetching &&
+        (r.fetchedAt == null || Date.now() - r.fetchedAt >= intervalMin * 60_000),
     );
     for (const r of due) await this.fetch(r.id, true);
+  }
+
+  /**
+   * ほかのワークスペースで開いている同じリポジトリを fetch した結果を写し、状態を取り直す（同じリポジトリを
+   * 2 回 fetch しないように）。このタブで fetch している最中か、このタブに記録した fetch のほうが新しければ
+   * （後から手で fetch したものなど）写さない
+   */
+  async adoptFetch(repoId: number, from: Pick<Repo, "fetchedAt" | "autoFetchBlocked" | "fetchError">) {
+    const repo = this.find(repoId);
+    if (!repo || repo.fetching || from.fetchedAt == null) return;
+    if (repo.fetchedAt != null && repo.fetchedAt >= from.fetchedAt) return;
+    repo.fetchedAt = from.fetchedAt;
+    repo.autoFetchBlocked = from.autoFetchBlocked;
+    repo.fetchError = from.fetchError;
+    await this.refresh(repoId);
   }
 }

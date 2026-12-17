@@ -4,6 +4,7 @@ import type { Location } from "$lib/ipc/folders";
 import type { GitOp, RepoStatus, Stash } from "$lib/ipc/git";
 import { paneIds } from "$lib/domain/layout";
 import { agentCommand, conflictPrompt, type AgentCli } from "$lib/domain/agent";
+import { worktreePrompt, type WorktreeRequest } from "$lib/domain/worktree";
 import { discardQuestion } from "$lib/domain/changes";
 import { askConfirm } from "$lib/state/confirm.svelte";
 import { errorLine } from "./labels";
@@ -17,7 +18,8 @@ export abstract class WorkspaceRepoActions extends WorkspaceDocuments {
    * git なら、タブのパスはメインの作業ツリーにする
    */
   async open(loc: Location) {
-    const known = this.list.find((r) => this.sameDistro(r.distro, loc.distro) && r.path === loc.path);
+    const openedAt = (path: string) => this.list.find((r) => this.sameDistro(r.distro, loc.distro) && r.path === path);
+    const known = openedAt(loc.path);
     if (known) {
       this.select(known.id);
       return;
@@ -45,6 +47,12 @@ export abstract class WorkspaceRepoActions extends WorkspaceDocuments {
     }
 
     const { path, selected } = repoRoots(status, loc.path);
+    // 状態を問い合わせている間に、同じフォルダのタブができていることがある（設定からの開き直しなど）。そのときは足さない
+    const added = openedAt(loc.path) ?? openedAt(path);
+    if (added) {
+      this.selectWorktree(added.id, selected);
+      return;
+    }
     const repo = this.newRepo(loc.distro, path, selected);
     repo.error = error;
     this.list.push(repo);
@@ -149,6 +157,17 @@ export abstract class WorkspaceRepoActions extends WorkspaceDocuments {
 
     this.startAgent(repoId, path, cli, command);
     this.notify(tr("{0} に conflict の解決を頼みました（{1} 件）", cli, files.length));
+  }
+
+  /**
+   * worktree の作成と環境構築を AI に頼む。メインの作業ツリーの新しいターミナルで CLI を起動し、依頼文を渡す
+   * （アプリは git を動かさない。作った worktree は、状態を取り直すと一覧に出る）
+   */
+  askToCreateWorktree(repoId: number, request: WorktreeRequest, cli: AgentCli) {
+    const repo = this.find(repoId);
+    if (!repo) return;
+    this.startAgent(repoId, repo.path, cli, agentCommand(cli, worktreePrompt(request)));
+    this.notify(tr("{0} に worktree の作成を頼みました: {1}", cli, request.path));
   }
 
   /** worktree で git の操作をして、結果を知らせる */

@@ -39,15 +39,17 @@
     /** 相対時刻の基準 */
     now: number;
     onmenu: (e: MouseEvent | KeyboardEvent, items: MenuItem[]) => void;
+    /** その branch で worktree を作るダイアログを開く */
+    oncreateworktree: (branch: string, remote: string | null) => void;
     /** 絞り込みと欄の開閉（bind: で渡す） */
     view: BranchListView;
   }
-  let { repos, repo, current, now, onmenu, view = $bindable() }: Props = $props();
+  let { repos, repo, current, now, onmenu, oncreateworktree, view = $bindable() }: Props = $props();
 
   let filterInput = $state<HTMLInputElement>();
   const REMOTE_LIMIT = 30;
 
-  const ctx: BranchMenuContext = $derived({ repos, repo, now });
+  const ctx: BranchMenuContext = $derived({ repos, repo, now, oncreateworktree });
 
   /** 手元のブランチ。今いるブランチを先頭に、ほかは新しいコミットの順 */
   const branches = $derived.by(() => {

@@ -15,9 +15,11 @@
     now: number;
     onmode: (mode: SidebarMode) => void;
     onfetch: () => void;
+    /** worktree を作るダイアログを開く */
+    oncreateworktree: () => void;
     onhide: () => void;
   }
-  let { repo, mode, isGit, dirty, now, onmode, onfetch, onhide }: Props = $props();
+  let { repo, mode, isGit, dirty, now, onmode, onfetch, oncreateworktree, onhide }: Props = $props();
 
   function fetchTitle(): string {
     if (repo.fetching) return tr("fetch 中…");
@@ -49,6 +51,9 @@
   </div>
   <span class="spacer"></span>
   {#if isGit}
+    <button class="icon" title={tr("worktree を作る（作成と環境構築を AI に頼む）")} onclick={oncreateworktree}>
+      +
+    </button>
     <button class="icon" class:busy={repo.fetching} title={fetchTitle()} onclick={onfetch}>↻</button>
   {/if}
   <button class="icon" title={tr("左の一覧を隠す（Ctrl+Shift+B）")} onclick={onhide}>«</button>
