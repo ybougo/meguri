@@ -119,7 +119,7 @@ pub fn search_args(distro: Option<&str>, root: &str, query: &SearchQuery) -> Res
     if text.is_empty() || text.chars().count() > MAX_QUERY_CHARS {
         return Err(AppError::other(format!("探す文字は 1 文字以上 {MAX_QUERY_CHARS} 文字以下にしてください")));
     }
-    if text.chars().any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')) {
+    if !wsl::is_one_line(text) {
         return Err(AppError::other("探す文字は改行や制御文字を含まない 1 行にしてください"));
     }
     let max = (MAX_HITS + 1).to_string();

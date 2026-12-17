@@ -51,7 +51,7 @@ pub fn shell_args(distro: Option<&str>, cwd: &str) -> Result<Vec<String>, WslErr
 /// 起動プリセットはプロンプトを出す前に実行する。コマンドは Bash に独立した引数で渡し、
 /// 完了時や Ctrl+C で中断したときは同じ端末でシェルを開く
 pub fn startup_shell_args(distro: Option<&str>, cwd: &str, command: &str) -> Result<Vec<String>, WslError> {
-    if command.trim().is_empty() || command.chars().any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')) {
+    if command.trim().is_empty() || !is_one_line(command) {
         return Err(WslError::InvalidStartupCommand);
     }
     let mut args = shell_args(distro, cwd)?;
@@ -100,6 +100,12 @@ pub fn parse_distro_and_home(stdout: &str) -> Option<(String, String)> {
     let distro = lines.next()?.trim();
     let home = lines.next()?.trim();
     (!distro.is_empty() && home.starts_with('/')).then(|| (distro.into(), home.into()))
+}
+
+/// 改行・制御文字・行や段落の区切り（U+2028・U+2029）を含まない 1 行か。Windows のコマンドラインを経由して WSL に
+/// 渡す引数は、これを満たすものに限る（行の区切りで、渡した先のシェルや CLI が別の行として読まないように）
+pub fn is_one_line(text: &str) -> bool {
+    !text.chars().any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
 }
 
 /// ディストリビューション名に使える形か（英数字と `-` `_` `.`。`.` と `..` は不可）
@@ -172,6 +178,15 @@ mod tests {
     fn プリセットは空や制御文字を受け付けない() {
         for command in ["", "   ", "claude\ncodex", "claude\x1b", "claude\u{2028}codex"] {
             assert_eq!(startup_shell_args(None, "~", command), Err(WslError::InvalidStartupCommand));
+        }
+    }
+
+    #[test]
+    fn 一行の文字だけを受け付ける() {
+        assert!(is_one_line("claude '日本語 と 空白'"));
+        assert!(is_one_line(""));
+        for bad in ["a\nb", "a\rb", "a\tb", "a\x1bb", "a\u{7f}b", "a\u{85}b", "a\u{2028}b", "a\u{2029}b"] {
+            assert!(!is_one_line(bad), "{bad:?}");
         }
     }
 

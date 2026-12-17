@@ -13,6 +13,7 @@
   import { matchShortcut } from "$lib/domain/shortcuts";
   import { terminalFindTerm } from "$lib/domain/search";
   import { decodeOsc52 } from "$lib/domain/osc52";
+  import { findSeed, urlAtOffset } from "$lib/domain/terminalText";
   import FindBar from "$lib/components/common/FindBar.svelte";
   import type { FindOptions, FindResults } from "$lib/domain/find";
 
@@ -99,9 +100,6 @@
   /** 押しただけでは中のプログラムに何も送らないキー */
   const MODIFIER_KEYS = new Set(["Control", "Shift", "Alt", "Meta", "AltGraph", "CapsLock"]);
 
-  /** URL に使える文字（RFC 3986）。日本語の括弧などで URL を切る */
-  const URL_PATTERN = /https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]+/g;
-
   /**
    * マウスの位置にある URL（画面に出ている文字から探す）。折り返した行はつなげ、2 マスを使う文字（日本語など）が
    * あってもマスと文字の位置がずれないように、マスごとに文字を読む
@@ -130,16 +128,7 @@
         text += cell.getChars() || " ";
       }
     }
-    if (at < 0) return null;
-    for (const m of text.matchAll(URL_PATTERN)) {
-      // 文の終わりの句読点や、対応のない閉じ括弧は URL に含めない
-      let url = m[0].replace(/[.,;:!?'"]+$/, "");
-      while (url.endsWith(")") && (url.match(/\(/g)?.length ?? 0) < (url.match(/\)/g)?.length ?? 0)) {
-        url = url.slice(0, -1);
-      }
-      if (at >= m.index && at < m.index + url.length) return url;
-    }
-    return null;
+    return at < 0 ? null : urlAtOffset(text, at);
   }
   function hideLink() {
     host.title = "";
@@ -199,7 +188,7 @@
   function openFind(t: Terminal) {
     const selected = t.getSelection() || programSelection;
     const focus = ++findSeq;
-    finding = { seed: oneLine(selected), late: "", focus };
+    finding = { seed: findSeed(selected), late: "", focus };
     findOpenedAt = Date.now();
     if (!selected && clipboardBefore) void watchClipboard(clipboardBefore, focus);
   }
@@ -231,7 +220,7 @@
         const now = await readText().catch(() => null);
         if (finding?.focus !== focus || clipboardBefore !== before || Date.now() >= until) return;
         if (now && (old.seq !== null || now !== old.text)) {
-          const late = oneLine(now);
+          const late = findSeed(now);
           if (late) finding = { ...finding, late };
           return;
         }
@@ -240,16 +229,11 @@
     }
   }
 
-  /** 検索欄に入れる文字（1 行のものだけ。長いものは切る） */
-  function oneLine(text: string): string {
-    return /[\r\n]/.test(text) ? "" : text.slice(0, 200);
-  }
-
   /** 中のプログラムが OSC 52 で選んだ文字を送ってきた。Ctrl+F の直後なら、まだ入力していない検索欄に入れる */
   function receiveProgramSelection(text: string) {
     programSelection = text;
     if (finding && text && Date.now() - findOpenedAt < LATE_SELECTION_MS) {
-      finding = { ...finding, late: oneLine(text) };
+      finding = { ...finding, late: findSeed(text) };
     }
   }
 

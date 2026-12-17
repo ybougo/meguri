@@ -146,8 +146,7 @@ pub fn parse_branch_changes(stdout: &[u8]) -> Result<Option<BranchChanges>, Stri
 
 /// 中身を読むコミット。`HEAD` か、コミットのハッシュ（40 桁か 64 桁の 16 進）
 fn check_rev(rev: &str) -> Result<&str, AppError> {
-    let hash = matches!(rev.len(), 40 | 64) && rev.bytes().all(|b| b.is_ascii_hexdigit());
-    if rev == "HEAD" || hash {
+    if rev == "HEAD" || git::is_commit_hash(rev) {
         Ok(rev)
     } else {
         Err(AppError::other(format!("コミットの指定が正しくありません: {rev:?}")))

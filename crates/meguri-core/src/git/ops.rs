@@ -1,7 +1,7 @@
 //! worktree で行う git の操作（fetch 以外）の引数。
 
 use crate::error::AppError;
-use crate::git::{git_args, with_git_env};
+use crate::git::{git_args, is_commit_hash, with_git_env};
 use crate::wsl;
 use serde::Deserialize;
 use std::process::Output;
@@ -150,10 +150,13 @@ pub fn reset_stale_message(stderr: &str) -> Option<String> {
     ))
 }
 
-/// コミットのハッシュ（SHA-1 の 40 桁か SHA-256 の 64 桁の 16 進）か
+/// コミットのハッシュ（[`is_commit_hash`]）だけを受け付ける
 fn check_hash(hash: &str) -> Result<&str, String> {
-    let ok = matches!(hash.len(), 40 | 64) && hash.bytes().all(|b| b.is_ascii_hexdigit());
-    if ok { Ok(hash) } else { Err(format!("コミットの指定が正しくありません: {hash:?}")) }
+    if is_commit_hash(hash) {
+        Ok(hash)
+    } else {
+        Err(format!("コミットの指定が正しくありません: {hash:?}"))
+    }
 }
 
 pub fn op_args(distro: Option<&str>, path: &str, op: &GitOp) -> Result<Vec<String>, AppError> {

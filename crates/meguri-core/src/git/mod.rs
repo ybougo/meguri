@@ -137,6 +137,12 @@ pub(crate) fn with_git_env<'a>(argv: &[&'a str]) -> Vec<&'a str> {
     with_env
 }
 
+/// コミットのハッシュ（SHA-1 の 40 桁か SHA-256 の 64 桁の 16 進）か。`HEAD~1` や `@{u}` のような、git が解釈する
+/// 指定は受け付けない（確認したときのコミットそのものを指すように）
+pub fn is_commit_hash(s: &str) -> bool {
+    matches!(s.len(), 40 | 64) && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 /// [`git_args`] で動かしたとき、git が見つからなかったこと（終了コード 127）を示すか。
 /// `wsl.exe` は WSL 側のプロセスの終了コードをそのまま返す
 pub fn is_command_missing(code: Option<i32>) -> bool {
@@ -160,6 +166,15 @@ pub fn fetch_args(distro: Option<&str>, path: &str, auto: bool) -> Result<Vec<St
 mod tests {
     use super::testutil::{Sandbox, run_like_wsl};
     use super::*;
+
+    #[test]
+    fn コミットのハッシュだけを受け付ける() {
+        assert!(is_commit_hash(&"a".repeat(40)));
+        assert!(is_commit_hash(&"0123456789ABCDEF".repeat(4)));
+        for bad in ["", "HEAD", "@{u}", "--all", &"a".repeat(39), &"a".repeat(41), &"g".repeat(40)] {
+            assert!(!is_commit_hash(bad), "{bad:?}");
+        }
+    }
 
     #[test]
     fn 仕込まれたコマンドを動かさない設定を渡す() {
