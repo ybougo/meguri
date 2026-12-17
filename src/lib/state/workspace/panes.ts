@@ -75,9 +75,7 @@ export abstract class WorkspacePanes extends WorkspaceStatus {
       this.focusPane(shown.id);
       return;
     }
-    const running = focused && this.termsIn(focused).some((t) => !t.exited);
-    const claimable = this.group(repo, path)?.terms.some((t) => t.pane == null) ?? false;
-    if (split && focused && this.layout && running && (claimable || !this.missingFolder(repo, path))) {
+    if (split && focused && this.layout && this.splitsFor(focused, repo, path)) {
       const created = this.newPane(repoId, path);
       this.layout = insertPane(this.layout, focused.id, "bottom", created.id);
       // 足した区画は空にしない（裏のターミナルがなければ開く。フォルダのない worktree では開かない）
@@ -236,6 +234,17 @@ export abstract class WorkspacePanes extends WorkspaceStatus {
       return;
     }
     this.leaveVanished();
+  }
+
+  /**
+   * pane に別の worktree（repo の path）を出すとき、pane を入れ替えずに区画を足すか。pane に動いているターミナルが
+   * あれば足す（入れ替えると、動いているターミナルが裏に回って消えたように見えるため）。ただし、フォルダのない worktree で
+   * 引き取るターミナルもなければ足さない（空の区画が残るため）
+   */
+  protected splitsFor(pane: Pane, repo: Repo, path: string): boolean {
+    if (!this.termsIn(pane).some((t) => !t.exited)) return false;
+    const claimable = this.group(repo, path)?.terms.some((t) => t.pane == null) ?? false;
+    return claimable || !this.missingFolder(repo, path);
   }
 
   /** 消えた worktree を出したまま、ターミナルのなくなった区画（空か、ファイルのタブだけ）か */

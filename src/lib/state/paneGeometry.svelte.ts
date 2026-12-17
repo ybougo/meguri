@@ -70,8 +70,12 @@ export class PaneGeometry {
     };
   };
 
-  /** 画面の座標にある区画と、その区画の位置 */
+  /**
+   * 画面の座標にある区画と、その区画の位置。位置は要素から測るが、測り直した記録（bodyRects）も読んでおく。
+   * ドラッグ中の枠（$derived）が、ポインターを止めている間に区画の並びや大きさが変わったときも求め直すように
+   */
   paneAt(x: number, y: number): { paneId: number; rect: Rect } | null {
+    void this.bodyRects;
     for (const [paneId, el] of this.paneEls) {
       const r = el.getBoundingClientRect();
       if (x >= r.left && x < r.right && y >= r.top && y < r.bottom) {

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RepoStatus } from "$lib/ipc/git";
 import { answerConfirm, confirmRequest } from "$lib/state/confirm.svelte";
+import { drag } from "$lib/state/drag.svelte";
 import { HoverHold } from "$lib/state/hoverHold.svelte";
 import { gitMissingText, Repos, worktreeItems, type Repo, type WorkspaceBackend } from "$lib/state/repos.svelte";
 
@@ -764,6 +765,101 @@ describe("リポジトリと区画", () => {
     expect(repos.panes).toHaveLength(2);
     expect(repos.focusedPaneId).toBe(top.id);
     expectConsistent(repos);
+  });
+
+  it("別の worktree のものを、動いているターミナルのある区画の真ん中に落とすと、入れ替えずに下に区画を足す", async () => {
+    vi.mocked(backend.repoStatus).mockImplementation(async (_distro, path) =>
+      path === "/other" ? repoAt("/other") : withWorktree(false),
+    );
+    await repos.open({ distro: null, path: "/r" });
+    const repo = repos.list[0];
+    const top = repos.focusedPane!;
+    const main = repos.termsIn(top)[0];
+    const column = (...ids: number[]) => ({
+      kind: "split",
+      dir: "column",
+      children: ids.map((id) => ({ kind: "pane", id })),
+      sizes: ids.map(() => 1 / ids.length),
+    });
+
+    // 左の一覧の項目
+    const item = { kind: "worktree", repoId: repo.id, path: "/r-x" } as const;
+    expect(repos.dropZone(top.id, "center", item)).toBe("bottom");
+    repos.drop(top.id, "center", item);
+    const below = repos.focusedPane!;
+    expect(repos.layout).toEqual(column(top.id, below.id));
+    expect(repos.termsIn(top)).toEqual([main]);
+    expect(below.path).toBe("/r-x");
+    const worktreeTerm = repos.termsIn(below)[0];
+
+    // 別の worktree のターミナルのタブ。元の区画は空になったので閉じる
+    const term = { kind: "term", termId: worktreeTerm.id } as const;
+    expect(repos.dropZone(top.id, "center", term)).toBe("bottom");
+    repos.drop(top.id, "center", term);
+    expect(repos.pane(below.id)).toBeUndefined();
+    const moved = repos.focusedPane!;
+    expect(repos.layout).toEqual(column(top.id, moved.id));
+    expect(repos.termsIn(top)).toEqual([main]);
+    expect(repos.termsIn(moved)).toEqual([worktreeTerm]);
+
+    // ほかのリポジトリのタブ
+    await repos.open({ distro: null, path: "/other" });
+    const other = repos.list[1];
+    const tab = { kind: "worktree", repoId: other.id, path: other.selected, tab: true } as const;
+    expect(repos.dropZone(top.id, "center", tab)).toBe("bottom");
+
+    // 同じ worktree のものは、その区画に出す
+    expect(repos.dropZone(top.id, "center", { kind: "worktree", repoId: repo.id, path: "/r" })).toBe("center");
+    expect(repos.dropZone(top.id, "center", { kind: "term", termId: main.id })).toBe("center");
+    // 端に落としたときは、落とした向きのまま
+    expect(repos.dropZone(top.id, "left", item)).toBe("left");
+    expectConsistent(repos);
+  });
+
+  it("ドラッグ中にポインターを止めていても、区画のターミナルが終了したら枠を出し直す", async () => {
+    vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(false));
+    await repos.open({ distro: null, path: "/r" });
+    const repo = repos.list[0];
+    const pane = repos.focusedPane!;
+    const main = repos.termsIn(pane)[0];
+    const rect = { x: 0, y: 0, w: 400, h: 200 };
+    const { paneAt, zoneFor } = drag;
+    try {
+      drag.paneAt = () => ({ paneId: pane.id, rect });
+      drag.zoneFor = (paneId, zone, source) => repos.dropZone(paneId, zone, source);
+      // 区画の真ん中で止めている
+      drag.x = 200;
+      drag.y = 100;
+      drag.source = { kind: "worktree", repoId: repo.id, path: "/r-x" };
+      expect(drag.target).toMatchObject({ paneId: pane.id, zone: "bottom", rect: { ...rect, y: 100, h: 100 } });
+
+      repos.markExited(repo.id, "/r", main.id);
+      expect(drag.target).toMatchObject({ paneId: pane.id, zone: "center", rect });
+    } finally {
+      drag.source = null;
+      drag.paneAt = paneAt;
+      drag.zoneFor = zoneFor;
+    }
+  });
+
+  it("動いているターミナルのない区画の真ん中に落としたときは、その区画で入れ替える", async () => {
+    for (const how of ["closed", "exited"] as const) {
+      backend = fakeBackend();
+      repos = new Repos(backend);
+      vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(false));
+      await repos.open({ distro: null, path: "/r" });
+      const repo = repos.list[0];
+      const pane = repos.focusedPane!;
+      const main = repos.termsIn(pane)[0];
+      if (how === "closed") repos.closeTerminal(main.id);
+      else repos.markExited(repo.id, "/r", main.id);
+      const item = { kind: "worktree", repoId: repo.id, path: "/r-x" } as const;
+      expect(repos.dropZone(pane.id, "center", item), how).toBe("center");
+      repos.drop(pane.id, "center", item);
+      expect(repos.panes, how).toEqual([pane]);
+      expect(pane.path, how).toBe("/r-x");
+      expectConsistent(repos);
+    }
   });
 
   it("区画に動いているターミナルがないとき・キーで worktree を移るときは、その区画で入れ替える", async () => {

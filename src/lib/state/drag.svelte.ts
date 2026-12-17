@@ -40,11 +40,17 @@ class Drag {
   label = $state("");
   x = $state(0);
   y = $state(0);
-  target = $state<DropTarget | null>(null);
   reorder = $state<ReorderTarget | null>(null);
   /** 画面の座標にある区画と、その区画の矩形（画面の座標） */
   paneAt: (x: number, y: number) => { paneId: number; rect: Rect } | null = () => null;
   ondrop: (paneId: number, zone: Zone, source: DragSource) => void = () => {};
+  /** 区画のその場所に落とすと、実際にはどこに入るか（真ん中に落としても区画を足すときがある）。枠はこの場所に出す */
+  zoneFor: (paneId: number, zone: Zone, source: DragSource) => Zone = (_paneId, zone) => zone;
+  /**
+   * 落とす場所（枠を出す場所）。ポインターの位置から毎回求め直すので、ポインターを止めていても、区画の状態
+   * （{@link zoneFor} が読むターミナルの終了など）が変われば枠も変わる（落としたときの結果と食い違わないように）
+   */
+  readonly target = $derived(this.source && !this.reorder ? this.targetAt(this.x, this.y, this.source) : null);
   /** 画面の座標がタブの列の上なら、並べ替えで入る位置。区画に落とすより先に見る */
   reorderAt: (x: number, y: number, source: DragSource) => ReorderTarget | null = () => null;
   onreorder: (index: number, source: DragSource) => void = () => {};
@@ -70,11 +76,9 @@ class Drag {
       this.x = ev.clientX;
       this.y = ev.clientY;
       this.reorder = this.reorderAt(ev.clientX, ev.clientY, source);
-      this.target = this.reorder ? null : this.targetAt(ev.clientX, ev.clientY);
     };
     const finish = () => {
       this.source = null;
-      this.target = null;
       this.reorder = null;
       document.body.classList.remove("dragging");
     };
@@ -86,7 +90,7 @@ class Drag {
       if (!started) return;
       const dropped = !canceled && ev.type === "pointerup";
       const reorder = dropped ? this.reorderAt(ev.clientX, ev.clientY, source) : null;
-      const target = dropped && !reorder ? this.targetAt(ev.clientX, ev.clientY) : null;
+      const target = dropped && !reorder ? this.targetAt(ev.clientX, ev.clientY, source) : null;
       finish();
       // ドラッグの後に起きるクリック（タブの選択など）は止める
       const stop = (c: MouseEvent) => {
@@ -111,11 +115,11 @@ class Drag {
     window.addEventListener("keydown", key, true);
   }
 
-  private targetAt(x: number, y: number): DropTarget | null {
+  private targetAt(x: number, y: number, source: DragSource): DropTarget | null {
     const hit = this.paneAt(x, y);
     if (!hit) return null;
     const { rect: r } = hit;
-    const zone = zoneAt(r, x, y);
+    const zone = this.zoneFor(hit.paneId, zoneAt(r, x, y), source);
     const halfW = r.w / 2;
     const halfH = r.h / 2;
     const rect: Rect =

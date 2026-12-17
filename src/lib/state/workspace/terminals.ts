@@ -107,16 +107,39 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
     this.onchange();
   }
 
-  /** ドラッグしたものを区画に落とす。端なら区画を分け、真ん中ならその区画に出す */
-  drop(paneId: number, zone: Zone, dragged: DragSource) {
+  /** リポジトリのタブは、押したときと同じ worktree を出す（選んでいた worktree が消えていれば、メインの worktree） */
+  private dropSource(dragged: DragSource): DragSource {
+    if (dragged.kind !== "worktree" || !dragged.tab) return dragged;
+    const repo = this.find(dragged.repoId);
+    return repo ? { ...dragged, path: this.landingPath(repo) } : dragged;
+  }
+
+  /**
+   * 区画のどこに落とすと、実際にはどこに入るか。真ん中でも、別の worktree のものを動いているターミナルのある区画に
+   * 落とすときは、区画を入れ替えずに下に足す（{@link splitsFor}。入れ替えると、それまでのターミナルが裏に回って
+   * 消えたように見えるため）。ドラッグ中の枠もこれで出す（落とす前に、区画が分かれることが見えるように）
+   */
+  dropZone(paneId: number, zone: Zone, dragged: DragSource): Zone {
+    const target = this.pane(paneId);
+    if (zone !== "center" || !target) return zone;
+    const source = this.dropSource(dragged);
+    const found = source.kind === "term" ? this.termById(source.termId) : null;
+    const repo = found ? found.repo : source.kind === "worktree" ? this.find(source.repoId) : undefined;
+    const path = found ? found.group.path : source.kind === "worktree" ? source.path : undefined;
+    if (!repo || path === undefined || (target.repoId === repo.id && target.path === path)) return zone;
+    // ターミナルは自分で動くので、フォルダがなくても区画は空にならない
+    const splits = found ? this.termsIn(target).some((t) => !t.exited) : this.splitsFor(target, repo, path);
+    return splits ? "bottom" : zone;
+  }
+
+  /**
+   * ドラッグしたものを区画に落とす。端なら区画を分け、真ん中ならその区画に出す（区画を足すときは {@link dropZone}）
+   */
+  drop(paneId: number, dropped: Zone, dragged: DragSource) {
     const target = this.pane(paneId);
     if (!target || !this.layout) return;
-    // リポジトリのタブは、押したときと同じ worktree を出す（選んでいた worktree が消えていれば、メインの worktree）
-    let source = dragged;
-    if (dragged.kind === "worktree" && dragged.tab) {
-      const repo = this.find(dragged.repoId);
-      if (repo) source = { ...dragged, path: this.landingPath(repo) };
-    }
+    const source = this.dropSource(dragged);
+    const zone = this.dropZone(paneId, dropped, dragged);
     if (zone === "center") {
       if (source.kind === "term") {
         const found = this.termById(source.termId);

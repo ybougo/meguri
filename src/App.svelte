@@ -45,6 +45,7 @@
   const geometry = new PaneGeometry();
   drag.paneAt = (x, y) => geometry.paneAt(x, y);
   drag.ondrop = (paneId, zone, source) => repos.drop(paneId, zone, source);
+  drag.zoneFor = (paneId, zone, source) => repos.dropZone(paneId, zone, source);
 
   /** 相対時刻の基準 */
   let now = $state(Date.now());
