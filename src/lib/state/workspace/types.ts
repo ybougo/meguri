@@ -16,6 +16,8 @@ export interface TermTab {
   exited: boolean;
   /** 見ていない間に出力があった */
   unread: boolean;
+  /** 最後に出力があった時刻（ms。間引いて記録する）。まだなければ null */
+  lastOutput: number | null;
   /** 中のプログラムが知らせた状態（OSC 7501）。知らせがなければ null */
   status: AgentStatus | null;
   /** 出している区画。どの区画にもなければ null（裏で動き続けている） */

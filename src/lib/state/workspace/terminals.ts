@@ -41,6 +41,12 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
     this.bringTerminal(found);
   }
 
+  /** ターミナルの一覧（Ctrl+Shift+L）で選んだターミナルに移る（終わったものも、残っていれば出す） */
+  jumpToTerminal(termId: number) {
+    const found = this.termById(termId);
+    if (found) this.bringTerminal(found);
+  }
+
   /** ターミナルを表に出してキー入力を渡す。裏にあるときは、その worktree を表示して引き取る */
   protected bringTerminal({ repo, group, term }: { repo: Repo; group: TermGroup; term: TermTab }) {
     if (term.pane === null) {
@@ -215,9 +221,15 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
     }
   }
 
-  markUnread(repoId: number, path: string, termId: number) {
+  /**
+   * 出力があった（間引いて呼ばれる）。at は最後の出力を受け取った時刻、hidden は見えていない間に受け取った出力が
+   * あったか。時刻を記録し、見えていない間の出力で、今も見えていなければ「新しい出力」の印を付ける
+   */
+  markOutput(repoId: number, path: string, termId: number, at = Date.now(), hidden = true) {
     const t = this.findTerm(repoId, path, termId);
-    if (t && !t.unread && !this.visible(t)) t.unread = true;
+    if (!t) return;
+    t.lastOutput = at;
+    if (hidden && !t.unread && !this.visible(t)) t.unread = true;
   }
 
   /** 依頼文を渡してエージェントを起動する（{@link runInTerminal}）。タブには CLI の名前を出す。起動できたら true */

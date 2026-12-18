@@ -998,6 +998,23 @@ describe("リポジトリと区画", () => {
     expectConsistent(repos);
   });
 
+  it("ターミナルの一覧から、裏に回った worktree のターミナルに移ると、その worktree を出してタブを選ぶ", async () => {
+    vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(false));
+    await repos.open({ distro: null, path: "/r" });
+    const repo = repos.list[0];
+    repos.selectWorktree(repo.id, "/r-x", true);
+    const target = repos.group(repo, "/r-x")!.terms[0];
+    repos.closePane(target.pane!);
+    expect(target.pane).toBeNull();
+    expect(repos.focusedPane?.path).toBe("/r");
+
+    repos.jumpToTerminal(target.id);
+    expect(repos.focusedPane?.path).toBe("/r-x");
+    expect(repos.focusedPane?.activeTermId).toBe(target.id);
+    expect(target.focusRequest).toBe(1);
+    expectConsistent(repos);
+  });
+
   it("消えた worktree の区画の最後のターミナルを自分の端に落としたら、元の区画にシェルを開かずに閉じる", async () => {
     vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(false));
     await repos.open({ distro: null, path: "/r" });

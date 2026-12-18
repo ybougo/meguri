@@ -26,24 +26,25 @@ Meguri opens in English by default. Choose **日本語** or **English** at the t
 
 ## Keyboard shortcuts
 
-| Key                       | Action                            |
-| ------------------------- | --------------------------------- |
-| Ctrl+Shift+O              | Open a folder                     |
-| Ctrl+Shift+B              | Toggle the sidebar                |
-| Ctrl+Shift+E / G          | Show Files / Changes              |
-| Ctrl+Shift+F              | Search in files                   |
-| Ctrl+Shift+↑ / ↓          | Switch worktrees                  |
-| Ctrl+Shift+D              | Split right                       |
-| Ctrl+Shift+← / →          | Move focus between panes          |
-| Ctrl+Shift+T              | Open a terminal                   |
-| Ctrl+Shift+W              | Close the active tab              |
-| Ctrl+Tab / Ctrl+Shift+Tab | Cycle tabs                        |
-| Ctrl+Shift+M              | Jump to a terminal awaiting input |
-| Ctrl+F                    | Find in terminal output           |
-| Ctrl+P                    | Find and open a file              |
-| Ctrl+S                    | Save the file                     |
-| Ctrl+C                    | Copy the selection or send ^C     |
-| Ctrl+V / Ctrl+Shift+V     | Paste                             |
+| Key                       | Action                                                   |
+| ------------------------- | -------------------------------------------------------- |
+| Ctrl+Shift+O              | Open a folder                                            |
+| Ctrl+Shift+B              | Toggle the sidebar                                       |
+| Ctrl+Shift+E / G          | Show Files / Changes                                     |
+| Ctrl+Shift+F              | Search in files                                          |
+| Ctrl+Shift+↑ / ↓          | Switch worktrees                                         |
+| Ctrl+Shift+D              | Split right                                              |
+| Ctrl+Shift+← / →          | Move focus between panes                                 |
+| Ctrl+Shift+T              | Open a terminal                                          |
+| Ctrl+Shift+W              | Close the active tab                                     |
+| Ctrl+Tab / Ctrl+Shift+Tab | Cycle tabs                                               |
+| Ctrl+Shift+M              | Jump to a terminal awaiting input                        |
+| Ctrl+Shift+L              | Go to any terminal (filter by name, status, last output) |
+| Ctrl+F                    | Find in terminal output                                  |
+| Ctrl+P                    | Find and open a file                                     |
+| Ctrl+S                    | Save the file                                            |
+| Ctrl+C                    | Copy the selection or send ^C                            |
+| Ctrl+V / Ctrl+Shift+V     | Paste                                                    |
 
 ## Requirements
 

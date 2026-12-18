@@ -11,7 +11,7 @@
   import { joinPath } from "$lib/domain/paths";
   import { matchShortcut } from "$lib/domain/shortcuts";
   import { presetCommandFinder, settingsBackend, workspaceBackend } from "$lib/app/backends";
-  import { Repos, baseName, termLabel, worktreeLabel, type Pane, type Repo } from "$lib/state/repos.svelte";
+  import { Repos, baseName, worktreeLabel, type Pane, type Repo } from "$lib/state/repos.svelte";
   import { Workspaces } from "$lib/state/workspaces.svelte";
   import { Preferences, SIDEBAR_MIN } from "$lib/state/preferences.svelte";
   import { PaneGeometry } from "$lib/state/paneGeometry.svelte";
@@ -30,6 +30,7 @@
   import RepoTabs from "$lib/components/layout/RepoTabs.svelte";
   import Screens from "$lib/components/layout/Screens.svelte";
   import StatusBar from "$lib/components/layout/StatusBar.svelte";
+  import TerminalSwitcher from "$lib/components/layout/TerminalSwitcher.svelte";
   import Sidebar from "$lib/components/sidebar/Sidebar.svelte";
   import SidebarResize from "$lib/components/sidebar/SidebarResize.svelte";
   import TerminalPresets from "$lib/components/terminal/TerminalPresets.svelte";
@@ -148,6 +149,8 @@
 
   /** ファイルを指定して開く（Ctrl+P・Ctrl+Shift+P） */
   let quickOpen = $state(false);
+  /** ターミナルを指定して移る（Ctrl+Shift+L） */
+  let terminalSwitcher = $state(false);
   /** 起動プリセットを編集しているリポジトリ */
   let presetEditor = $state<Repo | null>(null);
 
@@ -170,16 +173,11 @@
   const menuItems = $derived.by(() => {
     if (!panelMenu) return [];
     if (panelMenu.kind !== "blocked") return panelMenu.items;
-    return blockedTerminals.map((blocked) => {
-      const { workspace, repo, group, term } = blocked;
-      // ほかのワークスペースのものは、ワークスペースの名前を前に付ける
-      const where = workspace.id === workspaces.currentId ? "" : `${workspaces.displayName(workspace)} › `;
-      return {
-        label: `${where}${baseName(repo.path)} › ${worktreeLabel(repo, group.path)} › ${termLabel(term)}`,
-        hint: term.status ? statusLabel(term.status) : undefined,
-        action: () => workspaces.jumpToBlockedTerminal(blocked),
-      };
-    });
+    return blockedTerminals.map((blocked) => ({
+      label: workspaces.terminalLabel(blocked),
+      hint: blocked.term.status ? statusLabel(blocked.term.status) : undefined,
+      action: () => workspaces.jumpToBlockedTerminal(blocked),
+    }));
   });
   $effect(() => {
     if (panelMenu?.kind === "blocked" && blockedTerminals.length === 0) panelMenu = null;
@@ -248,8 +246,13 @@
     }
     // ダイアログ（確認・起動プリセット・worktree の作成など）を開いている間は、アプリのキー操作を止める
     // （後ろのターミナルを閉じたり、左の一覧ごとダイアログを消して入力を失ったりしないように）
-    if (presetEditor || confirmRequest() || document.querySelector("dialog[open]")) return;
     const action = matchShortcut(e);
+    if (presetEditor || confirmRequest() || document.querySelector("dialog[open]")) {
+      // Ctrl+P は WebView の印刷にもなるので、ダイアログ（ファイル・ターミナルを指定する一覧など）の間も止める。
+      // ほかのキーは入力欄の既定の動き（Ctrl+Shift+← で単語を選ぶなど）に任せる
+      if (action === "quickOpen") e.preventDefault();
+      return;
+    }
     if (!action) return;
     e.preventDefault();
     panelMenu = null;
@@ -267,6 +270,9 @@
       }
       case "quickOpen":
         if (pane) quickOpen = true;
+        break;
+      case "terminalSwitcher":
+        terminalSwitcher = true;
         break;
       case "showFiles":
         prefs.setSidebarMode("files");
@@ -407,6 +413,9 @@
       }}
       onclose={() => (quickOpen = false)}
     />
+  {/if}
+  {#if terminalSwitcher}
+    <TerminalSwitcher {workspaces} onclose={() => (terminalSwitcher = false)} />
   {/if}
   {#if drag.source}
     {#if drag.reorder}

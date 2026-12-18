@@ -13,8 +13,9 @@
 
 <script lang="ts">
   import { tr } from "$lib/i18n/i18n.svelte";
-  import { onMount, tick } from "svelte";
+  import { tick } from "svelte";
   import FileIcon from "$lib/components/common/FileIcon.svelte";
+  import PickerDialog from "$lib/components/common/PickerDialog.svelte";
   import { listFiles } from "$lib/ipc/files";
   import { splitPath } from "$lib/domain/paths";
 
@@ -36,7 +37,6 @@
   let error = $state("");
   let query = $state("");
   let index = $state(0);
-  let input: HTMLInputElement;
   let list = $state<HTMLUListElement>();
 
   /** `path:12` の行番号を分ける */
@@ -94,10 +94,9 @@
   }
 
   async function onKey(e: KeyboardEvent) {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      onclose();
-    } else if (e.key === "Enter") {
+    // 日本語入力の変換中のキー（確定の Enter・候補の ↑↓）は入力欄に任せる。Esc は PickerDialog が受ける
+    if (e.isComposing) return;
+    if (e.key === "Enter") {
       e.preventDefault();
       pick();
     } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -148,8 +147,6 @@
       });
   }
 
-  onMount(() => input.focus());
-
   // 開いたときに取り、開いている間に git の有無が変わったら（git を入れた・見つからなくなった）取り直す。
   // git がないと分かっているときは、使い回した一覧を出さずに問い合わせ直して理由を出す
   let loadedMissing: boolean | null = null;
@@ -162,100 +159,42 @@
   });
 </script>
 
-<div class="backdrop" role="presentation" onpointerdown={(e) => e.target === e.currentTarget && onclose()}>
-  <div class="box" role="dialog" aria-label={tr("ファイルを開く")}>
-    <input
-      bind:this={input}
-      bind:value={query}
-      onkeydown={onKey}
-      placeholder={tr("ファイル名で絞り込み（例: user_ctrl、app/models/user.rb:120、/ から始めると絶対パス）")}
-      spellcheck="false"
-      autocomplete="off"
-    />
-    {#if error}<p class="error">{error}</p>{/if}
-    <ul bind:this={list}>
-      {#if files === null}
-        <li class="none">{tr("読み込み中…")}</li>
-      {:else if results.length === 0 && !error}
-        <li class="none">
-          {parsed.text.startsWith("/")
-            ? tr("Enter で絶対パスのファイルを開きます")
-            : tr("一致するファイルはありません")}
-        </li>
-      {/if}
-      {#each results as f, i (f)}
-        {@const [name, dir] = splitPath(f)}
-        <li>
-          <button class:sel={i === index} onclick={() => pick(f)} onpointermove={() => (index = i)}>
-            <FileIcon {name} />
-            <span class="name">{name}</span>
-            <span class="dir">{dir}</span>
-          </button>
-        </li>
-      {/each}
-    </ul>
-    <p class="foot">
-      {files ? tr("{0} 件", files.length) : ""}
-      {tr("・ ↑↓ で選び Enter で開く ・ Esc で閉じる ・")} <code>{tr(":行番号")}</code>
-      {tr("でその行へ")}
-    </p>
-  </div>
-</div>
+<PickerDialog label={tr("ファイルを開く")} oncancel={onclose}>
+  <input
+    bind:value={query}
+    onkeydown={onKey}
+    placeholder={tr("ファイル名で絞り込み（例: user_ctrl、app/models/user.rb:120、/ から始めると絶対パス）")}
+    spellcheck="false"
+    autocomplete="off"
+  />
+  {#if error}<p class="error">{error}</p>{/if}
+  <ul bind:this={list}>
+    {#if files === null}
+      <li class="none">{tr("読み込み中…")}</li>
+    {:else if results.length === 0 && !error}
+      <li class="none">
+        {parsed.text.startsWith("/") ? tr("Enter で絶対パスのファイルを開きます") : tr("一致するファイルはありません")}
+      </li>
+    {/if}
+    {#each results as f, i (f)}
+      {@const [name, dir] = splitPath(f)}
+      <li>
+        <button class:sel={i === index} onclick={() => pick(f)} tabindex="-1" onpointermove={() => (index = i)}>
+          <FileIcon {name} />
+          <span class="name">{name}</span>
+          <span class="dir">{dir}</span>
+        </button>
+      </li>
+    {/each}
+  </ul>
+  <p class="foot">
+    {files ? tr("{0} 件", files.length) : ""}
+    {tr("・ ↑↓ で選び Enter で開く ・ Esc で閉じる ・")} <code>{tr(":行番号")}</code>
+    {tr("でその行へ")}
+  </p>
+</PickerDialog>
 
 <style>
-  .backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 40;
-    display: flex;
-    justify-content: center;
-    padding-top: 10vh;
-    background: rgb(0 0 0 / 20%);
-  }
-  .box {
-    display: flex;
-    flex-direction: column;
-    width: min(720px, 90vw);
-    max-height: 70vh;
-    overflow: hidden;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--panel);
-    box-shadow: 0 16px 40px var(--shadow);
-  }
-  input {
-    margin: 8px;
-    padding: 6px 10px;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--bg);
-    color: var(--text);
-    font-size: 14px;
-  }
-  ul {
-    flex: 1;
-    margin: 0;
-    padding: 0 4px 4px;
-    overflow-y: auto;
-    list-style: none;
-  }
-  li button {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    padding: 3px 8px;
-    border: none;
-    border-radius: 6px;
-    background: transparent;
-    color: var(--text);
-    text-align: left;
-    white-space: nowrap;
-  }
-  li button.sel {
-    background: var(--accent);
-    color: var(--accent-text);
-  }
   .name {
     flex: none;
     font-size: 13px;
@@ -266,25 +205,9 @@
     font-size: 12px;
     text-overflow: ellipsis;
   }
-  li button.sel .dir {
-    color: inherit;
-    opacity: 0.8;
-  }
-  .none {
-    padding: 8px;
-    color: var(--muted);
-    font-size: 12px;
-  }
   .error {
     margin: 0 8px 4px;
     color: var(--danger);
     font-size: 12px;
-  }
-  .foot {
-    margin: 0;
-    padding: 4px 10px 6px;
-    border-top: 1px solid var(--border);
-    color: var(--muted);
-    font-size: 11px;
   }
 </style>

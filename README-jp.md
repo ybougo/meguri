@@ -41,24 +41,25 @@
 
 ## キー操作
 
-| キー                      | 動作                            |
-| ------------------------- | ------------------------------- |
-| Ctrl+Shift+O              | フォルダを開く                  |
-| Ctrl+Shift+B              | 左の一覧を隠す・出す            |
-| Ctrl+Shift+E / G          | 左の一覧をファイル / 変更にする |
-| Ctrl+Shift+F              | 全文検索                        |
-| Ctrl+Shift+↑ / ↓          | worktree を切り替え             |
-| Ctrl+Shift+D              | 右に分割                        |
-| Ctrl+Shift+← / →          | 区画のフォーカスを移す          |
-| Ctrl+Shift+T              | ターミナルを追加                |
-| Ctrl+Shift+W              | 表に出しているタブを閉じる      |
-| Ctrl+Tab / Ctrl+Shift+Tab | ターミナルを切り替え            |
-| Ctrl+Shift+M              | 次の対応待ちターミナルに移る    |
-| Ctrl+F                    | ターミナルの出力を検索          |
-| Ctrl+P                    | ファイルを指定して開く          |
-| Ctrl+S                    | ファイルを保存                  |
-| Ctrl+C                    | 選択があればコピー、なければ ^C |
-| Ctrl+V / Ctrl+Shift+V     | 貼り付け                        |
+| キー                      | 動作                                                               |
+| ------------------------- | ------------------------------------------------------------------ |
+| Ctrl+Shift+O              | フォルダを開く                                                     |
+| Ctrl+Shift+B              | 左の一覧を隠す・出す                                               |
+| Ctrl+Shift+E / G          | 左の一覧をファイル / 変更にする                                    |
+| Ctrl+Shift+F              | 全文検索                                                           |
+| Ctrl+Shift+↑ / ↓          | worktree を切り替え                                                |
+| Ctrl+Shift+D              | 右に分割                                                           |
+| Ctrl+Shift+← / →          | 区画のフォーカスを移す                                             |
+| Ctrl+Shift+T              | ターミナルを追加                                                   |
+| Ctrl+Shift+W              | 表に出しているタブを閉じる                                         |
+| Ctrl+Tab / Ctrl+Shift+Tab | ターミナルを切り替え                                               |
+| Ctrl+Shift+M              | 次の対応待ちターミナルに移る                                       |
+| Ctrl+Shift+L              | ターミナルを指定して移る（名前で絞り込み、状態・最後の出力を表示） |
+| Ctrl+F                    | ターミナルの出力を検索                                             |
+| Ctrl+P                    | ファイルを指定して開く                                             |
+| Ctrl+S                    | ファイルを保存                                                     |
+| Ctrl+C                    | 選択があればコピー、なければ ^C                                    |
+| Ctrl+V / Ctrl+Shift+V     | 貼り付け                                                           |
 
 ## 動作環境
 

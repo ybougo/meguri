@@ -2,7 +2,16 @@ import { tr } from "$lib/i18n/i18n.svelte";
 import type { AgentStatus } from "$lib/domain/agentStatus";
 import type { SavedLayout } from "$lib/domain/layout";
 import type { AppSettings, AppWorkspace, RepoEntry } from "$lib/ipc/settings";
-import { baseName, termsMark, type Repo, type Repos, type TermGroup, type TermTab } from "$lib/state/repos.svelte";
+import {
+  baseName,
+  termLabel,
+  termsMark,
+  worktreeLabel,
+  type Repo,
+  type Repos,
+  type TermGroup,
+  type TermTab,
+} from "$lib/state/repos.svelte";
 
 /** ワークスペースの名前の候補に並べるリポジトリの数（多いときは残りを省く） */
 const NAME_REPOS = 3;
@@ -30,8 +39,8 @@ export interface Workspace {
   saved: WorkspaceContent;
 }
 
-/** 対応を待っているターミナル（どのワークスペースのものか） */
-export interface BlockedTerminal {
+/** ターミナルと、それがどのワークスペース・リポジトリ・worktree のものか */
+export interface WorkspaceTerminal {
   workspace: Workspace;
   repo: Repo;
   group: TermGroup;
@@ -198,15 +207,39 @@ export class Workspaces {
     this.onchange();
   }
 
+  /** 開いているワークスペースのすべてのターミナルを、ワークスペース・リポジトリ・worktree・タブの順に並べる */
+  get terminals(): WorkspaceTerminal[] {
+    return this.opened.flatMap((workspace) =>
+      workspace.repos.list.flatMap((repo) =>
+        repo.groups.flatMap((group) => group.terms.map((term) => ({ workspace, repo, group, term }))),
+      ),
+    );
+  }
+
+  /**
+   * 一覧に出すターミナルの名前（`リポジトリ › ブランチ › タブ`）。ほかのワークスペースのものは、ワークスペースの名前を
+   * 前に付ける
+   */
+  terminalLabel({ workspace, repo, group, term }: WorkspaceTerminal): string {
+    const where = workspace.id === this.currentId ? "" : `${this.displayName(workspace)} › `;
+    return `${where}${baseName(repo.path)} › ${worktreeLabel(repo, group.path)} › ${termLabel(term)}`;
+  }
+
+  /** ターミナルに移る（ほかのワークスペースのものなら、そこに切り替える） */
+  jumpToTerminal(target: WorkspaceTerminal) {
+    void this.switchTo(target.workspace.id);
+    target.workspace.repos?.jumpToTerminal(target.term.id);
+  }
+
   /** 対応を待っているターミナルを、ワークスペース・リポジトリ・worktree・タブの順に並べる */
-  get blockedTerminals(): BlockedTerminal[] {
+  get blockedTerminals(): WorkspaceTerminal[] {
     return this.opened.flatMap((workspace) =>
       workspace.repos.blockedTerminals.map(({ repo, group, term }) => ({ workspace, repo, group, term })),
     );
   }
 
   /** 対応を待っているターミナルに移る（ほかのワークスペースのものなら、そこに切り替える） */
-  jumpToBlockedTerminal(blocked: BlockedTerminal) {
+  jumpToBlockedTerminal(blocked: WorkspaceTerminal) {
     void this.switchTo(blocked.workspace.id);
     blocked.workspace.repos?.jumpToBlockedTerminal(blocked.term.id);
   }

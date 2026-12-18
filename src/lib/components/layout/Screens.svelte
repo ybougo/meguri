@@ -40,7 +40,7 @@
             pasteRequest={t.paste}
             onpasted={() => (t.paste = null)}
             ontitle={(title) => repos.setTitle(r.id, g.path, t.id, title)}
-            onunread={() => repos.markUnread(r.id, g.path, t.id)}
+            onoutput={(at, hidden) => repos.markOutput(r.id, g.path, t.id, at, hidden)}
             onlink={(uri) => void repos.copy(uri, tr("リンク"))}
             {onopenurl}
             onstatus={(s) => repos.setStatus(r.id, g.path, t.id, s)}

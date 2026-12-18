@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { RepoStatus } from "$lib/ipc/git";
 import type { AppSettings } from "$lib/ipc/settings";
-import { Repos, type WorkspaceBackend } from "$lib/state/repos.svelte";
+import { Repos, termLabel, type WorkspaceBackend } from "$lib/state/repos.svelte";
 import { Workspaces } from "$lib/state/workspaces.svelte";
 
 /** バックエンドの代わり。どのフォルダも git でないフォルダとして返す */
@@ -169,12 +169,12 @@ describe("ワークスペース", () => {
     await first.open({ distro: null, path: "/a" });
     const repo = first.list[0];
     const term = repo.groups[0].terms[0];
-    first.markUnread(repo.id, repo.groups[0].path, term.id);
+    first.markOutput(repo.id, repo.groups[0].path, term.id);
     expect(term.unread).toBe(false);
 
     workspaces.create();
     expect(first.visible(term)).toBe(false);
-    first.markUnread(repo.id, repo.groups[0].path, term.id);
+    first.markOutput(repo.id, repo.groups[0].path, term.id);
     expect(term.unread).toBe(true);
 
     await workspaces.switchTo(workspaces.items[0].id);
@@ -368,5 +368,33 @@ describe("ワークスペース", () => {
     workspaces.nextBlockedTerminal();
     expect(workspaces.current).toBe(first);
     expect(first.focusedPane?.activeTermId).toBe(term.id);
+  });
+
+  it("ターミナルの一覧は、ワークスペースをまたいですべてのターミナルを並べ、選ぶとそのワークスペースに切り替えて移る", async () => {
+    const workspaces = newWorkspaces();
+    const first = workspaces.current;
+    await first.open({ distro: null, path: "/a" });
+    const repo = first.list[0];
+    const term = repo.groups[0].terms[0];
+    first.markOutput(repo.id, repo.groups[0].path, term.id);
+    expect(term.lastOutput).not.toBeNull();
+    // 移る先は、選んでいない終わったタブ（ワークスペースを切り替えるだけでは表に出ない）
+    first.addTerminal(first.focusedPaneId);
+    first.markExited(repo.id, repo.groups[0].path, term.id);
+    expect(first.focusedPane?.activeTermId).not.toBe(term.id);
+
+    const second = workspaces.create();
+    await workspaces.current.open({ distro: null, path: "/b" });
+    const all = workspaces.terminals;
+    expect(all).toHaveLength(3);
+    const target = all.find((t) => t.term.id === term.id)!;
+    // ほかのワークスペースのものは、ワークスペースの名前を前に付ける
+    expect(workspaces.terminalLabel(target)).toBe(`a › a › a › ${termLabel(term)}`);
+
+    workspaces.jumpToTerminal(target);
+    expect(workspaces.currentId).not.toBe(second.id);
+    expect(workspaces.current).toBe(first);
+    expect(first.focusedPane?.activeTermId).toBe(term.id);
+    expect(workspaces.terminalLabel(target)).toBe(`a › a › ${termLabel(term)}`);
   });
 });

@@ -71,7 +71,7 @@ export const frontend = {
    * 下から順に並べる。部品は前のグループのものと、同じグループの中で前にあるものだけを使える（自分自身は使える）
    */
   components: {
-    common: ["ConfirmDialog", "ContextMenu", "FileIcon", "FindBar", "StatusMark"],
+    common: ["ConfirmDialog", "ContextMenu", "FileIcon", "FindBar", "PickerDialog", "StatusMark"],
     document: ["AgentNote", "DiffView", "FileView", "QuickOpen"],
     terminal: ["Terminal", "TerminalPresets"],
     sidebar: [
@@ -89,7 +89,7 @@ export const frontend = {
       "Sidebar",
       "SidebarResize",
     ],
-    layout: ["PaneSlot", "LayoutView", "PaneView", "Screens", "RepoTabs", "StatusBar"],
+    layout: ["PaneSlot", "LayoutView", "PaneView", "Screens", "RepoTabs", "StatusBar", "TerminalSwitcher"],
   },
 };
 
