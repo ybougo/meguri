@@ -1,7 +1,7 @@
 import { tr } from "$lib/i18n/i18n.svelte";
 import type { AgentStatus } from "$lib/domain/agentStatus";
 import type { DragSource } from "$lib/state/drag.svelte";
-import { insertPane, type Zone } from "$lib/domain/layout";
+import { insertPane, movePane, swapPanes, type Zone } from "$lib/domain/layout";
 import { AGENT_NAMES, type AgentCli, type LineRef } from "$lib/domain/agent";
 import type { TermTab, Pane, TermGroup, Repo, AgentNote } from "./types";
 import { WorkspacePanes } from "./panes";
@@ -190,31 +190,47 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
   }
 
   /**
-   * 区画のどこに落とすと、実際にはどこに入るか。真ん中でも、別の worktree のものを動いているターミナルのある区画に
-   * 落とすときは、区画を入れ替えずに下に足す（{@link splitsFor}。入れ替えると、それまでのターミナルが裏に回って
-   * 消えたように見えるため）。ドラッグ中の枠もこれで出す（落とす前に、区画が分かれることが見えるように）
+   * 区画のどこに落とすと、実際にはどの区画のどこに入るか。真ん中でも、別の worktree のものを動いているターミナルのある
+   * 区画に落とすときは、区画を入れ替えずに区画を足す（{@link splitsFor}。入れ替えると、それまでのターミナルが裏に回って
+   * 消えたように見えるため）。足す場所は区画の形で決める（{@link placeFor}）。区画そのものを真ん中に落としたときは、
+   * 2 つの区画を入れ替える（center のまま返す）。ドラッグ中の枠もこれで出す（落とす前に、どこに入るかが見えるように）
    */
-  dropZone(paneId: number, zone: Zone, dragged: DragSource): Zone {
+  dropZone(paneId: number, zone: Zone, dragged: DragSource): { paneId: number; zone: Zone } {
     const target = this.pane(paneId);
-    if (zone !== "center" || !target) return zone;
+    if (zone !== "center" || !target || dragged.kind === "pane") return { paneId, zone };
     const source = this.dropSource(dragged);
     const found = source.kind === "term" ? this.termById(source.termId) : null;
     const repo = found ? found.repo : source.kind === "worktree" ? this.find(source.repoId) : undefined;
     const path = found ? found.group.path : source.kind === "worktree" ? source.path : undefined;
-    if (!repo || path === undefined || (target.repoId === repo.id && target.path === path)) return zone;
+    if (!repo || path === undefined || (target.repoId === repo.id && target.path === path)) return { paneId, zone };
     // ターミナルは自分で動くので、フォルダがなくても区画は空にならない
     const splits = found ? this.termsIn(target).some((t) => !t.exited) : this.splitsFor(target, repo, path);
-    return splits ? "bottom" : zone;
+    if (!splits) return { paneId, zone };
+    const place = this.placeFor(paneId);
+    return { paneId: place.paneId, zone: place.side };
   }
 
   /**
-   * ドラッグしたものを区画に落とす。端なら区画を分け、真ん中ならその区画に出す（区画を足すときは {@link dropZone}）
+   * ドラッグしたものを区画に落とす。端なら区画を分け、真ん中ならその区画に出す（区画を足すときは {@link dropZone}）。
+   * 区画そのものなら、端ならその区画の隣に移し、真ん中なら 2 つの区画を入れ替える
    */
-  drop(paneId: number, dropped: Zone, dragged: DragSource) {
+  drop(hovered: number, dropped: Zone, dragged: DragSource) {
+    if (!this.layout) return;
+    const { paneId, zone } = this.dropZone(hovered, dropped, dragged);
     const target = this.pane(paneId);
-    if (!target || !this.layout) return;
+    if (!target) return;
+    if (dragged.kind === "pane") {
+      if (dragged.paneId === paneId || !this.pane(dragged.paneId)) return;
+      this.restoreLayout();
+      this.layout =
+        zone === "center"
+          ? swapPanes(this.layout, dragged.paneId, paneId)
+          : movePane(this.layout, dragged.paneId, paneId, zone);
+      this.focusPane(dragged.paneId);
+      this.onchange();
+      return;
+    }
     const source = this.dropSource(dragged);
-    const zone = this.dropZone(paneId, dropped, dragged);
     if (zone === "center") {
       if (source.kind === "term") {
         const found = this.termById(source.termId);
@@ -225,7 +241,7 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
           target.path = found.group.path;
         }
         this.moveTerm(found.term, target);
-      } else if (target.repoId !== source.repoId || target.path !== source.path) {
+      } else if (source.kind === "worktree" && (target.repoId !== source.repoId || target.path !== source.path)) {
         // リポジトリのタブを、そのリポジトリの消えた worktree の区画に落としたときは、押したときと同じくファイルのタブを残す
         const repo = this.find(source.repoId);
         if (source.tab && repo && this.isStale(repo, target)) this.showKeepingDocs(target, source.repoId, source.path);
@@ -233,14 +249,15 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
       }
       this.focusPane(target.id);
     } else {
-      const repoId = source.kind === "term" ? this.termById(source.termId)?.repo.id : source.repoId;
-      const path = source.kind === "term" ? this.termById(source.termId)?.group.path : source.path;
+      const from = source.kind === "term" ? this.termById(source.termId) : null;
+      const repoId = from ? from.repo.id : source.kind === "worktree" ? source.repoId : null;
+      const path = from ? from.group.path : source.kind === "worktree" ? source.path : null;
       if (repoId == null || path == null) return;
       const created = this.newPane(repoId, path);
       this.layout = insertPane(this.layout, paneId, zone, created.id);
-      if (source.kind === "term") {
+      if (from) {
         // 区画の最後のターミナルを自分の区画の端に落としたときは、元の区画に新しいシェルを開いて分割にする
-        this.moveTerm(this.termById(source.termId)!.term, created, paneId);
+        this.moveTerm(from.term, created, paneId);
       } else {
         this.show(created, repoId, path, "ifNone");
       }
@@ -345,7 +362,7 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
       (showing.includes(focused) && focused.docs.length === 0 ? focused : undefined);
     if (!pane) {
       pane = this.newPane(repoId, path);
-      this.layout = insertPane(this.layout, focused.id, "bottom", pane.id);
+      this.insertNear(focused.id, pane);
       this.show(pane, repoId, path, "never");
     }
     if (!this.addTerminal(pane.id, command, name)) return false;

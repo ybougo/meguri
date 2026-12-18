@@ -9,7 +9,10 @@ import { zoneAt, type Zone } from "$lib/domain/layout";
 
 /** ドラッグしているもの。tab は上段のリポジトリのタブから始めたもの（タブの列に落とすと並べ替える） */
 export type DragSource =
-  { kind: "term"; termId: number } | { kind: "worktree"; repoId: number; path: string; tab?: boolean };
+  | { kind: "term"; termId: number }
+  | { kind: "worktree"; repoId: number; path: string; tab?: boolean }
+  /** 区画そのもの（見出しの何もない所をつかんだ） */
+  | { kind: "pane"; paneId: number };
 
 export interface Rect {
   x: number;
@@ -19,7 +22,10 @@ export interface Rect {
 }
 
 export interface DropTarget {
+  /** ポインターの下の区画と、その上の位置（落としたときに ondrop に渡す） */
   paneId: number;
+  at: Zone;
+  /** 実際に入る場所（{@link Drag.zoneFor}。枠の形に使う） */
   zone: Zone;
   /** 落としたときに区画が入る場所（画面の座標） */
   rect: Rect;
@@ -45,7 +51,17 @@ class Drag {
   paneAt: (x: number, y: number) => { paneId: number; rect: Rect } | null = () => null;
   ondrop: (paneId: number, zone: Zone, source: DragSource) => void = () => {};
   /** 区画のその場所に落とすと、実際にはどこに入るか（真ん中に落としても区画を足すときがある）。枠はこの場所に出す */
-  zoneFor: (paneId: number, zone: Zone, source: DragSource) => Zone = (_paneId, zone) => zone;
+  zoneFor: (paneId: number, zone: Zone, source: DragSource) => { paneId: number; zone: Zone } = (paneId, zone) => ({
+    paneId,
+    zone,
+  });
+  /** 区画の矩形（画面の座標）。落とすと別の区画に入るときに、その区画に枠を出すのに使う */
+  paneRect: (paneId: number) => Rect | null = () => null;
+  /**
+   * 落とすと入る場所の枠（画面の座標）を、区画の半分ではなく別に決めるとき（区画ごと端に動かすときは、元の場所から
+   * 外してから入れるので、落とした後の場所を出す）。なければ null
+   */
+  previewRect: (paneId: number, zone: Zone, source: DragSource) => Rect | null = () => null;
   /**
    * 落とす場所（枠を出す場所）。ポインターの位置から毎回求め直すので、ポインターを止めていても、区画の状態
    * （{@link zoneFor} が読むターミナルの終了など）が変われば枠も変わる（落としたときの結果と食い違わないように）
@@ -100,7 +116,7 @@ class Drag {
       window.addEventListener("click", stop, { capture: true, once: true });
       setTimeout(() => window.removeEventListener("click", stop, { capture: true }), 0);
       if (reorder) this.onreorder(reorder.index, source);
-      else if (target) this.ondrop(target.paneId, target.zone, source);
+      else if (target) this.ondrop(target.paneId, target.at, source);
     };
     const key = (ev: KeyboardEvent) => {
       if (ev.key !== "Escape" || !started) return;
@@ -118,8 +134,13 @@ class Drag {
   private targetAt(x: number, y: number, source: DragSource): DropTarget | null {
     const hit = this.paneAt(x, y);
     if (!hit) return null;
-    const { rect: r } = hit;
-    const zone = this.zoneFor(hit.paneId, zoneAt(r, x, y), source);
+    const at = zoneAt(hit.rect, x, y);
+    const place = this.zoneFor(hit.paneId, at, source);
+    const zone = place.zone;
+    const r = place.paneId === hit.paneId ? hit.rect : this.paneRect(place.paneId);
+    if (!r) return null;
+    const preview = zone === "center" ? null : this.previewRect(place.paneId, zone, source);
+    if (preview) return { paneId: hit.paneId, at, zone, rect: preview };
     const halfW = r.w / 2;
     const halfH = r.h / 2;
     const rect: Rect =
@@ -132,7 +153,7 @@ class Drag {
             : zone === "bottom"
               ? { ...r, y: r.y + halfH, h: halfH }
               : r;
-    return { paneId: hit.paneId, zone, rect };
+    return { paneId: hit.paneId, at, zone, rect };
   }
 }
 

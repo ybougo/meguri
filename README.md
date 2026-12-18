@@ -34,6 +34,8 @@ Meguri opens in English by default. Choose **日本語** or **English** at the t
 | Ctrl+Shift+F              | Search in files                                          |
 | Ctrl+Shift+↑ / ↓          | Switch worktrees                                         |
 | Ctrl+Shift+D              | Split right                                              |
+| Ctrl+Shift+Z              | Maximize / restore the pane                              |
+| Ctrl+Shift+=              | Equalize pane sizes                                      |
 | Ctrl+Shift+← / →          | Move focus between panes                                 |
 | Ctrl+Shift+T              | Open a terminal                                          |
 | Ctrl+Shift+W              | Close the active tab                                     |

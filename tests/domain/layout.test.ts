@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { appendRight, insertPane, paneIds, removePane, zoneAt, type LayoutNode } from "$lib/domain/layout";
+import {
+  appendRight,
+  equalizeAll,
+  insertPane,
+  movePane,
+  paneRects,
+  paneIds,
+  removePane,
+  splitPlace,
+  swapPanes,
+  zoneAt,
+  type LayoutNode,
+} from "$lib/domain/layout";
 
 const pane = (id: number): LayoutNode => ({ kind: "pane", id });
 
@@ -55,5 +67,53 @@ describe("区画の並び", () => {
     expect(zoneAt(rect, 10, 50)).toBe("left");
     expect(zoneAt(rect, 50, 95)).toBe("bottom");
     expect(zoneAt(rect, 50, 50)).toBe("center");
+  });
+
+  it("区画を足す場所は、区画の長いほうの辺で分け、狭すぎればいちばん大きい区画を分ける", () => {
+    const sizes: Record<number, { w: number; h: number }> = {
+      1: { w: 900, h: 400 },
+      2: { w: 300, h: 700 },
+      3: { w: 250, h: 200 },
+      4: { w: 1000, h: 800 },
+    };
+    const at = (id: number) => sizes[id] ?? null;
+    expect(splitPlace(1, [1, 2], at)).toEqual({ paneId: 1, side: "right" });
+    expect(splitPlace(2, [1, 2], at)).toEqual({ paneId: 2, side: "bottom" });
+    // 3 は分けると 160 px を切るので、いちばん大きい 4 を分ける
+    expect(splitPlace(3, [1, 2, 3, 4], at)).toEqual({ paneId: 4, side: "right" });
+    // 境目の幅を除くと 160 px を切るなら、分けない
+    sizes[5] = { w: 324, h: 100 };
+    expect(splitPlace(5, [4, 5], at)).toEqual({ paneId: 4, side: "right" });
+    expect(splitPlace(9, [1], at)).toEqual({ paneId: 9, side: "bottom" });
+  });
+
+  it("大きさをそろえる・区画を入れ替える・区画を動かす", () => {
+    const root: LayoutNode = {
+      kind: "split",
+      dir: "row",
+      sizes: [0.7, 0.3],
+      children: [pane(1), { kind: "split", dir: "column", sizes: [0.2, 0.8], children: [pane(2), pane(3)] }],
+    };
+    const even = equalizeAll(root);
+    expect(even.kind === "split" && even.sizes).toEqual([0.5, 0.5]);
+    expect(even.kind === "split" && even.children[1].kind === "split" && even.children[1].sizes).toEqual([0.5, 0.5]);
+    expect(paneIds(swapPanes(root, 1, 3))).toEqual([3, 2, 1]);
+    const moved = movePane(root, 1, 3, "bottom");
+    expect(paneIds(moved)).toEqual([2, 3, 1]);
+    expect(sizesSumToOne(moved)).toBe(true);
+    expect(movePane(root, 2, 2, "left")).toBe(root);
+  });
+
+  it("並びと右側全体の大きさから、区画の位置と大きさを求める（境目の幅を引く）", () => {
+    const root: LayoutNode = {
+      kind: "split",
+      dir: "row",
+      sizes: [0.5, 0.5],
+      children: [pane(1), { kind: "split", dir: "column", sizes: [0.25, 0.75], children: [pane(2), pane(3)] }],
+    };
+    const rects = paneRects(root, { x: 0, y: 0, w: 1006, h: 406 });
+    expect(rects.get(1)).toEqual({ x: 0, y: 0, w: 500, h: 406 });
+    expect(rects.get(2)).toEqual({ x: 506, y: 0, w: 500, h: 100 });
+    expect(rects.get(3)).toEqual({ x: 506, y: 106, w: 500, h: 300 });
   });
 });

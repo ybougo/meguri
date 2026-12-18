@@ -82,6 +82,9 @@ export class Workspaces {
   /** 設定を保存したいときに呼ばれる */
   onchange: () => void = () => {};
 
+  /** 区画を並べる場所の大きさ（区画を足す場所を決める。各 Repos に渡す） */
+  areaSize: () => { w: number; h: number } | null = () => null;
+
   constructor(createRepos: () => Repos) {
     this.createRepos = createRepos;
     this.notes.onchange = () => this.onchange();
@@ -342,6 +345,7 @@ export class Workspaces {
     repos.defaultHome = this.defaultHome;
     repos.hasGitKraken = this.gitKraken;
     repos.notes = this.notes;
+    repos.areaSize = () => this.areaSize();
     repos.onchange = () => this.onchange();
     repos.hidden = ws.id !== this.currentId;
     ws.repos = repos;

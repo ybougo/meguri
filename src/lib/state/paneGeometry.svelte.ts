@@ -74,6 +74,33 @@ export class PaneGeometry {
    * 画面の座標にある区画と、その区画の位置。位置は要素から測るが、測り直した記録（bodyRects）も読んでおく。
    * ドラッグ中の枠（$derived）が、ポインターを止めている間に区画の並びや大きさが変わったときも求め直すように
    */
+  /** 区画全体の矩形（画面の座標）。出していなければ null */
+  paneRect(paneId: number): Rect | null {
+    void this.bodyRects;
+    const r = this.paneEls.get(paneId)?.getBoundingClientRect();
+    return r ? { x: r.left, y: r.top, w: r.width, h: r.height } : null;
+  }
+
+  /**
+   * 区画を並べる場所（右側全体から余白を除いたもの）の、画面の座標での位置と大きさ。区画の大きさは、測った値ではなく
+   * これと並びから求める（最大化している間も、元の並びでの大きさが分かるように）
+   */
+  area(): Rect | null {
+    void this.bodyRects;
+    if (!this.root) return null;
+    const r = this.root.getBoundingClientRect();
+    const st = getComputedStyle(this.root);
+    const px = (v: string) => Number.parseFloat(v) || 0;
+    const left = px(st.paddingLeft);
+    const top = px(st.paddingTop);
+    return {
+      x: r.left + left,
+      y: r.top + top,
+      w: Math.max(0, r.width - left - px(st.paddingRight)),
+      h: Math.max(0, r.height - top - px(st.paddingBottom)),
+    };
+  }
+
   paneAt(x: number, y: number): { paneId: number; rect: Rect } | null {
     void this.bodyRects;
     for (const [paneId, el] of this.paneEls) {

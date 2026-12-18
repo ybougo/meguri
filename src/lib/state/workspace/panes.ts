@@ -1,5 +1,16 @@
 import { tr } from "$lib/i18n/i18n.svelte";
-import { appendRight, insertPane, paneIds, type Side, removePane } from "$lib/domain/layout";
+import {
+  appendRight,
+  equalizeAll,
+  insertPane,
+  movePane,
+  paneIds,
+  paneRects as layoutRects,
+  splitPlace,
+  type PaneRect,
+  type Side,
+  removePane,
+} from "$lib/domain/layout";
 import type { Pane, Repo } from "./types";
 import { worktreeItems } from "./labels";
 import { WorkspaceStatus } from "./status";
@@ -77,7 +88,7 @@ export abstract class WorkspacePanes extends WorkspaceStatus {
     }
     if (split && focused && this.layout && this.splitsFor(focused, repo, path)) {
       const created = this.newPane(repoId, path);
-      this.layout = insertPane(this.layout, focused.id, "bottom", created.id);
+      this.insertNear(focused.id, created);
       // 足した区画は空にしない（裏のターミナルがなければ開く。フォルダのない worktree では開かない）
       this.show(created, repoId, path, "ifNone");
       this.focusPane(created.id);
@@ -118,10 +129,67 @@ export abstract class WorkspacePanes extends WorkspaceStatus {
     }
   }
 
+  /**
+   * 区画を足す場所（{@link splitPlace}。target の区画の長いほうの辺で分け、狭すぎればいちばん大きい区画を分ける）
+   */
+  protected placeFor(target: number): { paneId: number; side: "right" | "bottom" } {
+    const rects = this.paneRects();
+    return splitPlace(target, paneIds(this.layout), (id) => rects.get(id) ?? null);
+  }
+
+  /**
+   * 区画ごとの位置と大きさ（区画を並べる場所の左上から）。最大化している間も、元の並びでのもの（測った値ではなく、
+   * 並びと場所の大きさから求める）。大きさが分からなければ空
+   */
+  paneRects(layout = this.layout): Map<number, PaneRect> {
+    const area = this.areaSize();
+    return layout && area ? layoutRects(layout, { x: 0, y: 0, ...area }) : new Map();
+  }
+
+  /**
+   * 区画ごと動かすときに、落とすと区画が入る場所（区画を並べる場所の左上から）。端に落とすと、元の場所から外してから
+   * 入れるので、今の区画の半分とは限らない（ドラッグ中の枠を、落とした後の場所に出すのに使う）
+   */
+  previewPaneMove(paneId: number, target: number, zone: Side): PaneRect | null {
+    if (!this.layout || paneId === target) return null;
+    return this.paneRects(movePane(this.layout, paneId, target, zone)).get(paneId) ?? null;
+  }
+
+  /** 足した区画 created を、target の近くの {@link placeFor} の場所に入れる */
+  protected insertNear(target: number, created: Pane) {
+    if (!this.layout) return;
+    const { paneId, side } = this.placeFor(target);
+    this.layout = insertPane(this.layout, paneId, side, created.id);
+  }
+
+  /**
+   * 区画の最大化（フォーカスしている区画だけを右側いっぱいに出す）を切り替える。ほかの区画のターミナルは止めずに隠すだけ。
+   * 区画を足す・閉じる・ほかの区画に移ると元の並びに戻る。保存しない
+   */
+  toggleMaximize(paneId: number | null = this.focusedPaneId) {
+    const pane = this.pane(paneId);
+    if (!pane) return;
+    if (this.maximized === pane.id || this.panes.length < 2) {
+      this.restoreLayout();
+      return;
+    }
+    this.focusPane(pane.id);
+    this.maximized = pane.id;
+  }
+
+  /** すべての区画を同じ大きさにそろえる（分割ごとに、その中の区画を同じ大きさにする） */
+  equalizePanes() {
+    if (!this.layout) return;
+    this.layout = equalizeAll(this.layout);
+    this.onchange();
+  }
+
   /** 区画をフォーカスする。上のタブと左の一覧はフォーカスしている区画のリポジトリを出す */
   focusPane(paneId: number | null) {
     const pane = this.pane(paneId);
     if (!pane) return;
+    // ほかの区画に移ったら、最大化をやめて元の並びに戻す
+    if (this.maximized !== null && this.maximized !== pane.id) this.restoreLayout();
     const repo = this.find(pane.repoId);
     const changed =
       this.focusedPaneId !== pane.id || this.activeId !== pane.repoId || (repo && repo.selected !== pane.path);
@@ -321,6 +389,7 @@ export abstract class WorkspacePanes extends WorkspaceStatus {
   protected removePane(paneId: number) {
     const pane = this.pane(paneId);
     if (!pane) return;
+    this.restoreLayout();
     for (const t of this.termsIn(pane)) t.pane = null;
     this.panes.splice(this.panes.indexOf(pane), 1);
     this.layout = this.layout && removePane(this.layout, paneId);

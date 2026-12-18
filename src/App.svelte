@@ -20,6 +20,7 @@
   import { PresetCommandCache } from "$lib/state/presetCommands";
   import { presetMenuItems } from "$lib/state/presetMenu";
   import { tabMenuItems, type PaneTab } from "$lib/state/tabMenu";
+  import { paneMenuItems } from "$lib/state/paneMenu";
   import { closeDoc } from "$lib/state/closing";
   import { confirmRequest } from "$lib/state/confirm.svelte";
   import { drag } from "$lib/state/drag.svelte";
@@ -49,6 +50,13 @@
   drag.paneAt = (x, y) => geometry.paneAt(x, y);
   drag.ondrop = (paneId, zone, source) => repos.drop(paneId, zone, source);
   drag.zoneFor = (paneId, zone, source) => repos.dropZone(paneId, zone, source);
+  drag.paneRect = (paneId) => geometry.paneRect(paneId);
+  workspaces.areaSize = () => geometry.area();
+  drag.previewRect = (paneId, zone, source) => {
+    const area = geometry.area();
+    const r = source.kind === "pane" && zone !== "center" ? repos.previewPaneMove(source.paneId, paneId, zone) : null;
+    return r && area ? { x: area.x + r.x, y: area.y + r.y, w: r.w, h: r.h } : null;
+  };
 
   /** 相対時刻の基準 */
   let now = $state(Date.now());
@@ -219,6 +227,11 @@
     panelMenu = panelMenu?.kind === "blocked" ? null : { kind: "blocked", anchor, x: rect.left, y: rect.top - 4 };
   }
 
+  function openPaneMenu(e: MouseEvent, p: Pane) {
+    e.preventDefault();
+    panelMenu = { kind: "tab", ...menuPosition(e), items: paneMenuItems(repos, p) };
+  }
+
   function openTabMenu(e: MouseEvent, p: Pane, tab: PaneTab) {
     e.preventDefault();
     panelMenu = { kind: "tab", ...menuPosition(e), items: tabMenuItems(repos, p, tab) };
@@ -318,6 +331,12 @@
       case "splitRight":
         if (pane) repos.splitPane(pane.id, "right");
         break;
+      case "toggleMaximize":
+        repos.toggleMaximize();
+        break;
+      case "equalizePanes":
+        repos.equalizePanes();
+        break;
       case "nextPane":
         repos.cyclePane(1);
         break;
@@ -391,7 +410,12 @@
     {/if}
     <section class="right" bind:this={rightEl}>
       {#if repos.layout}
-        <LayoutView node={repos.layout} pane={paneView} onresized={() => prefs.scheduleSave()} />
+        <!-- 最大化しているときは、その区画だけを出す（ほかの区画のターミナルは止めずに隠す） -->
+        <LayoutView
+          node={repos.maximized !== null ? { kind: "pane", id: repos.maximized } : repos.layout}
+          pane={paneView}
+          onresized={() => prefs.scheduleSave()}
+        />
       {:else}
         <div class="empty"><button onclick={openFolder}>{tr("フォルダを開く")}</button></div>
       {/if}
@@ -469,6 +493,7 @@
     {#if drag.target}
       <div
         class="drop-zone"
+        class:swap={drag.source.kind === "pane" && drag.target.zone === "center"}
         style:left="{drag.target.rect.x}px"
         style:top="{drag.target.rect.y}px"
         style:width="{drag.target.rect.w}px"
@@ -488,6 +513,7 @@
     presetsOpen={panelMenu?.kind === "presets" && panelMenu.paneId === id}
     onpresets={(anchor, pane) => void togglePresetMenu(anchor, pane)}
     ontabmenu={openTabMenu}
+    onpanemenu={openPaneMenu}
     onquickopen={() => (quickOpen = true)}
   />
 {/snippet}
@@ -559,6 +585,12 @@
     border-radius: 6px;
     background: color-mix(in srgb, var(--accent) 22%, transparent);
     pointer-events: none;
+  }
+  /* 区画どうしを入れ替える（区画を真ん中に落とす）ときは、分けるときと見分けられる色にする */
+  .drop-zone.swap {
+    border-style: dashed;
+    border-color: var(--warn);
+    background: color-mix(in srgb, var(--warn) 18%, transparent);
   }
   /* タブを並べ替えるときに入る位置 */
   .reorder-mark {

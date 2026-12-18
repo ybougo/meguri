@@ -71,6 +71,90 @@ export function insertPane(root: LayoutNode, target: number, side: Side, id: num
   return visit(root);
 }
 
+/** 区画の最小の大きさ（px。境目のドラッグでも、区画を足す場所を決めるときも使う） */
+export const MIN_PANE = 160;
+
+/** 区画の間の境目の幅（px） */
+export const SASH = 6;
+
+/** 区画の大きさ（px） */
+export interface PaneSize {
+  w: number;
+  h: number;
+}
+
+/** 区画の位置と大きさ（px。右側全体の左上から） */
+export interface PaneRect extends PaneSize {
+  x: number;
+  y: number;
+}
+
+/** 並びと右側全体の大きさから、区画ごとの位置と大きさを求める（境目の幅を引いてから割合で分ける） */
+export function paneRects(root: LayoutNode, area: PaneRect): Map<number, PaneRect> {
+  const out = new Map<number, PaneRect>();
+  function visit(node: LayoutNode, r: PaneRect) {
+    if (node.kind === "pane") {
+      out.set(node.id, r);
+      return;
+    }
+    const row = node.dir === "row";
+    const total = (row ? r.w : r.h) - SASH * (node.children.length - 1);
+    let at = row ? r.x : r.y;
+    node.children.forEach((child, i) => {
+      const len = total * node.sizes[i];
+      visit(child, row ? { ...r, x: at, w: len } : { ...r, y: at, h: len });
+      at += len + SASH;
+    });
+  }
+  visit(root, area);
+  return out;
+}
+
+/**
+ * 区画を足す場所。target の区画の長いほうの辺で分ける（横長なら右、縦長なら下。続けて足しても、横に長く背の低い区画
+ * ばかりにならないように）。分けると（境目の幅を除いて）{@link MIN_PANE} を切るときは、いちばん大きい区画（面積）を、
+ * その長いほうの辺で分ける。大きさが分からなければ target の下
+ */
+export function splitPlace(
+  target: number,
+  ids: number[],
+  sizeOf: (id: number) => PaneSize | null,
+): { paneId: number; side: "right" | "bottom" } {
+  const sideOf = (s: PaneSize): "right" | "bottom" => (s.w > s.h ? "right" : "bottom");
+  const fits = (s: PaneSize) => ((s.w > s.h ? s.w : s.h) - SASH) / 2 >= MIN_PANE;
+  const size = sizeOf(target);
+  if (!size) return { paneId: target, side: "bottom" };
+  if (fits(size)) return { paneId: target, side: sideOf(size) };
+  let best = { id: target, size };
+  for (const id of ids) {
+    const s = sizeOf(id);
+    if (s && s.w * s.h > best.size.w * best.size.h) best = { id, size: s };
+  }
+  return { paneId: best.id, side: sideOf(best.size) };
+}
+
+/** すべての分割の中の区画を同じ大きさにした並びを返す */
+export function equalizeAll(root: LayoutNode): LayoutNode {
+  if (root.kind === "pane") return root;
+  const n = root.children.length;
+  return { ...root, children: root.children.map(equalizeAll), sizes: root.children.map(() => 1 / n) };
+}
+
+/** 2 つの区画の場所を入れ替えた並びを返す */
+export function swapPanes(root: LayoutNode, a: number, b: number): LayoutNode {
+  if (root.kind === "pane") {
+    return root.id === a ? { kind: "pane", id: b } : root.id === b ? { kind: "pane", id: a } : root;
+  }
+  return { ...root, children: root.children.map((c) => swapPanes(c, a, b)) };
+}
+
+/** 区画 id を、target の区画の side 側に移した並びを返す（同じ区画なら変えない） */
+export function movePane(root: LayoutNode, id: number, target: number, side: Side): LayoutNode {
+  if (id === target) return root;
+  const rest = removePane(root, id);
+  return rest ? insertPane(rest, target, side, id) : root;
+}
+
 /** 区画を取り除いた並びを返す。区画がなくなれば null */
 export function removePane(root: LayoutNode, id: number): LayoutNode | null {
   function visit(node: LayoutNode): LayoutNode | null {

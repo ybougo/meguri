@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { tr } from "$lib/i18n/i18n.svelte";
   import type { Snippet } from "svelte";
   import Self from "$lib/components/layout/LayoutView.svelte";
-  import type { LayoutNode, SplitNode } from "$lib/domain/layout";
+  import { MIN_PANE, type LayoutNode, type SplitNode } from "$lib/domain/layout";
 
   interface Props {
     node: LayoutNode;
@@ -12,8 +13,6 @@
   }
   let { node, pane, onresized }: Props = $props();
 
-  /** 区画の最小の大きさ（px） */
-  const MIN = 160;
   let el = $state<HTMLDivElement>();
 
   /** 子の key。区画は ID、分割は最初の区画の ID から作る（描き直しても中のターミナルは止まらない） */
@@ -21,6 +20,13 @@
     let first: LayoutNode = n;
     while (first.kind === "split") first = first.children[0];
     return `${n.kind}-${first.id}`;
+  }
+
+  /** 分割の中の区画を同じ大きさにそろえる（境目のダブルクリック） */
+  function equalize(split: SplitNode) {
+    const n = split.sizes.length;
+    for (let i = 0; i < n; i++) split.sizes[i] = 1 / n;
+    onresized();
   }
 
   /** i 番目の子とその前の子の境目をドラッグする */
@@ -34,7 +40,7 @@
     const start = row ? e.clientX : e.clientY;
     const a = split.sizes[i - 1];
     const b = split.sizes[i];
-    const min = Math.min(MIN / total, (a + b) / 2);
+    const min = Math.min(MIN_PANE / total, (a + b) / 2);
     document.body.classList.add(row ? "resizing-col" : "resizing-row");
 
     const move = (ev: PointerEvent) => {
@@ -44,6 +50,7 @@
       split.sizes[i] = a + b - next;
     };
     const end = () => {
+      stopResize = null;
       handle.removeEventListener("pointermove", move);
       handle.removeEventListener("pointerup", end);
       handle.removeEventListener("pointercancel", end);
@@ -53,7 +60,15 @@
     handle.addEventListener("pointermove", move);
     handle.addEventListener("pointerup", end);
     handle.addEventListener("pointercancel", end);
+    stopResize = end;
   }
+
+  /**
+   * ドラッグしている境目の後始末。ドラッグの途中で境目が消えたとき（最大化したなど）も、マウスの操作を止めたままに
+   * しないよう、ここから終える
+   */
+  let stopResize: (() => void) | null = null;
+  $effect(() => () => stopResize?.());
 </script>
 
 {#if node.kind === "pane"}
@@ -70,7 +85,9 @@
           class="sash"
           role="separator"
           aria-orientation={split.dir === "row" ? "vertical" : "horizontal"}
+          title={tr("ドラッグで大きさを変える・ダブルクリックでこの分割の区画を同じ大きさにそろえる")}
           onpointerdown={(e) => startResize(e, split, i)}
+          ondblclick={() => equalize(split)}
         ></div>
       {/if}
       <div class="cell" style:flex="{split.sizes[i]} 1 0px">

@@ -65,6 +65,7 @@ export const frontend = {
     "presetMenu",
     "closing",
     "tabMenu",
+    "paneMenu",
     "branchMenu",
     "agentRequests",
   ],

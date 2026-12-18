@@ -11,6 +11,8 @@ export type Shortcut =
   | "openFolder"
   | "toggleSidebar"
   | "splitRight"
+  | "toggleMaximize"
+  | "equalizePanes"
   | "nextPane"
   | "prevPane"
   | "quickOpen"
@@ -36,6 +38,12 @@ export function matchShortcut(e: KeyboardEvent): Shortcut | null {
       return "toggleSidebar";
     case "d":
       return "splitRight";
+    case "z":
+      return "toggleMaximize";
+    // Ctrl+Shift+=（日本語の配列では = は Shift+- の位置。英語の配列では Shift+= で + になる）
+    case "=":
+    case "+":
+      return "equalizePanes";
     case "e":
       return "showFiles";
     case "g":

@@ -49,6 +49,8 @@
 | Ctrl+Shift+F              | 全文検索                                                           |
 | Ctrl+Shift+↑ / ↓          | worktree を切り替え                                                |
 | Ctrl+Shift+D              | 右に分割                                                           |
+| Ctrl+Shift+Z              | 区画を最大化する・元に戻す                                         |
+| Ctrl+Shift+=              | 区画の大きさをそろえる                                             |
 | Ctrl+Shift+← / →          | 区画のフォーカスを移す                                             |
 | Ctrl+Shift+T              | ターミナルを追加                                                   |
 | Ctrl+Shift+W              | 表に出しているタブを閉じる                                         |

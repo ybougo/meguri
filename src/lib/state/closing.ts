@@ -55,6 +55,16 @@ export async function closePane(repos: Closer, p: Pane) {
 }
 
 /**
+ * 区画をまとめて閉じる（中のターミナルは裏で動き続ける）。保存していない変更のあるファイルがあれば、まとめて 1 度確認する
+ */
+export async function closePanes(repos: Closer, panes: Pane[]) {
+  const dirty = panes.reduce((n, p) => n + repos.dirtyDocs(p.id).length, 0);
+  const message = tr("保存していない変更のあるファイルが {0} 個あります。区画を閉じますか？", dirty);
+  if (dirty > 0 && !(await confirmClose(message))) return;
+  for (const p of panes) repos.closePane(p.id);
+}
+
+/**
  * リポジトリを閉じる。動いているターミナルか、一緒に閉じるタブに保存していない変更のあるものがあれば確認する
  * （閉じる区画にあるほかのリポジトリのタブも一緒に閉じるので、それも数える）
  */

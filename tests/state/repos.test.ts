@@ -3,6 +3,9 @@ import type { RepoStatus } from "$lib/ipc/git";
 import { answerConfirm, confirmRequest } from "$lib/state/confirm.svelte";
 import { drag } from "$lib/state/drag.svelte";
 import { HoverHold } from "$lib/state/hoverHold.svelte";
+import { closePanes } from "$lib/state/closing";
+import { exitedOnlyPanes } from "$lib/state/paneMenu";
+import { paneIds } from "$lib/domain/layout";
 import { gitMissingText, Repos, worktreeItems, type Repo, type WorkspaceBackend } from "$lib/state/repos.svelte";
 
 type ReposT = Repos;
@@ -787,7 +790,7 @@ describe("リポジトリと区画", () => {
 
     // 左の一覧の項目
     const item = { kind: "worktree", repoId: repo.id, path: "/r-x" } as const;
-    expect(repos.dropZone(top.id, "center", item)).toBe("bottom");
+    expect(repos.dropZone(top.id, "center", item).zone).toBe("bottom");
     repos.drop(top.id, "center", item);
     const below = repos.focusedPane!;
     expect(repos.layout).toEqual(column(top.id, below.id));
@@ -797,7 +800,7 @@ describe("リポジトリと区画", () => {
 
     // 別の worktree のターミナルのタブ。元の区画は空になったので閉じる
     const term = { kind: "term", termId: worktreeTerm.id } as const;
-    expect(repos.dropZone(top.id, "center", term)).toBe("bottom");
+    expect(repos.dropZone(top.id, "center", term).zone).toBe("bottom");
     repos.drop(top.id, "center", term);
     expect(repos.pane(below.id)).toBeUndefined();
     const moved = repos.focusedPane!;
@@ -809,13 +812,13 @@ describe("リポジトリと区画", () => {
     await repos.open({ distro: null, path: "/other" });
     const other = repos.list[1];
     const tab = { kind: "worktree", repoId: other.id, path: other.selected, tab: true } as const;
-    expect(repos.dropZone(top.id, "center", tab)).toBe("bottom");
+    expect(repos.dropZone(top.id, "center", tab).zone).toBe("bottom");
 
     // 同じ worktree のものは、その区画に出す
-    expect(repos.dropZone(top.id, "center", { kind: "worktree", repoId: repo.id, path: "/r" })).toBe("center");
-    expect(repos.dropZone(top.id, "center", { kind: "term", termId: main.id })).toBe("center");
+    expect(repos.dropZone(top.id, "center", { kind: "worktree", repoId: repo.id, path: "/r" }).zone).toBe("center");
+    expect(repos.dropZone(top.id, "center", { kind: "term", termId: main.id }).zone).toBe("center");
     // 端に落としたときは、落とした向きのまま
-    expect(repos.dropZone(top.id, "left", item)).toBe("left");
+    expect(repos.dropZone(top.id, "left", item).zone).toBe("left");
     expectConsistent(repos);
   });
 
@@ -857,7 +860,7 @@ describe("リポジトリと区画", () => {
       if (how === "closed") repos.closeTerminal(main.id);
       else repos.markExited(repo.id, "/r", main.id);
       const item = { kind: "worktree", repoId: repo.id, path: "/r-x" } as const;
-      expect(repos.dropZone(pane.id, "center", item), how).toBe("center");
+      expect(repos.dropZone(pane.id, "center", item).zone, how).toBe("center");
       repos.drop(pane.id, "center", item);
       expect(repos.panes, how).toEqual([pane]);
       expect(pane.path, how).toBe("/r-x");
@@ -1119,6 +1122,128 @@ describe("リポジトリと区画", () => {
     repos.queueReview(repos.list[0].id, "/r", ref, "もう一つ");
     expect(repos.reviews.list(repos.list[0].id, "/r")).toHaveLength(2);
     expect(repos.notice?.text).toContain("2");
+  });
+
+  it("区画を足す場所は区画の形で決め、最大化は足す・閉じる・ほかの区画に移ると戻す", async () => {
+    vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(false));
+    await repos.open({ distro: null, path: "/r" });
+    const repo = repos.list[0];
+    const first = repos.focusedPane!;
+    // 横長の区画なら右に足す
+    repos.areaSize = () => ({ w: 1200, h: 500 });
+    repos.selectWorktree(repo.id, "/r-x", true);
+    expect(repos.layout).toMatchObject({ kind: "split", dir: "row" });
+    const second = repos.focusedPane!;
+
+    repos.toggleMaximize();
+    expect(repos.maximized).toBe(second.id);
+    repos.toggleMaximize();
+    expect(repos.maximized).toBeNull();
+    repos.toggleMaximize(second.id);
+    repos.focusPane(first.id);
+    expect(repos.maximized).toBeNull();
+    repos.toggleMaximize(first.id);
+    repos.splitPane(first.id, "right");
+    expect(repos.maximized).toBeNull();
+    expectConsistent(repos);
+  });
+
+  it("区画ごと動かす: 真ん中なら入れ替え、端なら隣に移す。大きさはそろえられる", async () => {
+    await repos.open({ distro: null, path: "/r" });
+    const a = repos.focusedPane!;
+    repos.splitPane(a.id, "right");
+    const b = repos.focusedPane!;
+    repos.splitPane(b.id, "right");
+    const c = repos.focusedPane!;
+    const order = () => paneIds(repos.layout);
+    expect(order()).toEqual([a.id, b.id, c.id]);
+
+    expect(repos.dropZone(c.id, "center", { kind: "pane", paneId: a.id })).toEqual({ paneId: c.id, zone: "center" });
+    repos.drop(c.id, "center", { kind: "pane", paneId: a.id });
+    expect(order()).toEqual([c.id, b.id, a.id]);
+    expect(repos.focusedPaneId).toBe(a.id);
+    repos.drop(c.id, "left", { kind: "pane", paneId: a.id });
+    expect(order()).toEqual([a.id, c.id, b.id]);
+    repos.drop(a.id, "center", { kind: "pane", paneId: a.id });
+    expect(order()).toEqual([a.id, c.id, b.id]);
+
+    repos.equalizePanes();
+    expect(repos.layout?.kind === "split" && repos.layout.sizes.every((s) => Math.abs(s - 1 / 3) < 1e-9)).toBe(true);
+    expectConsistent(repos);
+  });
+
+  it("終了したターミナルだけの区画と、ほかの区画をまとめて閉じる（中のターミナルは裏で動き続ける）", async () => {
+    await repos.open({ distro: null, path: "/r" });
+    const a = repos.focusedPane!;
+    repos.splitPane(a.id, "right");
+    const b = repos.focusedPane!;
+    repos.splitPane(b.id, "right");
+    const c = repos.focusedPane!;
+    const repo = repos.list[0];
+    for (const t of repos.termsIn(b)) repos.markExited(repo.id, "/r", t.id);
+    expect(exitedOnlyPanes(repos).map((p) => p.id)).toEqual([b.id]);
+    await closePanes(repos, exitedOnlyPanes(repos));
+    expect(paneIds(repos.layout)).toEqual([a.id, c.id]);
+
+    const running = repos.termsIn(c)[0];
+    await closePanes(
+      repos,
+      repos.panes.filter((p) => p.id !== a.id),
+    );
+    expect(paneIds(repos.layout)).toEqual([a.id]);
+    expect(running.pane).toBeNull();
+    expect(running.exited).toBe(false);
+    expectConsistent(repos);
+  });
+
+  it("最大化で隠した区画のターミナルの出力には新しい出力の印を付け、戻したら見たものとする", async () => {
+    await repos.open({ distro: null, path: "/r" });
+    const a = repos.focusedPane!;
+    const hiddenTerm = repos.termsIn(a)[0];
+    repos.splitPane(a.id, "right");
+    repos.toggleMaximize();
+    expect(repos.visible(hiddenTerm)).toBe(false);
+    repos.markOutput(repos.list[0].id, "/r", hiddenTerm.id);
+    expect(hiddenTerm.unread).toBe(true);
+    repos.toggleMaximize();
+    expect(hiddenTerm.unread).toBe(false);
+  });
+
+  it("区画ごと端に動かすときの枠は、元の場所から外して入れた後の場所に出す", async () => {
+    await repos.open({ distro: null, path: "/r" });
+    const a = repos.focusedPane!;
+    repos.splitPane(a.id, "right");
+    const b = repos.focusedPane!;
+    repos.areaSize = () => ({ w: 1006, h: 400 });
+    // 右の区画を左の区画の左端に落とすと、左半分に入る（今の左の区画の半分ではない）
+    expect(repos.previewPaneMove(b.id, a.id, "left")).toEqual({ x: 0, y: 0, w: 500, h: 400 });
+    expect(repos.previewPaneMove(a.id, a.id, "left")).toBeNull();
+  });
+
+  it("区画をまとめて閉じるとき、保存していないファイルがあれば合わせて 1 度確認し、やめたらどれも閉じない", async () => {
+    await repos.open({ distro: null, path: "/r" });
+    const a = repos.focusedPane!;
+    // ファイルはターミナルの区画の上に足した区画に開く
+    repos.openFile("/r/x.txt", null, false, repos.list[0].id);
+    repos.focusPane(a.id);
+    repos.openFile("/r/y.txt", null, false, repos.list[0].id);
+    const editor = repos.panes.find((p) => p.docs.length > 0)!;
+    for (const d of editor.docs) repos.setDocDirty(d.id, true);
+    repos.splitPane(a.id, "right");
+    const other = repos.focusedPane!;
+    const closing = [editor, other];
+
+    const canceled = closePanes(repos, closing);
+    expect(confirmRequest()?.message).toContain("2");
+    answerConfirm(false);
+    await canceled;
+    expect(repos.panes).toHaveLength(3);
+
+    const done = closePanes(repos, closing);
+    answerConfirm(true);
+    await done;
+    expect(paneIds(repos.layout)).toEqual([a.id]);
+    expectConsistent(repos);
   });
 
   it("シェルを起動できなかった（終わったものとした）エージェントのターミナルは、指示の送り先の候補から外す", async () => {

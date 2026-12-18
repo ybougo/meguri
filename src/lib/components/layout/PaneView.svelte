@@ -21,10 +21,22 @@
     onpresets: (anchor: HTMLElement, pane: Pane) => void;
     /** タブの右クリック */
     ontabmenu: (e: MouseEvent, pane: Pane, tab: PaneTab) => void;
+    /** 見出しの何もない所の右クリック（区画のメニュー） */
+    onpanemenu: (e: MouseEvent, pane: Pane) => void;
     /** ファイルを指定して開く（Ctrl+P） */
     onquickopen: () => void;
   }
-  let { repos, geometry, paneId, defaultDistro, presetsOpen, onpresets, ontabmenu, onquickopen }: Props = $props();
+  let { repos, geometry, paneId, defaultDistro, presetsOpen, onpresets, ontabmenu, onpanemenu, onquickopen }: Props =
+    $props();
+
+  /**
+   * 見出しの何もない所（タブ・ボタンの外）か。ここをつかむと区画ごと動かし、ダブルクリックで最大化し、右クリックで区画の
+   * メニューを出す（ターミナルのタブのドラッグと取り違えないように、タブの上では使わない）
+   */
+  function blankHead(e: Event): boolean {
+    const t = e.target;
+    return t instanceof Element && (t === e.currentTarget || t.matches(".tabs, .pane-label, .pane-tools"));
+  }
 
   const p = $derived(repos.pane(paneId));
   const terms = $derived(p ? repos.termsIn(p) : []);
@@ -65,7 +77,22 @@
     use:geometry.trackPane={p.id}
     onpointerdown={() => repos.focusPane(p.id)}
   >
-    <div class="pane-head">
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div
+      class="pane-head"
+      title={repos.maximized === p.id
+        ? tr("何もない所: ドラッグで区画を動かす・ダブルクリックで元の並びに戻す（Ctrl+Shift+Z）")
+        : tr(
+            "何もない所: ドラッグで区画を動かす（端なら隣へ、真ん中なら入れ替え）・ダブルクリックで最大化（Ctrl+Shift+Z）",
+          )}
+      onpointerdown={(e) => {
+        if (blankHead(e)) drag.start(e, { kind: "pane", paneId: p.id }, tr("区画: {0}", paneLabel(p)));
+      }}
+      ondblclick={(e) => blankHead(e) && repos.toggleMaximize(p.id)}
+      oncontextmenu={(e) => {
+        if (blankHead(e)) onpanemenu(e, p);
+      }}
+    >
       <nav class="tabs term-tabs">
         {#each terms as t (t.id)}
           <div

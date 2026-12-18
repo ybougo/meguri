@@ -1,5 +1,5 @@
 import { tr } from "$lib/i18n/i18n.svelte";
-import type { LayoutNode } from "$lib/domain/layout";
+import type { LayoutNode, PaneSize } from "$lib/domain/layout";
 import type { HeadRef } from "$lib/domain/changes";
 import type { TermTab, DocTab, Pane, TermGroup, Repo, Notice, AgentNote } from "./types";
 import { errorLine } from "./labels";
@@ -28,6 +28,15 @@ export abstract class WorkspaceBase {
   layout = $state<LayoutNode | null>(null);
 
   focusedPaneId = $state<number | null>(null);
+
+  /** 最大化している区画（ほかの区画は隠す）。していなければ null。保存しない */
+  maximized = $state<number | null>(null);
+
+  /**
+   * 区画を並べる場所の大きさ（px）。区画の大きさは、これと並びから求める（区画を足す場所を決めるのに使う）。
+   * 分からなければ null
+   */
+  areaSize: () => PaneSize | null = () => null;
 
   notice = $state<Notice | null>(null);
 
@@ -87,7 +96,9 @@ export abstract class WorkspaceBase {
   visible(t: TermTab): boolean {
     if (this.hidden) return false;
     const pane = this.pane(t.pane);
-    return pane != null && pane.activeDocId == null && pane.activeTermId === t.id;
+    // 最大化している間は、ほかの区画は画面に出していない
+    if (pane == null || (this.maximized !== null && this.maximized !== pane.id)) return false;
+    return pane.activeDocId == null && pane.activeTermId === t.id;
   }
 
   /**
@@ -260,8 +271,19 @@ export abstract class WorkspaceBase {
   }
 
   protected newPane(repoId: number, path: string): Pane {
+    // 区画を足したら、最大化をやめて元の並びに戻す（足した区画が見えるように）
+    this.restoreLayout();
     this.panes.push({ id: newId(), repoId, path, activeTermId: null, docs: [], activeDocId: null, fileFind: null });
     return this.panes[this.panes.length - 1];
+  }
+
+  /** 最大化をやめて元の並びに戻す。また見えるようになったターミナルは、見たものとする */
+  protected restoreLayout() {
+    if (this.maximized === null) return;
+    this.maximized = null;
+    for (const t of this.list.flatMap((r) => r.groups.flatMap((g) => g.terms))) {
+      if (t.unread && this.visible(t)) t.unread = false;
+    }
   }
 
   /** ステータスバーに知らせを出す。エラーでなければしばらくして消す */
