@@ -20,6 +20,7 @@
   import ChangesList from "$lib/components/sidebar/ChangesList.svelte";
   import ReviewDrafts from "$lib/components/sidebar/ReviewDrafts.svelte";
   import SearchPanel, { newSearchView, type SearchTarget } from "$lib/components/sidebar/SearchPanel.svelte";
+  import { replaceSearch } from "$lib/app/replace";
   import BranchList, { newBranchListView } from "$lib/components/sidebar/BranchList.svelte";
   import WorktreeList from "$lib/components/sidebar/WorktreeList.svelte";
   import GitMissing from "$lib/components/sidebar/GitMissing.svelte";
@@ -139,6 +140,7 @@
       onmenu={openMenu}
       focusRequest={searchFocus}
       bind:view={searchView}
+      onreplace={(groups, pattern, replacement, regex) => replaceSearch(repos, groups, pattern, replacement, regex)}
     />
   {:else if gone && (mode === "files" || mode === "changes")}
     <p class="info">

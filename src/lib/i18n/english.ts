@@ -499,4 +499,21 @@ export const english = {
   "追跡していた remote のブランチが消えています（右クリックで片付けを AI に頼めます）":
     "The tracked remote branch is gone (right-click to ask AI to clean up)",
   既定のブランチにマージ済み: "Merged into the default branch",
+  保存していない変更がある: "has unsaved changes",
+  "UTF-8 として読めない": "is not valid UTF-8",
+  検索した後に書き換えられた: "was modified after the search",
+  "長い行があり、検索したときと比べられない": "has long lines that cannot be compared with the search",
+  置き換えるものがない: "has nothing to replace",
+  置換の欄を出す: "Show replace",
+  "置き換える文字（$1 などで組を使える）": "Replace with ($1 etc. refer to groups)",
+  置き換える文字: "Replace with",
+  "すべての結果を置き換える（Ctrl+Enter。確かめてから置き換えます）":
+    "Replace all results (Ctrl+Enter; asks before replacing)",
+  このファイルの結果を置き換える: "Replace the results in this file",
+  この行を置き換える: "Replace this line",
+  "{0} ファイルの {1} 行の一致を「{2}」に置き換えます。\n元に戻す機能はありません（git の変更の破棄で戻せます）。保存していない変更のあるファイルと、検索した後に書き換えられたファイルは飛ばします。":
+    'Replace the matches on {1} lines in {0} files with "{2}".\nThis cannot be undone here (discard the changes with git to revert). Files with unsaved changes and files modified after the search are skipped.',
+  置き換える: "Replace",
+  "{0} ファイルの {1} 件を置き換えました": "Replaced {1} matches in {0} files",
+  "{0}（{1} ファイルは飛ばしました）": "{0} ({1} files skipped)",
 };

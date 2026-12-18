@@ -68,6 +68,7 @@ export const frontend = {
     "paneMenu",
     "branchMenu",
     "agentRequests",
+    "searchReplace",
   ],
   /**
    * lib/components の中の順。グループ（ディレクトリ）をこの順に並べ、グループの中も部品（拡張子を除いた名前）を

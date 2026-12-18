@@ -1,5 +1,5 @@
 <script module lang="ts">
-  import type { SearchQuery, SearchResult } from "$lib/ipc/files";
+  import type { SearchFile, SearchQuery, SearchResult } from "$lib/ipc/files";
 
   /** 探す場所（リポジトリの選んでいる worktree。git でなければフォルダ） */
   export interface SearchTarget {
@@ -38,6 +38,12 @@
     collapsed: string[];
     /** 選んだ行（最後にフォーカスを置いた・開いた、ファイルの見出しか一致した行のキー）。印を付ける */
     selected: string;
+    /** 置換の欄を出している */
+    replaceOpen: boolean;
+    /** 置き換える文字 */
+    replace: string;
+    /** 置き換えている */
+    replacing: boolean;
   }
 
   export function newSearchView(): SearchView {
@@ -52,6 +58,9 @@
       busy: false,
       collapsed: [],
       selected: "",
+      replaceOpen: false,
+      replace: "",
+      replacing: false,
     };
   }
 
@@ -93,8 +102,56 @@
     /** 入力欄にフォーカスを移す（Ctrl+Shift+F のたびに増える） */
     focusRequest: number;
     view: SearchView;
+    /**
+     * 結果を置き換える（確かめるのも置き換えるのも呼ぶ側。groups は置き換える場所ごとのファイルと行）。終わったら探し直す
+     */
+    onreplace: (
+      groups: { target: SearchTarget; files: SearchFile[] }[],
+      pattern: RegExp,
+      replacement: string,
+      regex: boolean,
+    ) => Promise<void>;
   }
-  let { targets, multiRepo, onopen, oncopy, onreveal, onmenu, focusRequest, view = $bindable() }: Props = $props();
+  let {
+    targets,
+    multiRepo,
+    onopen,
+    oncopy,
+    onreveal,
+    onmenu,
+    focusRequest,
+    view = $bindable(),
+    onreplace,
+  }: Props = $props();
+
+  /**
+   * 置き換える（all ならすべての結果、file ならそのファイル、hit ならその行）。置き換えている間と、結果が今の条件の
+   * ものでない（打ち終わるのを待っている・探している）ときはしない
+   */
+  async function replace(scope: { all: true } | { group: SearchGroup; file: SearchFile; line?: number }) {
+    if (!pattern || view.replacing || view.busy || view.searched !== wanted || !wanted) return;
+    const picked =
+      "all" in scope
+        ? view.groups.filter((g) => g.result).map((g) => ({ target: g.target, files: g.result!.files }))
+        : [
+            {
+              target: scope.group.target,
+              files: [
+                scope.line === undefined
+                  ? scope.file
+                  : { ...scope.file, hits: scope.file.hits.filter((h) => h.line === scope.line) },
+              ],
+            },
+          ];
+    if (picked.every((g) => g.files.length === 0)) return;
+    view.replacing = true;
+    try {
+      await onreplace(picked, pattern, view.replace, query.regex);
+    } finally {
+      view.replacing = false;
+    }
+    await search();
+  }
 
   let input = $state<HTMLInputElement>();
 
@@ -276,7 +333,32 @@
       })}
       {@render option(view.wholeWord, "ab", tr("単語単位で探す"), () => (view.wholeWord = !view.wholeWord))}
       {@render option(view.regex, ".*", tr("正規表現（POSIX の拡張正規表現）"), () => (view.regex = !view.regex))}
+      {@render option(view.replaceOpen, "⇄", tr("置換の欄を出す"), () => (view.replaceOpen = !view.replaceOpen))}
     </div>
+    {#if view.replaceOpen}
+      <div class="field replace">
+        <input
+          bind:value={view.replace}
+          placeholder={view.regex ? tr("置き換える文字（$1 などで組を使える）") : tr("置き換える文字")}
+          spellcheck="false"
+          autocomplete="off"
+          onkeydown={(e) => {
+            if (e.key === "Enter" && e.ctrlKey && !e.isComposing) {
+              e.preventDefault();
+              void replace({ all: true });
+            }
+          }}
+        />
+        <button
+          class="opt"
+          title={tr("すべての結果を置き換える（Ctrl+Enter。確かめてから置き換えます）")}
+          disabled={!pattern || hitCount === 0 || view.replacing || view.busy}
+          onclick={() => void replace({ all: true })}
+        >
+          {tr("すべて置換")}
+        </button>
+      </div>
+    {/if}
     <div class="head">
       <span class="summary" class:busy={view.busy}>{summary()}</span>
       {#if multiRepo}
@@ -327,6 +409,19 @@
             <span class="name">{name}</span>
             <span class="dir">{dir}</span>
             <span class="count">{f.hits.length}</span>
+            {#if view.replaceOpen}
+              <button
+                class="replace-one"
+                title={tr("このファイルの結果を置き換える")}
+                disabled={view.replacing || view.busy}
+                onclick={(e) => {
+                  e.stopPropagation();
+                  void replace({ group: g, file: f });
+                }}
+              >
+                ⇄
+              </button>
+            {/if}
           </div>
           {#if open}
             <ul class="hits">
@@ -355,6 +450,19 @@
                     <!-- 一致した文字の前後に空白が入らないよう、1 行のまま書く -->
                     <!-- prettier-ignore -->
                     <span class="text">{#each previewSegments(h.text, matchRanges(h.text, pattern)) as s, i (i)}{#if s.match}<mark>{s.text}</mark>{:else}{s.text}{/if}{/each}{#if h.clipped}…{/if}</span>
+                    {#if view.replaceOpen}
+                      <button
+                        class="replace-one"
+                        title={tr("この行を置き換える")}
+                        disabled={view.replacing || view.busy}
+                        onclick={(e) => {
+                          e.stopPropagation();
+                          void replace({ group: g, file: f, line: h.line });
+                        }}
+                      >
+                        ⇄
+                      </button>
+                    {/if}
                   </div>
                 </li>
               {/each}
@@ -397,6 +505,27 @@
     color: var(--text);
     font-size: 13px;
     outline: none;
+  }
+  .field.replace {
+    margin-top: 4px;
+  }
+  .replace-one {
+    flex: none;
+    margin-left: auto;
+    padding: 0 4px;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-size: 12px;
+    visibility: hidden;
+  }
+  .file:hover .replace-one,
+  .hit:hover .replace-one,
+  .replace-one:focus-visible {
+    visibility: visible;
+  }
+  .replace-one:hover {
+    color: var(--accent);
   }
   .opt {
     flex: none;
