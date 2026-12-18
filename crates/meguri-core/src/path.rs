@@ -50,6 +50,96 @@ pub fn to_unc(distro: &str, linux_path: &str) -> String {
     format!("\\\\wsl.localhost\\{distro}\\{tail}")
 }
 
+/// ターミナルに落としたファイルを、そのターミナルに貼る形にしたもの
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct DroppedPaths {
+    /// WSL のパスをシェルの引数として引用し、空白で区切ってつないだもの（貼れるものがなければ空）
+    pub text: String,
+    /// そのターミナルから読めるパスに直せないので貼らなかったもの（Windows のパスのまま）
+    pub skipped: Vec<String>,
+}
+
+/// 落としたファイル 1 つの直し方
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DropPlan {
+    /// そのまま WSL のパスにできた（同じディストリビューションの `\\wsl.localhost\…`）
+    Ready(String),
+    /// ドライブのパス。ターミナルのディストリビューションの `wslpath` で直す（マウント先は WSL の設定で変わるため）
+    Drive(String),
+    /// 貼らない
+    Skip,
+}
+
+/// エクスプローラーからターミナルに落としたファイル・フォルダ（Windows のパス）の直し方を決める。`distro` はターミナルの
+/// ディストリビューション（分からなければ None）。次のものは、そのターミナルから同じパスでは読めない・貼ると入力を
+/// 確定させてしまうので貼らない:
+///
+/// - ほかのディストリビューションの `\\wsl.localhost\…` のファイルと、ネットワーク共有（UNC）
+/// - ディストリビューションが分からないときのファイル（どこで読むかが決まらないため）
+/// - 制御文字（改行など）を含むパス（貼り付けを括弧で囲まないプログラムでは、改行で入力が確定するため）
+pub fn plan_drop(paths: &[String], distro: Option<&str>) -> Vec<DropPlan> {
+    paths
+        .iter()
+        .map(|p| {
+            let Some(distro) = distro.filter(|_| crate::wsl::is_one_line(p)) else { return DropPlan::Skip };
+            match from_windows(p) {
+                Some(WslLocation { distro: Some(d), path }) if d.eq_ignore_ascii_case(distro) => DropPlan::Ready(path),
+                Some(WslLocation { distro: None, .. }) => DropPlan::Drive(p.clone()),
+                _ => DropPlan::Skip,
+            }
+        })
+        .collect()
+}
+
+/// ドライブのパスを `wslpath -u` で WSL のパスに直すスクリプト（`bash -c` に渡し、引数に Windows のパスを並べる）。
+/// パスごとに、直せたら `OK` と WSL のパス、直せなければ（マウントしていないドライブなど）`NG` と空を NUL 区切りで出す
+pub const WSLPATH_SCRIPT: &str = r#"for p; do if q=$(wslpath -u "$p" 2>/dev/null) && [ -n "$q" ]; then printf 'OK\0%s\0' "$q"; else printf 'NG\0\0'; fi; done"#;
+
+/// [`WSLPATH_SCRIPT`] を動かす `wsl.exe` の引数
+pub fn wslpath_args(distro: &str, drive_paths: &[&str]) -> Result<Vec<String>, crate::wsl::WslError> {
+    let mut argv = vec!["bash", "-c", WSLPATH_SCRIPT, "meguri"];
+    argv.extend(drive_paths);
+    crate::wsl::exec_args(Some(distro), &argv)
+}
+
+/// [`WSLPATH_SCRIPT`] の出力を、パスごとの結果（直せなければ None）にする
+pub fn parse_wslpath(stdout: &[u8]) -> Vec<Option<String>> {
+    let fields: Vec<&[u8]> = stdout.split(|&b| b == 0).collect();
+    fields
+        .chunks(2)
+        .filter(|pair| pair.len() == 2)
+        .map(|pair| (pair[0] == b"OK").then(|| String::from_utf8(pair[1].to_vec()).ok()).flatten())
+        .collect()
+}
+
+/// 直し方と、ドライブのパスを直した結果（[`DropPlan::Drive`] の順。取れなかったら None）から、貼る文を作る。
+/// 直した後のパスに制御文字があるもの（マウント先の名前など）も貼らない
+pub fn finish_drop(paths: &[String], plans: &[DropPlan], drives: Option<&[Option<String>]>) -> DroppedPaths {
+    let mut quoted = Vec::new();
+    let mut skipped = Vec::new();
+    let mut converted = drives.unwrap_or_default().iter();
+    for (p, plan) in paths.iter().zip(plans) {
+        let path = match plan {
+            DropPlan::Ready(path) => Some(path.clone()),
+            DropPlan::Drive(_) => converted.next().cloned().flatten(),
+            DropPlan::Skip => None,
+        };
+        match path.filter(|q| q.starts_with('/') && crate::wsl::is_one_line(q)) {
+            Some(path) => quoted.push(shell_quote(&path)),
+            None => skipped.push(p.clone()),
+        }
+    }
+    DroppedPaths { text: quoted.join(" "), skipped }
+}
+
+/// bash の引数として 1 つに読まれるよう引用する。記号のない ASCII のパスはそのまま、それ以外は単一引用符で囲む
+/// （中の `'` は `'\''` にする）
+pub fn shell_quote(s: &str) -> String {
+    let plain = !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"_./+:@%,=-".contains(&b));
+    if plain { s.into() } else { format!("'{}'", s.replace('\'', "'\\''")) }
+}
+
 /// `a\b\` → `/a/b`。空なら `/`
 fn to_slash_path(tail: &str) -> String {
     let parts: Vec<&str> = tail.split('\\').filter(|s| !s.is_empty()).collect();
@@ -90,6 +180,73 @@ mod tests {
         for p in [r"\\server\share\x", r"\\wsl.localhost\", "relative", "", "C:relative", r"\\wsl.local日本"] {
             assert_eq!(from_windows(p), None, "{p:?}");
         }
+    }
+
+    #[test]
+    fn 落としたファイルはターミナルのディストリビューションで読めるものだけを引用して貼る() {
+        let paths: Vec<String> = [
+            r"C:\Users\me\shot.png",
+            r"\\wsl.localhost\ubuntu\home\me\作業 用",
+            r"\\wsl.localhost\Debian\tmp\x",
+            r"\\server\share\a.txt",
+            r"Z:\net.txt",
+            "\\\\wsl.localhost\\Ubuntu\\tmp\\a\nb",
+            r"D:\it's (1).txt",
+        ]
+        .map(String::from)
+        .into();
+        let plans = plan_drop(&paths, Some("Ubuntu"));
+        assert_eq!(plans[0], DropPlan::Drive(paths[0].clone()));
+        assert_eq!(plans[1], DropPlan::Ready("/home/me/作業 用".into()));
+        assert_eq!(plans[2..4], [DropPlan::Skip, DropPlan::Skip]);
+        assert_eq!(plans[5], DropPlan::Skip);
+        // Z: はマウントしていない（wslpath が直せない）。D: はマウント先に改行がある
+        let drives = parse_wslpath(b"OK\0/mnt/c/Users/me/shot.png\0NG\0\0OK\0/win/d\nx/it's (1).txt\0");
+        let dropped = finish_drop(&paths, &plans, Some(&drives));
+        assert_eq!(dropped.text, "/mnt/c/Users/me/shot.png '/home/me/作業 用'");
+        assert_eq!(dropped.skipped, [&paths[2], &paths[3], &paths[4], &paths[5], &paths[6]].map(|p| p.clone()));
+    }
+
+    #[test]
+    fn ドライブのパスを直せなかったときも同じディストリビューションの_wsl_のパスは貼る() {
+        let paths: Vec<String> = [r"C:\a.txt", r"\\wsl.localhost\Ubuntu\tmp"].map(String::from).into();
+        let plans = plan_drop(&paths, Some("Ubuntu"));
+        let dropped = finish_drop(&paths, &plans, None);
+        assert_eq!(dropped.text, "/tmp");
+        assert_eq!(dropped.skipped, [paths[0].clone()]);
+    }
+
+    #[test]
+    fn ディストリビューションが分からなければ貼らない() {
+        let paths: Vec<String> = [r"C:\a.txt", r"\\wsl.localhost\Ubuntu\tmp"].map(String::from).into();
+        assert_eq!(plan_drop(&paths, None), [DropPlan::Skip, DropPlan::Skip]);
+    }
+
+    #[test]
+    fn スクリプトはパスごとに_wslpath_の結果を出す() {
+        let dir = std::env::temp_dir().join(format!("meguri-wslpath-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // C: だけ直せる wslpath
+        let shim = "#!/bin/sh\ncase \"$2\" in C:*) printf '/mnt/c/x\\n' ;; *) exit 1 ;; esac\n";
+        std::fs::write(dir.join("wslpath"), shim).unwrap();
+        std::process::Command::new("chmod").args(["+x", &dir.join("wslpath").to_string_lossy()]).status().unwrap();
+        let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap_or_default());
+        let out = std::process::Command::new("bash")
+            .args(["-c", WSLPATH_SCRIPT, "meguri", r"C:\x", r"Z:\y"])
+            .env("PATH", path)
+            .output()
+            .unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(parse_wslpath(&out.stdout), [Some("/mnt/c/x".into()), None]);
+    }
+
+    #[test]
+    fn シェルの引数として引用する() {
+        assert_eq!(shell_quote("/home/me/a-b_c.d"), "/home/me/a-b_c.d");
+        assert_eq!(shell_quote("/a b"), "'/a b'");
+        assert_eq!(shell_quote("/$HOME;`x`"), "'/$HOME;`x`'");
+        assert_eq!(shell_quote("/a'b"), r"'/a'\''b'");
+        assert_eq!(shell_quote(""), "''");
     }
 
     #[test]

@@ -32,6 +32,16 @@ impl From<WslError> for crate::error::AppError {
     }
 }
 
+/// 開いたシェル（画面に返す）
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct PtyOpened {
+    pub id: u32,
+    /// シェルを動かしているディストリビューション。既定のものを指したときも、開いた時点の既定の名前を引いて固定する
+    /// （後で WSL の既定が変わっても、このターミナルがどこで動いているかを取り違えないように）。分からなければ None
+    pub distro: Option<String>,
+}
+
 /// シェルの中のプログラムがブラウザを開くときに使うコマンド（環境変数 `BROWSER`）。WSL にはブラウザがなく、
 /// `xdg-open` などは `BROWSER` がないと失敗する（Claude Code の「Couldn't open your browser」など）。
 /// Windows の既定のブラウザに URL を渡す。`explorer.exe` は開けても終了コード 1 を返すので使わない

@@ -6,6 +6,8 @@
   import { openUrl as openInBrowser } from "$lib/ipc/browser";
   import { killAllPtys } from "$lib/ipc/pty";
   import { onBeforeClose } from "$lib/ipc/window";
+  import { onFileDrop, type FileDrop } from "$lib/ipc/drop";
+  import type { Rect } from "$lib/state/drag.svelte";
   import { statusLabel } from "$lib/domain/agentStatus";
   import { menuPosition, type MenuItem } from "$lib/domain/menu";
   import { joinPath } from "$lib/domain/paths";
@@ -102,8 +104,10 @@
     window.addEventListener("focus", onFocus);
     // 閉じる直前の変更（まとめて保存するために待っている分）も保存する
     const stopBeforeClose = onBeforeClose(() => prefs.flushSave());
+    const stopFileDrop = onFileDrop(receiveFileDrop);
     return () => {
       void stopBeforeClose.then((stop) => stop());
+      void stopFileDrop.then((stop) => stop());
       clearInterval(tick);
       clearInterval(fetchTimer);
       window.removeEventListener("focus", onFocus);
@@ -142,6 +146,33 @@
     } catch (e) {
       repos.notifyError(tr("ブラウザで開けません"), e);
     }
+  }
+
+  /**
+   * ダイアログ（確認・起動プリセット・worktree の作成・ファイルやターミナルを指定する一覧など）を開いている。その間は
+   * アプリのキー操作とファイルのドロップを止める（後ろのターミナルに入力が届かないように）
+   */
+  function dialogOpen(): boolean {
+    return !!(presetEditor || confirmRequest() || document.querySelector("dialog[open]"));
+  }
+
+  /** エクスプローラーからファイルを落とそうとしている区画（ターミナルを出しているもの）の位置 */
+  let fileDropRect = $state<Rect | null>(null);
+
+  /**
+   * エクスプローラーからファイルを落とす操作。ターミナルを出している区画の上でだけ受け、そのターミナルの入力欄に
+   * WSL のパスを貼る（区画やタブのドラッグはポインターのイベントで作っているので、取り合わない）
+   */
+  function receiveFileDrop(d: FileDrop) {
+    if (d.kind === "leave") {
+      fileDropRect = null;
+      return;
+    }
+    // ダイアログ（確認・ファイルを指定する一覧など）の間は、後ろのターミナルに貼らない（パスを直す間に開いたときも）
+    const hit = dialogOpen() ? null : geometry.paneAt(d.x, d.y);
+    const target = hit && repos.shownTerminal(hit.paneId) ? hit : null;
+    fileDropRect = d.kind === "over" && target ? target.rect : null;
+    if (d.kind === "drop" && target) void repos.dropFiles(target.paneId, d.paths, () => !dialogOpen());
   }
 
   /** 全文検索の入力欄にフォーカスを移す（Ctrl+Shift+F のたびに増やす） */
@@ -247,7 +278,7 @@
     // ダイアログ（確認・起動プリセット・worktree の作成など）を開いている間は、アプリのキー操作を止める
     // （後ろのターミナルを閉じたり、左の一覧ごとダイアログを消して入力を失ったりしないように）
     const action = matchShortcut(e);
-    if (presetEditor || confirmRequest() || document.querySelector("dialog[open]")) {
+    if (dialogOpen()) {
       // Ctrl+P は WebView の印刷にもなるので、ダイアログ（ファイル・ターミナルを指定する一覧など）の間も止める。
       // ほかのキーは入力欄の既定の動き（Ctrl+Shift+← で単語を選ぶなど）に任せる
       if (action === "quickOpen") e.preventDefault();
@@ -416,6 +447,15 @@
   {/if}
   {#if terminalSwitcher}
     <TerminalSwitcher {workspaces} onclose={() => (terminalSwitcher = false)} />
+  {/if}
+  {#if fileDropRect}
+    <div
+      class="drop-zone"
+      style:left="{fileDropRect.x}px"
+      style:top="{fileDropRect.y}px"
+      style:width="{fileDropRect.w}px"
+      style:height="{fileDropRect.h}px"
+    ></div>
   {/if}
   {#if drag.source}
     {#if drag.reorder}

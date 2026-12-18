@@ -55,6 +55,25 @@ pub async fn pick_directory(
     Ok(Some(Location { distro: loc.distro, path: loc.path }))
 }
 
+/// エクスプローラーからターミナルに落としたファイル（Windows のパス）を、ターミナルのディストリビューション（分からなければ
+/// None。そのときは何も貼らない）で読める WSL のパスにして、貼る文にする。ドライブのパスは、そのディストリビューションの
+/// `wslpath` で直す（マウント先は WSL の設定で変わり、マウントしていないドライブは直せない）。`wslpath` を動かせなかった
+/// ときは、ドライブのパスだけを貼らない
+#[tauri::command]
+pub async fn dropped_paths(paths: Vec<String>, distro: Option<String>) -> Result<path::DroppedPaths, AppError> {
+    let plans = path::plan_drop(&paths, distro.as_deref());
+    let drives: Vec<&str> =
+        plans.iter().filter_map(|p| if let path::DropPlan::Drive(w) = p { Some(w.as_str()) } else { None }).collect();
+    let converted = match distro.as_deref() {
+        Some(distro) if !drives.is_empty() => {
+            let output = wslcmd::run_async(path::wslpath_args(distro, &drives)?, None, wslcmd::QUERY_TIMEOUT).await;
+            output.ok().filter(|o| o.status.success()).map(|o| path::parse_wslpath(&o.stdout))
+        }
+        _ => None,
+    };
+    Ok(path::finish_drop(&paths, &plans, converted.as_deref()))
+}
+
 #[cfg(windows)]
 async fn pick_folder(
     window: &tauri::WebviewWindow,

@@ -82,6 +82,51 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
     this.bringTerminal(found);
   }
 
+  /** 区画に出しているターミナル（ファイル・差分を出しているときや、ターミナルがなければ null） */
+  shownTerminal(paneId: number): TermTab | null {
+    const pane = this.pane(paneId);
+    if (!pane || pane.activeDocId != null) return null;
+    return this.termsIn(pane).find((t) => t.id === pane.activeTermId && !t.exited) ?? null;
+  }
+
+  /**
+   * エクスプローラーから区画に落としたファイル・フォルダ（Windows のパス）を、区画に出しているターミナルの入力欄に
+   * WSL のパスにして貼る（引用して空白で区切り、最後に空白を足す。Enter は押さない）。ターミナルのディストリビューション
+   * から同じパスで読めないもの（ほかのディストリビューション・ネットワーク共有）と改行を含むものは貼らずに知らせる。
+   * パスを直している間に、そのターミナルを表に出していなくなったら（ファイルのタブを開いた・ワークスペースを
+   * 切り替えたなど）、canPaste が false になったら（ダイアログを開いたなど）貼らない（見えていないターミナルに入力しない
+   * ように）。ディストリビューションは、ターミナルを開いたときに決まったもの（まだ開いていなければ、名前で指したもの。
+   * それもなければ分からないものとして、WSL のパスは貼らない）
+   */
+  async dropFiles(paneId: number, paths: string[], canPaste: () => boolean = () => true) {
+    const term = this.shownTerminal(paneId);
+    const pane = this.pane(paneId);
+    if (!term || !pane || !this.visible(term) || paths.length === 0) return;
+    let dropped;
+    try {
+      dropped = await this.backend.droppedPaths(paths, term.distro ?? this.find(pane.repoId)?.distro ?? null);
+    } catch (e) {
+      this.notifyError(tr("落としたファイルのパスを直せません"), e);
+      return;
+    }
+    if (this.shownTerminal(paneId)?.id !== term.id || !this.visible(term) || !canPaste()) {
+      this.notify(tr("落とした先のターミナルが表に出ていないので、貼りませんでした"), true);
+      return;
+    }
+    if (dropped.text) this.pasteToTerminal(term.id, `${dropped.text} `);
+    if (dropped.skipped.length > 0) {
+      const detail = dropped.skipped.join("\n");
+      this.notify(
+        tr("貼れないパスがあるので、貼りませんでした（{0} 個）: {1}", dropped.skipped.length, dropped.skipped[0]),
+        true,
+        tr(
+          "このターミナルから読める場所に直せないパスは貼りません（ほかのディストリビューション・ネットワーク共有・マウントしていないドライブのファイル、改行を含むパス、ターミナルがまだ開いていないとき）:\n{0}",
+          detail,
+        ),
+      );
+    }
+  }
+
   /** 今のターミナルの次に並ぶ対応待ちへ移る。末尾から先頭へ戻る */
   nextBlockedTerminal() {
     const blocked = this.blockedTerminals;
@@ -211,6 +256,11 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
     if (status) t.agent = true;
     // 入力待ち・エラー・完了に変わったら、見ていなければ知らせる（同じ状態のままなら知らせ直さない）
     if (status && ALERT_STATES.has(status.state) && status.state !== before) this.backend.alertUnseen();
+  }
+
+  setTermDistro(repoId: number, path: string, termId: number, distro: string | null) {
+    const t = this.findTerm(repoId, path, termId);
+    if (t) t.distro = distro;
   }
 
   markExited(repoId: number, path: string, termId: number) {

@@ -104,6 +104,6 @@ export const rust = {
   app: {
     root: "src-tauri/src",
     layers: ["system", "commands"],
-    system: ["blocking", "log", "focus", "window_state", "wslcmd"],
+    system: ["blocking", "log", "focus", "window_state", "winenv", "wslcmd"],
   },
 };

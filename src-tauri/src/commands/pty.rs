@@ -3,8 +3,9 @@
 //! Windows では ConPTY の中で `wsl.exe` を起動する。出力は Channel で生のバイト列のまま画面へ送り、
 //! UTF-8 の解釈は xterm.js に任せる。ターミナルの内容はログに書かない。
 
-use crate::system::{log, wslcmd};
+use crate::system::{log, winenv, wslcmd};
 use meguri_core::error::AppError;
+use meguri_core::wsl::PtyOpened;
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -76,7 +77,7 @@ pub async fn pty_preset_commands(distro: Option<String>, cwd: String) -> Result<
     meguri_core::wsl::parse_preset_probe(&String::from_utf8_lossy(&output.stdout)).ok_or_else(error)
 }
 
-/// シェルを開き、ターミナルの ID を返す。
+/// シェルを開き、ターミナルの ID と動かしているディストリビューションを返す。
 ///
 /// 出力は生のバイト列で `on_event` に届く。終了は、出力をすべて送り終えてから同じ `on_event` に [`ExitInfo`] で届く。
 #[tauri::command(async)]
@@ -85,12 +86,18 @@ pub fn pty_open(
     ptys: State<'_, Ptys>,
     req: OpenRequest,
     on_event: Channel<InvokeResponseBody>,
-) -> Result<u32, AppError> {
-    let distro = req.distro.as_deref();
-    let args = match req.startup_command.as_deref() {
+) -> Result<PtyOpened, AppError> {
+    let build = |distro: Option<&str>| match req.startup_command.as_deref() {
         Some(command) => meguri_core::wsl::startup_shell_args(distro, &req.cwd, command),
         None => meguri_core::wsl::shell_args(distro, &req.cwd),
-    }?;
+    };
+    // 既定のものは、名前が分かってディストリビューション名として使える形のときだけ固定する
+    let pinned = req.distro.clone().or_else(winenv::default_distro);
+    let (distro, args) = match build(pinned.as_deref()) {
+        Ok(args) => (pinned, args),
+        Err(_) if req.distro.is_none() => (None, build(None)?),
+        Err(e) => return Err(e.into()),
+    };
     let pair = native_pty_system().openpty(size(req.cols, req.rows)).map_err(|e| format!("PTY を作れません: {e}"))?;
 
     let mut cmd = CommandBuilder::new(meguri_core::wsl::PROGRAM);
@@ -154,7 +161,7 @@ pub fn pty_open(
         }
     });
 
-    Ok(id)
+    Ok(PtyOpened { id, distro })
 }
 
 /// 画面へ送る間隔の最小値。送るたびに WebView で JavaScript を動かすので、大量の出力は細切れにせずまとめる

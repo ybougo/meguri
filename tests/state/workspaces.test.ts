@@ -17,6 +17,7 @@ function fakeBackend(): WorkspaceBackend {
     revealInExplorer: vi.fn(async () => {}),
     writeText: vi.fn(async () => {}),
     alertUnseen: vi.fn(),
+    droppedPaths: vi.fn(async (paths: string[]) => ({ text: paths.join(" "), skipped: [] })),
   };
 }
 

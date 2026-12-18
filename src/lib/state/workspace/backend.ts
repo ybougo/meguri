@@ -1,3 +1,4 @@
+import type { DroppedPaths } from "$lib/ipc/drop";
 import type { Change } from "$lib/ipc/files";
 import type { GitOp, RepoStatus } from "$lib/ipc/git";
 
@@ -17,4 +18,6 @@ export interface WorkspaceBackend {
   writeText(text: string): Promise<void>;
   /** Meguri を見ていないときに知らせる（タスクバーの点滅と音） */
   alertUnseen(): void;
+  /** エクスプローラーから落としたファイル（Windows のパス）を、ディストリビューションで読めるパスにして貼る文にする */
+  droppedPaths(paths: string[], distro: string | null): Promise<DroppedPaths>;
 }

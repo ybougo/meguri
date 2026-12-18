@@ -2,6 +2,8 @@ import type { Channel } from "@tauri-apps/api/core";
 import type { BranchChanges } from "./bindings/BranchChanges";
 import type { Change } from "./bindings/Change";
 import type { DirEntry } from "./bindings/DirEntry";
+import type { DroppedPaths } from "./bindings/DroppedPaths";
+import type { PtyOpened } from "./bindings/PtyOpened";
 import type { FileText } from "./bindings/FileText";
 import type { GitOp } from "./bindings/GitOp";
 import type { RepoStatus } from "./bindings/RepoStatus";
@@ -43,7 +45,7 @@ export type PtyEvent = ArrayBuffer | { code: number | null };
  * （Rust の snake_case の引数に直して渡る）
  */
 export interface Commands {
-  pty_open: { args: { req: PtyOpenRequest; onEvent: Channel<PtyEvent> }; result: number };
+  pty_open: { args: { req: PtyOpenRequest; onEvent: Channel<PtyEvent> }; result: PtyOpened };
   pty_preset_commands: { args: { distro: string | null; cwd: string }; result: string[] };
   pty_write: { args: { id: number; data: string }; result: void };
   pty_resize: { args: { id: number; cols: number; rows: number }; result: void };
@@ -68,6 +70,7 @@ export interface Commands {
   git_discard: { args: { distro: string | null; worktree: string; change: Change; snapshot: string }; result: void };
   wsl_home: { args: { distro: string | null }; result: WslHome };
   pick_directory: { args: { distro: string | null; start: string | null }; result: Location | null };
+  dropped_paths: { args: { paths: string[]; distro: string | null }; result: DroppedPaths };
   repo_status: { args: { distro: string | null; path: string }; result: RepoStatus };
   repo_fetch: { args: { distro: string | null; path: string; auto: boolean }; result: boolean };
   repo_op: { args: { distro: string | null; path: string; op: GitOp }; result: string };
@@ -104,6 +107,7 @@ export const COMMAND_NAMES = {
   git_discard: true,
   wsl_home: true,
   pick_directory: true,
+  dropped_paths: true,
   repo_status: true,
   repo_fetch: true,
   repo_op: true,

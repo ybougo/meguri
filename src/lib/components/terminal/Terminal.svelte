@@ -43,6 +43,8 @@
     /** 中のプログラムが知らせた状態（OSC 7501）が変わった */
     onstatus?: (status: AgentStatus | null) => void;
     onexit?: (code: number | null) => void;
+    /** シェルを開いた。distro はシェルを動かしているディストリビューション（分からなければ null） */
+    onopen?: (distro: string | null) => void;
     /** プロンプトを出す前にシェルが実行するコマンド（起動プリセット・エージェントへの依頼） */
     startupCommand?: string | null;
   }
@@ -60,6 +62,7 @@
     onopenurl,
     onstatus,
     onexit,
+    onopen,
     startupCommand = null,
   }: Props = $props();
 
@@ -496,6 +499,7 @@
           handle.kill();
           return;
         }
+        onopen?.(handle.distro);
         if (exited) return;
         pty = handle;
         if (early) handle.write(early);

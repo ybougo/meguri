@@ -415,4 +415,19 @@ export const english = {
   "・ ↑↓ で選び Enter で移る ・ Esc で閉じる": "· ↑↓ to select, Enter to go, Esc to close",
   ここまで見た: "Last seen",
   裏にある間に出た出力の始まりへ移る: "Jump to the output that arrived while this terminal was hidden",
+  "conflict の解決（{0} 件）": "Resolve conflicts ({0} files)",
+  "メモ: {0}（右クリックで書き直す）": "Note: {0} (right-click to edit)",
+  "メモ: {0}": "Note: {0}",
+  "「{0}」で頼んでいることのメモ（1 行。空にすると消す）":
+    'Note on what "{0}" is working on (one line; leave empty to remove)',
+  "メモを書き直す…": "Edit note…",
+  "メモを書く…": "Add note…",
+  "worktree が一覧にないので、メモを保存できません: {0}":
+    "Unable to save the note because the worktree is no longer listed: {0}",
+  落としたファイルのパスを直せません: "Unable to convert the dropped file paths",
+  "貼れないパスがあるので、貼りませんでした（{0} 個）: {1}": "Some paths were not pasted ({0}): {1}",
+  "このターミナルから読める場所に直せないパスは貼りません（ほかのディストリビューション・ネットワーク共有・マウントしていないドライブのファイル、改行を含むパス、ターミナルがまだ開いていないとき）:\n{0}":
+    "Paths that cannot be converted to a location this terminal can read are not pasted (files in other distributions, on network shares or unmounted drives, paths with line breaks, or a terminal that has not started yet):\n{0}",
+  "落とした先のターミナルが表に出ていないので、貼りませんでした":
+    "Not pasted because the target terminal is no longer shown",
 };

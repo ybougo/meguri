@@ -43,6 +43,7 @@ pub fn run() {
             files::git_discard,
             folders::wsl_home,
             folders::pick_directory,
+            folders::dropped_paths,
             git::repo_status,
             git::repo_fetch,
             git::repo_op,

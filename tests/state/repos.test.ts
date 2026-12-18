@@ -20,6 +20,7 @@ function fakeBackend(): WorkspaceBackend {
     revealInExplorer: vi.fn(async () => {}),
     writeText: vi.fn(async () => {}),
     alertUnseen: vi.fn(),
+    droppedPaths: vi.fn(async (paths: string[]) => ({ text: paths.join(" "), skipped: [] })),
   };
 }
 
@@ -1013,6 +1014,65 @@ describe("リポジトリと区画", () => {
     expect(repos.focusedPane?.activeTermId).toBe(target.id);
     expect(target.focusRequest).toBe(1);
     expectConsistent(repos);
+  });
+
+  it("エクスプローラーから落としたファイルは、区画のターミナルの入力欄に WSL のパスを貼り、読めないものは知らせる", async () => {
+    repos.defaultDistro = "Ubuntu";
+    await repos.open({ distro: null, path: "/r" });
+    const pane = repos.focusedPane!;
+    const term = repos.termsIn(pane)[0];
+    // シェルがまだ開いていなければ、ディストリビューションは分からないものとして直す（何も貼らずに知らせる）
+    const dropped = ["C:\\a.png", "\\\\wsl.localhost\\Ubuntu\\home\\me\\b c"];
+    vi.mocked(backend.droppedPaths).mockResolvedValue({ text: "", skipped: dropped });
+    await repos.dropFiles(pane.id, dropped);
+    expect(backend.droppedPaths).toHaveBeenCalledWith(dropped, null);
+    expect(term.paste).toBeNull();
+    expect(repos.notice).toMatchObject({ error: true });
+
+    // シェルが開いたら、そのディストリビューションで直して貼る
+    repos.setTermDistro(repos.list[0].id, "/r", term.id, "Ubuntu");
+    repos.notice = null;
+    vi.mocked(backend.droppedPaths).mockResolvedValue({ text: "/mnt/c/a.png '/home/me/b c'", skipped: [] });
+    await repos.dropFiles(pane.id, dropped);
+    expect(vi.mocked(backend.droppedPaths).mock.lastCall?.[1]).toBe("Ubuntu");
+    expect(term.paste?.text).toBe("/mnt/c/a.png '/home/me/b c' ");
+    expect(repos.notice).toBeNull();
+
+    term.paste = null;
+    vi.mocked(backend.droppedPaths).mockResolvedValue({ text: "", skipped: ["\\\\server\\share\\x"] });
+    await repos.dropFiles(pane.id, ["\\\\server\\share\\x"]);
+    expect(term.paste).toBeNull();
+    expect(repos.notice).toMatchObject({ error: true });
+
+    // ターミナルを開いたときのディストリビューションで直す（後で WSL の既定が変わっても取り違えない）
+    repos.setTermDistro(repos.list[0].id, "/r", term.id, "Debian");
+    await repos.dropFiles(pane.id, ["C:\\a.png"]);
+    expect(vi.mocked(backend.droppedPaths).mock.lastCall?.[1]).toBe("Debian");
+
+    // パスを直している間にワークスペースを切り替えて裏に回ったら、貼らない（見えていないターミナルに入力しない）
+    term.paste = null;
+    let answer: (dropped: { text: string; skipped: string[] }) => void = () => {};
+    vi.mocked(backend.droppedPaths).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const dropping = repos.dropFiles(pane.id, ["C:\\a.png"]);
+    repos.hidden = true;
+    answer({ text: "/mnt/c/a.png", skipped: [] });
+    await dropping;
+    expect(term.paste).toBeNull();
+    expect(repos.notice).toMatchObject({ error: true });
+    repos.hidden = false;
+
+    // パスを直している間にダイアログを開いたら、貼らない
+    let dialog = false;
+    vi.mocked(backend.droppedPaths).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const behindDialog = repos.dropFiles(pane.id, ["C:\\a.png"], () => !dialog);
+    dialog = true;
+    answer({ text: "/mnt/c/a.png", skipped: [] });
+    await behindDialog;
+    expect(term.paste).toBeNull();
+
+    // 終わったターミナルには貼らない
+    repos.markExited(repos.list[0].id, "/r", term.id);
+    expect(repos.shownTerminal(pane.id)).toBeNull();
   });
 
   it("消えた worktree の区画の最後のターミナルを自分の端に落としたら、元の区画にシェルを開かずに閉じる", async () => {

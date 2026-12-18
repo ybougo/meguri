@@ -18,6 +18,8 @@ export interface TermTab {
   unread: boolean;
   /** 最後に出力があった時刻（ms。間引いて記録する）。まだなければ null */
   lastOutput: number | null;
+  /** シェルを動かしているディストリビューション（開いたときに決まる）。分からなければ null */
+  distro: string | null;
   /** 中のプログラムが知らせた状態（OSC 7501）。知らせがなければ null */
   status: AgentStatus | null;
   /** 出している区画。どの区画にもなければ null（裏で動き続けている） */

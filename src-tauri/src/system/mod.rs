@@ -4,4 +4,5 @@ pub mod blocking;
 pub mod focus;
 pub mod log;
 pub mod window_state;
+pub mod winenv;
 pub mod wslcmd;

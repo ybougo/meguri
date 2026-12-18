@@ -6,6 +6,8 @@ export type { PtyOpenRequest } from "./commands";
 
 export interface PtyHandle {
   readonly id: number;
+  /** シェルを動かしているディストリビューション。分からなければ null */
+  readonly distro: string | null;
   write(data: string): void;
   resize(cols: number, rows: number): void;
   kill(): void;
@@ -37,7 +39,7 @@ export async function openPty(
     else onExit(event.code);
   };
 
-  const id = await call("pty_open", { req, onEvent: events });
+  const { id, distro } = await call("pty_open", { req, onEvent: events });
 
   // invoke は並行に走るので、入力の順序が入れ替わらないよう 1 本ずつ送る。送信中の入力はまとめて次に送る
   let pending = "";
@@ -60,6 +62,7 @@ export async function openPty(
 
   return {
     id,
+    distro,
     write(data) {
       pending += data;
       void flush();

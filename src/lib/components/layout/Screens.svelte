@@ -45,6 +45,7 @@
             {onopenurl}
             onstatus={(s) => repos.setStatus(r.id, g.path, t.id, s)}
             onexit={() => repos.markExited(r.id, g.path, t.id)}
+            onopen={(distro) => repos.setTermDistro(r.id, g.path, t.id, distro)}
             startupCommand={t.command}
           />
         </PaneSlot>

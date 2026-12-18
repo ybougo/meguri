@@ -5,6 +5,7 @@
 
 import { alertUnseen } from "$lib/ipc/attention";
 import { writeText } from "$lib/ipc/clipboard";
+import { droppedPaths } from "$lib/ipc/drop";
 import { gitChanges, gitDiscard, gitPrepareDiscard, revealInExplorer } from "$lib/ipc/files";
 import { openInGitKraken, repoFetch, repoOp, repoStatus } from "$lib/ipc/git";
 import { findPresetCommands } from "$lib/ipc/pty";
@@ -24,6 +25,7 @@ export const workspaceBackend: WorkspaceBackend = {
   revealInExplorer,
   writeText,
   alertUnseen,
+  droppedPaths,
 };
 
 export const settingsBackend: SettingsBackend = { load: loadSettings, save: saveSettings };
