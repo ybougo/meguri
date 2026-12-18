@@ -16,6 +16,28 @@ export const AGENT_NAMES: Record<AgentCli, string> = {
   copilot: "GitHub Copilot CLI",
 };
 
+/** 起動したコマンドが、どの CLI を動かすものか（先頭の語で決める。どれでもなければ null） */
+export function agentCliOf(command: string | null): AgentCli | null {
+  const word = /^\s*(\S+)/.exec(command ?? "")?.[1];
+  return AGENT_CLIS.find((c) => c === word) ?? null;
+}
+
+/**
+ * 前回の会話を続けて CLI を起動するコマンド（CLI の版で変わるので、作るときに --help で確かめたもの。claude 2.1.352・
+ * codex 0.179.0・copilot 1.0.126）。several なら同じ worktree で同じ CLI を複数動かしていたので、最後の会話ではなく、
+ * 会話を選ぶ画面を開く（どのターミナルがどの会話かは分からないため）
+ */
+export function resumeCommand(cli: AgentCli, several: boolean): string {
+  switch (cli) {
+    case "claude":
+      return several ? "claude --resume" : "claude --continue";
+    case "codex":
+      return several ? "codex resume" : "codex resume --last";
+    case "copilot":
+      return several ? "copilot --resume" : "copilot --continue";
+  }
+}
+
 /** 依頼文に並べるファイルの数（多いときは残りを数だけ書く） */
 const MAX_FILES = 20;
 

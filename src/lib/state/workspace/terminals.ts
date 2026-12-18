@@ -2,7 +2,7 @@ import { tr } from "$lib/i18n/i18n.svelte";
 import type { AgentStatus } from "$lib/domain/agentStatus";
 import type { DragSource } from "$lib/state/drag.svelte";
 import { insertPane, movePane, swapPanes, type Zone } from "$lib/domain/layout";
-import { AGENT_NAMES, type AgentCli, type LineRef } from "$lib/domain/agent";
+import { AGENT_NAMES, resumeCommand, type AgentCli, type LineRef } from "$lib/domain/agent";
 import type { TermTab, Pane, TermGroup, Repo, AgentNote } from "./types";
 import { WorkspacePanes } from "./panes";
 import { newId } from "./ids";
@@ -297,6 +297,31 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
     if (status) t.agent = true;
     // 入力待ち・エラー・完了に変わったら、見ていなければ知らせる（同じ状態のままなら知らせ直さない）
     if (status && ALERT_STATES.has(status.state) && status.state !== before) this.backend.alertUnseen();
+  }
+
+  /**
+   * 前回の会話を続けてエージェントを起動する（開き直したターミナルのシェルに、続きから起動するコマンドを打ち込む）。
+   * 同じ worktree で同じ CLI を前回複数動かしていたら、どのターミナルがどの会話かは分からないので、会話を選ぶ画面を開く
+   */
+  resumeAgent(termId: number) {
+    const found = this.termById(termId);
+    const cli = found?.term.resume;
+    if (!found || !cli || found.term.exited) return;
+    const several = found.group.terms.filter((t) => t.resume === cli || (t !== found.term && t.cli === cli)).length > 1;
+    const { term } = found;
+    term.run = { id: newId(), text: resumeCommand(cli, several) };
+    term.presetName = AGENT_NAMES[cli];
+    term.cli = cli;
+    term.agent = true;
+    term.resume = null;
+    this.bringTerminal(found);
+    this.onchange();
+  }
+
+  /** 「前回の会話を続ける」を出さないようにする */
+  dismissResume(termId: number) {
+    const found = this.termById(termId);
+    if (found) found.term.resume = null;
   }
 
   /** ターミナルが表から外れた */

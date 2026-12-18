@@ -474,4 +474,7 @@ export const english = {
   "エージェントへの指示（Enter で送る・Shift+Enter で改行・Esc でやめる）":
     "Instructions for the agent (Enter to send, Shift+Enter for a new line, Esc to cancel)",
   "選んだターミナルが閉じました。選び直してください": "The chosen terminal was closed. Choose again",
+  "前回この位置で動かしていた {0} の会話を、この worktree で続きから開きます":
+    "Continue the {0} conversation that was running here last time, in this worktree",
+  "前回の会話を続ける（{0}）": "Continue last conversation ({0})",
 };

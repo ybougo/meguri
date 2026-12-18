@@ -1,4 +1,5 @@
 import { tr } from "$lib/i18n/i18n.svelte";
+import { agentCliOf } from "$lib/domain/agent";
 import {
   appendRight,
   equalizeAll,
@@ -258,13 +259,16 @@ export abstract class WorkspacePanes extends WorkspaceStatus {
       unread: false,
       lastOutput: null,
       distro: null,
+      cli: agentCliOf(command),
+      resume: null,
+      run: null,
       hidden: 0,
       note: null,
       status: null,
       pane: pane.id,
       focusRequest: 0,
       command,
-      agent: AGENT_COMMAND.test(command ?? ""),
+      agent: agentCliOf(command) !== null || AGENT_COMMAND.test(command ?? ""),
       paste: null,
     });
     group.activeTermId = id;

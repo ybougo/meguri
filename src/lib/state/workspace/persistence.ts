@@ -8,6 +8,7 @@ import {
   type SavedPane,
 } from "$lib/domain/layout";
 import type { RepoEntry } from "$lib/ipc/settings";
+import { AGENT_CLIS } from "$lib/domain/agent";
 import type { DocTab, Pane, Repo } from "./types";
 import { diffDoc, fileDoc } from "./documents";
 import { WorkspaceRepoActions } from "./repoActions";
@@ -46,6 +47,9 @@ export abstract class WorkspacePersistence extends WorkspaceRepoActions {
             repo,
             path: p.path,
             terms: this.termsIn(p).filter((t) => !t.exited).length,
+            agents: this.termsIn(p)
+              .filter((t) => !t.exited)
+              .map((t) => t.cli),
             docs,
             activeDoc: active >= 0 ? active : null,
           },
@@ -155,7 +159,14 @@ export abstract class WorkspacePersistence extends WorkspaceRepoActions {
     this.show(pane, pane.repoId, saved.path, "never");
     // 古い設定（ターミナルの数がない）や、空になってしまう区画には 1 つ開く
     const open = Math.max(terms, docs.length === 0 ? 1 : 0);
-    for (let i = this.termsIn(pane).length; i < open; i++) this.addTerminal(pane.id);
+    const before = this.termsIn(pane).length;
+    for (let i = before; i < open; i++) this.addTerminal(pane.id);
+    // 前回エージェントを動かしていたターミナルに「前回の会話を続ける」を出す（保存したときのターミナルの順で対応させる）
+    const agents = Array.isArray(saved.agents) ? saved.agents : [];
+    const opened = this.termsIn(pane).slice(before);
+    opened.forEach((t, i) => {
+      t.resume = AGENT_CLIS.find((c) => c === agents[i]) ?? null;
+    });
     /** 保存したタブの添字ごとの、開き直したタブ（開けなかったものは undefined） */
     const restored: (DocTab | undefined)[] = [];
     for (const d of docs) {

@@ -47,6 +47,13 @@
     onopen?: (distro: string | null) => void;
     /** 表から外れた（裏に回った・ほかのタブを出した） */
     onhide?: () => void;
+    /** 「前回の会話を続ける」に出す CLI の名前。出さなければ null */
+    resumeLabel?: string | null;
+    onresume?: () => void;
+    ondismissresume?: () => void;
+    /** シェルに打ち込んで実行するコマンド。実行したら onran を呼ぶ */
+    runRequest?: { id: number; text: string } | null;
+    onran?: () => void;
     /** プロンプトを出す前にシェルが実行するコマンド（起動プリセット・エージェントへの依頼） */
     startupCommand?: string | null;
   }
@@ -66,6 +73,11 @@
     onexit,
     onopen,
     onhide,
+    resumeLabel = null,
+    onresume,
+    ondismissresume,
+    runRequest = null,
+    onran,
     startupCommand = null,
   }: Props = $props();
 
@@ -691,6 +703,15 @@
     drawSeen();
   });
 
+  // 「前回の会話を続ける」のコマンドをシェルに打ち込んで実行する（プログラムの入力として送り、Enter も送る）
+  $effect(() => {
+    const request = runRequest;
+    const t = term;
+    if (!request || !t) return;
+    t.input(`${request.text}\r`, false);
+    onran?.();
+  });
+
   // 差分からの指示を入力欄に貼る（括弧付き貼り付けに対応したプログラムには、改行を含めて 1 つの入力として渡る）
   $effect(() => {
     const request = pasteRequest;
@@ -737,6 +758,20 @@
 <!-- 余白は外側に付ける。FitAddon は xterm の親要素（host）の大きさで行数を決めるので、host に padding があるとはみ出す -->
 <div class="terminal" class:hidden={!active} bind:this={box}>
   <div class="host" bind:this={host}></div>
+  {#if resumeLabel}
+    <div class="resume">
+      <button
+        class="resume-go"
+        title={tr("前回この位置で動かしていた {0} の会話を、この worktree で続きから開きます", resumeLabel)}
+        onclick={() => onresume?.()}
+      >
+        ▶ {tr("前回の会話を続ける（{0}）", resumeLabel)}
+      </button>
+      <button class="resume-close" title={tr("閉じる")} aria-label={tr("閉じる")} onclick={() => ondismissresume?.()}>
+        ×
+      </button>
+    </div>
+  {/if}
   {#if seenAbove}
     <button class="seen-jump" title={tr("裏にある間に出た出力の始まりへ移る")} onclick={scrollToSeen}>
       ↑ {tr("ここまで見た")}
@@ -771,6 +806,32 @@
     box-sizing: border-box;
     border-top: 2px dashed #7fdcf5;
     pointer-events: none;
+  }
+  .resume {
+    position: absolute;
+    top: 8px;
+    right: 12px;
+    z-index: 5;
+    display: flex;
+    gap: 2px;
+    border: 1px solid #28465e;
+    border-radius: 12px;
+    background: #1e2630;
+    font-size: 12px;
+  }
+  .resume button {
+    padding: 2px 10px;
+    border: none;
+    border-radius: 12px;
+    background: transparent;
+    color: #dfe6ee;
+    font-size: 12px;
+  }
+  .resume .resume-go {
+    color: #7fdcf5;
+  }
+  .resume button:hover {
+    background: #28465e;
   }
   .seen-jump {
     position: absolute;

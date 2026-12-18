@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { reviewRequest, type LineRef } from "$lib/domain/agent";
+import { agentCliOf, resumeCommand, reviewRequest, type LineRef } from "$lib/domain/agent";
 
 vi.mock("$lib/i18n/i18n.svelte", () => ({
   tr: (s: string, ...v: unknown[]) => s.replace(/\{(\d+)\}/g, (_, i) => String(v[Number(i)])),
@@ -24,5 +24,15 @@ describe("ためた指示をまとめた依頼", () => {
 
   it("1 件なら要約はその指示", () => {
     expect(reviewRequest([{ ref: work("a.ts", 1), comment: " 直す " }]).summary).toBe("a.ts:1: 直す");
+  });
+
+  it("起動したコマンドの CLI と、続きから起動するコマンド", () => {
+    expect(agentCliOf("claude 'x'")).toBe("claude");
+    expect(agentCliOf("  copilot -i 'x'")).toBe("copilot");
+    expect(agentCliOf("npm run dev")).toBeNull();
+    expect(agentCliOf(null)).toBeNull();
+    expect(resumeCommand("claude", false)).toBe("claude --continue");
+    expect(resumeCommand("codex", false)).toBe("codex resume --last");
+    expect(resumeCommand("copilot", true)).toBe("copilot --resume");
   });
 });

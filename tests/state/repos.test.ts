@@ -1258,6 +1258,33 @@ describe("リポジトリと区画", () => {
     expect(repos.pasteToTerminal(agent.id, "x")).toBe(false);
   });
 
+  it("開き直したとき、前回エージェントを動かしていたターミナルに「前回の会話を続ける」を出し、押すと続きから起動する", async () => {
+    await repos.open({ distro: null, path: "/r" });
+    const repo = repos.list[0];
+    repos.startAgent(repo.id, "/r", "claude", "claude '直して'");
+    repos.startAgent(repo.id, "/r", "codex", "codex 'x'");
+    repos.startAgent(repo.id, "/r", "codex", "codex 'y'");
+    const saved = repos.entries();
+    const pane = saved.layout?.root && "pane" in saved.layout.root ? saved.layout.root.pane : null;
+    expect(pane?.agents).toEqual([null, "claude", "codex", "codex"]);
+
+    const reopened = new Repos(fakeBackend());
+    await reopened.restore(saved.repos, saved.active, saved.layout);
+    const terms = reopened.list[0].groups[0].terms;
+    expect(terms.map((t) => t.resume)).toEqual([null, "claude", "codex", "codex"]);
+
+    // 1 つだけなら最後の会話を、同じ CLI が複数なら会話を選ぶ画面を開く
+    reopened.resumeAgent(terms[1].id);
+    expect(terms[1].run?.text).toBe("claude --continue");
+    expect(terms[1]).toMatchObject({ resume: null, cli: "claude", agent: true, presetName: "Claude Code" });
+    reopened.resumeAgent(terms[2].id);
+    expect(terms[2].run?.text).toBe("codex resume");
+    reopened.dismissResume(terms[3].id);
+    expect(terms[3].resume).toBeNull();
+    reopened.resumeAgent(terms[0].id);
+    expect(terms[0].run).toBeNull();
+  });
+
   it("worktree の作成を頼んだら、一覧に出るまで消さないメモを入れ、出た後に一覧から消えたらメモも消す", async () => {
     repos.defaultDistro = "Ubuntu";
     vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(null));

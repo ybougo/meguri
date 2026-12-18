@@ -5,6 +5,7 @@
   import type { PaneGeometry } from "$lib/state/paneGeometry.svelte";
   import { agentTargets, sendToAgent } from "$lib/state/agentRequests";
   import { joinPath, relPath } from "$lib/domain/paths";
+  import { AGENT_NAMES } from "$lib/domain/agent";
   import PaneSlot from "$lib/components/layout/PaneSlot.svelte";
   import Terminal from "$lib/components/terminal/Terminal.svelte";
   import FileView from "$lib/components/document/FileView.svelte";
@@ -47,6 +48,11 @@
             onexit={() => repos.markExited(r.id, g.path, t.id)}
             onopen={(distro) => repos.setTermDistro(r.id, g.path, t.id, distro)}
             onhide={() => repos.markHidden(r.id, g.path, t.id)}
+            resumeLabel={t.resume && !t.exited ? AGENT_NAMES[t.resume] : null}
+            onresume={() => repos.resumeAgent(t.id)}
+            ondismissresume={() => repos.dismissResume(t.id)}
+            runRequest={t.run}
+            onran={() => (t.run = null)}
             startupCommand={t.command}
           />
         </PaneSlot>

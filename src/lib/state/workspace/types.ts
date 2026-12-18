@@ -1,4 +1,5 @@
 import type { AgentStatus } from "$lib/domain/agentStatus";
+import type { AgentCli } from "$lib/domain/agent";
 import type { DiffBase } from "$lib/domain/changes";
 import type { FindQuery } from "$lib/domain/find";
 import type { Change } from "$lib/ipc/files";
@@ -32,6 +33,12 @@ export interface TermTab {
   lastOutput: number | null;
   /** シェルを動かしているディストリビューション（開いたときに決まる）。分からなければ null */
   distro: string | null;
+  /** 動かしているエージェントの CLI（起動プリセット・依頼・「前回の会話を続ける」で起動したもの）。分からなければ null */
+  cli: AgentCli | null;
+  /** 前回この位置のターミナルで動かしていた CLI（開き直したときに「前回の会話を続ける」を出す）。出さなければ null */
+  resume: AgentCli | null;
+  /** シェルに打ち込んで実行するコマンド（「前回の会話を続ける」）。実行したら null に戻す */
+  run: { id: number; text: string } | null;
   /** 表から外れた回数（ファイルのドロップで、パスを直している間に一度でも外れたら貼らないために数える） */
   hidden: number;
   /**
