@@ -73,6 +73,9 @@
             notePath={relPath(repos.fileWorktree(d, p), d.path)}
             onagent={(text, dest, summary) =>
               sendToAgent(repos, prefs, d.repoId, repos.fileWorktree(d, p), { text, summary }, dest)}
+            onqueue={repos.find(d.repoId)?.status?.kind === "repo"
+              ? (ref, comment) => repos.queueReview(d.repoId, repos.fileWorktree(d, p), ref, comment)
+              : undefined}
             active={rect != null}
             oncopy={(text, what) => void repos.copy(text, what)}
             ondirty={(dirty) => repos.setDocDirty(d.id, dirty)}
@@ -100,6 +103,7 @@
               })}
             agentTargets={() => agentTargets(repos, prefs, d.repoId, d.worktree)}
             onagent={(text, dest, summary) => sendToAgent(repos, prefs, d.repoId, d.worktree, { text, summary }, dest)}
+            onqueue={(ref, comment) => repos.queueReview(d.repoId, d.worktree, ref, comment)}
             onmode={(mode) => prefs.setDiffMode(mode)}
           />
         {/if}

@@ -507,7 +507,14 @@
         // 起動を待つ間にウィンドウの大きさが変わっていたら合わせる
         handle.resize(t.cols, t.rows);
       })
-      .catch((e) => t.write(tr("\u001b[31mシェルを起動できません: {0}\u001b[0m\r\n", e)));
+      .catch((e) => {
+        t.write(tr("\u001b[31mシェルを起動できません: {0}\u001b[0m\r\n", e));
+        // 終わったものとして扱う（指示の送り先の候補から外し、貼り付けを受け付けないように）
+        if (disposed || exited) return;
+        exited = true;
+        if (records.dropTransient()) emitStatus();
+        onexit?.(null);
+      });
 
     const onData = t.onData((data) => {
       if (pty) pty.write(data);
@@ -545,7 +552,10 @@
       if (pendingWrites[0] && t.buffer.active.type === "normal") hiddenLineFeeds += 1;
     });
     const onSeenWrite = t.onWriteParsed(updateSeenAbove);
-    const onSeenBuffer = t.buffer.onBufferChange(updateSeenAbove);
+    const onSeenBuffer = t.buffer.onBufferChange(() => {
+      drawSeen();
+      updateSeenAbove();
+    });
     const onPrompt = t.parser.registerOscHandler(133, (data) => {
       if (data.startsWith("A") && records.dropTransient()) emitStatus();
       return false;
@@ -653,8 +663,10 @@
     const t = term;
     const marker = seenMarker;
     if (!t || !seenPending || pendingWrites.includes(true)) return;
+    // 代替画面を出している間は決めずに待ち、通常の画面に戻ったときに決める（裏で進んだ通常の画面の位置を示すため）
+    if (t.buffer.active.type !== "normal") return;
     seenPending = false;
-    if (!marker || marker.isDisposed || t.buffer.active.type !== "normal" || hiddenLineFeeds === 0) return;
+    if (!marker || marker.isDisposed || hiddenLineFeeds === 0) return;
     const decoration = t.registerDecoration({ marker, width: t.cols, layer: "top" });
     if (!decoration) return;
     decoration.onRender((el) => el.classList.add("seen-line"));
@@ -684,7 +696,10 @@
     const request = pasteRequest;
     const t = term;
     if (!request || !t) return;
-    t.paste(request.text);
+    // 括弧付き貼り付けを使っていないプログラム（シェルなど）では、改行で入力が確定し、タブで補完が動いてしまうので、
+    // 改行とタブを空白にして貼る
+    // （「Enter は押さない」ように。貼った文はコマンドとして動かさず、利用者が確かめてから送る）
+    t.paste(t.modes.bracketedPasteMode ? request.text : request.text.replace(/[\r\n\t]+/g, " "));
     onpasted?.();
   });
 

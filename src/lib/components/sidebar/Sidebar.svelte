@@ -18,6 +18,7 @@
   import ContextMenu from "$lib/components/common/ContextMenu.svelte";
   import FileTree from "$lib/components/sidebar/FileTree.svelte";
   import ChangesList from "$lib/components/sidebar/ChangesList.svelte";
+  import ReviewDrafts from "$lib/components/sidebar/ReviewDrafts.svelte";
   import SearchPanel, { newSearchView, type SearchTarget } from "$lib/components/sidebar/SearchPanel.svelte";
   import BranchList, { newBranchListView } from "$lib/components/sidebar/BranchList.svelte";
   import WorktreeList from "$lib/components/sidebar/WorktreeList.svelte";
@@ -158,10 +159,16 @@
       onmenu={openMenu}
     />
   {:else if isGit && mode === "changes"}
+    <ReviewDrafts {repos} repoId={repo.id} worktree={repo.selected} {agentCli} {onagentcli} />
     <ChangesList
+      reviews={repos.reviews}
+      repoId={repo.id}
+      distro={repos.distroName(repo.id)}
       gitDistro={repo.distro}
       root={repo.selected}
-      activePath={activeDoc?.kind === "diff" ? activeDoc.path : null}
+      activePath={activeDoc?.kind === "diff" && activeDoc.repoId === repo.id && activeDoc.worktree === repo.selected
+        ? activeDoc.path
+        : null}
       ondiff={(c, preview, base) => repos.openDiff(repo.selected, c, preview, base)}
       onopen={(path) => repos.openFile(path, null, false, repo.id)}
       ondiscard={(c) => repos.discard(repo.id, repo.selected, c)}

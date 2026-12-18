@@ -94,9 +94,9 @@ pub fn plan_drop(paths: &[String], distro: Option<&str>) -> Vec<DropPlan> {
 
 /// ドライブのパスを `wslpath -u` で WSL のパスに直すスクリプト（`bash -c` に渡し、引数に Windows のパスを並べる）。
 /// パスごとに、直せたら `OK` と WSL のパス、直せなければ（マウントしていないドライブなど）`NG` と空を NUL 区切りで出す。
-/// `wslpath` が出力の終わりに付ける改行は 1 つだけ除く（`$(...)` は末尾の改行をすべて除くので、`x` を足して守る。
-/// パスの中の改行は残し、貼る前の検査で止める）
-pub const WSLPATH_SCRIPT: &str = r#"for p; do q=$(wslpath -u "$p" 2>/dev/null && printf x); if [ "${q%x}" != "$q" ]; then q=${q%x}; q=${q%$'\n'}; else q=; fi; if [ -n "$q" ] && [ "${q:0:1}" = / ]; then printf 'OK\0%s\0' "$q"; else printf 'NG\0\0'; fi; done"#;
+/// `wslpath` が失敗したら（途中まで出力していても）`NG` にする。出力の終わりに付ける改行は 1 つだけ除く（`$(...)` は
+/// 末尾の改行をすべて除くので、`x` を足して守る。パスの中の改行は残し、貼る前の検査で止める）
+pub const WSLPATH_SCRIPT: &str = r#"for p; do if q=$(wslpath -u "$p" 2>/dev/null; r=$?; printf x; exit $r) && q=${q%x} && q=${q%$'\n'} && [ -n "$q" ] && [ "${q:0:1}" = / ]; then printf 'OK\0%s\0' "$q"; else printf 'NG\0\0'; fi; done"#;
 
 /// 1 回の `wsl.exe` に渡すパスの長さの合計の上限（Windows のコマンドラインは 32,767 文字まで。スクリプトなどの分を残す）
 const WSLPATH_BATCH_CHARS: usize = 24_000;
@@ -247,12 +247,13 @@ mod tests {
     #[test]
     fn スクリプトはパスごとに_wslpath_の結果を出す() {
         // wslpath を関数で差し替える（C: は直せる。D: は末尾に改行を含むパス。ほかは直せない）
-        let fake = r#"wslpath() { case "$2" in C:*) printf '/mnt/c/x\n' ;; D:*) printf '/mnt/d/a\n\n' ;; *) return 1 ;; esac; }; "#;
+        // E: は途中まで出力してから失敗する
+        let fake = r#"wslpath() { case "$2" in C:*) printf '/mnt/c/x\n' ;; D:*) printf '/mnt/d/a\n\n' ;; E:*) printf '/mnt/e/box'; return 1 ;; *) return 1 ;; esac; }; "#;
         let out = std::process::Command::new("bash")
-            .args(["-c", &format!("{fake}{WSLPATH_SCRIPT}"), "meguri", r"C:\x", r"Z:\y", r"D:\a"])
+            .args(["-c", &format!("{fake}{WSLPATH_SCRIPT}"), "meguri", r"C:\x", r"Z:\y", r"D:\a", r"E:\b"])
             .output()
             .unwrap();
-        assert_eq!(parse_wslpath(&out.stdout), [Some("/mnt/c/x".into()), None, Some("/mnt/d/a\n".into())]);
+        assert_eq!(parse_wslpath(&out.stdout), [Some("/mnt/c/x".into()), None, Some("/mnt/d/a\n".into()), None]);
     }
 
     #[test]

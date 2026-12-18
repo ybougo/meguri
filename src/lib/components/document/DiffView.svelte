@@ -54,6 +54,8 @@
     /** 選んだ行への指示を送る（dest は送り先） */
     /** 指示を送る。summary は worktree のメモに入れる要約（引用した中身を含めない） */
     onagent: (text: string, dest: string, summary: string) => void;
+    /** 選んだ行への指示をためる（後でまとめて送る）。git のリポジトリでなければ渡さない */
+    onqueue?: (ref: LineRef, comment: string) => void;
   }
   let {
     distro,
@@ -70,6 +72,7 @@
     onmode,
     agentTargets,
     onagent,
+    onqueue,
   }: Props = $props();
 
   /** 最後に選んだ行（HEAD の側・作業中の側のどちらか） */
@@ -84,11 +87,19 @@
       const lines = selectedLines(u.state);
       selection = lines && {
         path: side === "head" ? (orig ?? path) : path,
+        // 名前を変える前の側でも、ためた指示から開くのは作業中のファイル
+        ...(side === "head" && orig ? { workPath: path } : {}),
         side,
         ...lines,
         ...(base && side === "head" ? { base: base.label } : {}),
       };
     });
+  }
+
+  function queueNote(comment: string) {
+    if (!noting) return;
+    onqueue?.(noting, comment);
+    noting = null;
   }
 
   function sendNote(comment: string, dest: string) {
@@ -329,6 +340,7 @@
         target={noting}
         targets={agentTargets()}
         onsend={sendNote}
+        onqueue={onqueue && queueNote}
         oncancel={() => (noting = null)}
       />{/if}
   </div>

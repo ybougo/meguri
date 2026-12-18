@@ -40,6 +40,7 @@ Meguri opens in English by default. Choose **日本語** or **English** at the t
 | Ctrl+Tab / Ctrl+Shift+Tab | Cycle tabs                                               |
 | Ctrl+Shift+M              | Jump to a terminal awaiting input                        |
 | Ctrl+Shift+L              | Go to any terminal (filter by name, status, last output) |
+| F7 / Shift+F7             | Open the next / previous file in the Changes list        |
 | Ctrl+F                    | Find in terminal output                                  |
 | Ctrl+P                    | Find and open a file                                     |
 | Ctrl+S                    | Save the file                                            |

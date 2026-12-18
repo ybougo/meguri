@@ -65,7 +65,7 @@ describe("worktree のメモ", () => {
     const ref: LineRef = { path: "a.ts", from: 3, to: 4, side: "head", text: "secret = 1" };
     const host = {
       agentTargets: vi.fn(() => ({ terms: [], preferred: null })),
-      pasteToTerminal: vi.fn(),
+      pasteToTerminal: vi.fn(() => true),
       startAgent: vi.fn<AgentHost["startAgent"]>(() => true),
     } satisfies AgentHost;
     const prefs = { agentCli: "claude" as const, setAgentCli: vi.fn() };
@@ -111,5 +111,16 @@ describe("worktree のメモ", () => {
     expect(notes.get(repo, "/r-x")).toBe("作り直し");
     notes.sync(repo, ["/r", "/r-x"], notes.ticket());
     expect(notes.list[0].pending).toBe(false);
+  });
+
+  it("送り先のターミナルが閉じていて送れなかったら false を返す（ためた指示を消さないように）", () => {
+    const host = {
+      agentTargets: vi.fn(() => ({ terms: [], preferred: null })),
+      pasteToTerminal: vi.fn(() => false),
+      startAgent: vi.fn<AgentHost["startAgent"]>(() => false),
+    } satisfies AgentHost;
+    const prefs = { agentCli: "claude" as const, setAgentCli: vi.fn() };
+    expect(sendToAgent(host, prefs, 1, "/r", { text: "x", summary: "x" }, "term:5")).toBe(false);
+    expect(sendToAgent(host, prefs, 1, "/r", { text: "x", summary: "x" }, "new:claude")).toBe(false);
   });
 });

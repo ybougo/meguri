@@ -4,6 +4,7 @@ import type { HeadRef } from "$lib/domain/changes";
 import type { TermTab, DocTab, Pane, TermGroup, Repo, Notice, AgentNote } from "./types";
 import { errorLine } from "./labels";
 import { WorktreeNotes, type NoteRepo } from "./notes.svelte";
+import { Reviews } from "./reviews.svelte";
 import { newId } from "./ids";
 import type { WorkspaceBackend } from "./backend";
 
@@ -38,6 +39,9 @@ export abstract class WorkspaceBase {
 
   /** worktree のメモ（ワークスペースをまたいで共通のものを Workspaces が入れる） */
   notes = new WorktreeNotes();
+
+  /** ためた指示と、見終わったファイルの印（worktree ごと。保存しない） */
+  readonly reviews = new Reviews();
 
   /** WSL 側に GitKraken が入っているか（入っていなければメニューに出さない） */
   hasGitKraken = $state(false);
@@ -125,16 +129,14 @@ export abstract class WorkspaceBase {
     return true;
   }
 
-  /** worktree ごとの、いちばん新しい依頼の番号（画面の描き直しには使わない） */
-  // eslint-disable-next-line svelte/prefer-svelte-reactivity
-  private readonly noteRequests = new Map<string, number>();
-  private noteSeq = 0;
-
-  /** 依頼のメモに頼んだ順の番号を付け、その worktree のいちばん新しい依頼として覚える */
+  /**
+   * 依頼のメモに頼んだ順の番号を付け、その worktree のいちばん新しい依頼として覚える（番号はメモと同じく、ワークスペースを
+   * またいで共通。別のワークスペースから同じ worktree に頼んだものとも比べる）。リポジトリが分からなければ付けない
+   */
   protected numberNote(repoId: number, note: AgentNote): AgentNote {
-    const seq = ++this.noteSeq;
-    this.noteRequests.set(`${repoId}\0${note.path}`, seq);
-    return { ...note, seq };
+    const repo = this.find(repoId);
+    const key = repo && this.noteRepo(repo);
+    return key ? { ...note, seq: this.notes.request(key, note.path) } : note;
   }
 
   /**
@@ -146,7 +148,7 @@ export abstract class WorkspaceBase {
     const key = this.noteRepo(repo);
     // CLI が動くディストリビューションが分からないときも書かない。同じ worktree に後から頼んだものがあれば、前の依頼は書かない
     if (!key || distro === null || distro !== key.distro) return;
-    if (note.seq !== undefined && this.noteRequests.get(`${repo.id}\0${note.path}`) !== note.seq) return;
+    if (note.seq === undefined || !this.notes.isLatestRequest(key, note.path, note.seq)) return;
     if (note.mode === "pending") this.notes.set(key, note.path, note.text, true);
     else if (this.notes.isListed(key, note.path)) this.notes.setIfEmpty(key, note.path, note.text);
   }

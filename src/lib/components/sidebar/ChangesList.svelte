@@ -5,12 +5,18 @@
   import { coalesce } from "$lib/state/poll.svelte";
   import { filtersOffText } from "$lib/state/repos.svelte";
   import { AGENT_CLIS, type AgentCli } from "$lib/domain/agent";
-  import { gitBranchChanges, gitChanges, type Change } from "$lib/ipc/files";
+  import { fileMtime, gitBranchChanges, gitChanges, type Change } from "$lib/ipc/files";
+  import type { Reviews } from "$lib/state/repos.svelte";
   import { changeKindLabel, discardQuestion, type ChangesScope, type DiffBase } from "$lib/domain/changes";
   import { joinPath, splitPath } from "$lib/domain/paths";
   import type { MenuItem } from "$lib/domain/menu";
 
   interface Props {
+    /** 見終わったファイルの印（worktree ごと） */
+    reviews: Reviews;
+    repoId: number;
+    /** ファイルを読むディストリビューション（既定のものも名前で） */
+    distro: string;
     /** git を動かすディストリビューション（null なら既定） */
     gitDistro: string | null;
     /** worktree のパス */
@@ -48,6 +54,9 @@
     filtersOff: boolean;
   }
   let {
+    reviews,
+    repoId,
+    distro,
     gitDistro,
     root,
     activePath,
@@ -97,6 +106,7 @@
   const load = coalesce(async () => {
     const at = root;
     const sc = scope;
+    const shown = target();
     try {
       // HEAD との差は、届いた時点で反映する（stash・conflict の操作はこちらで決めるので、分岐点との差の
       // 応答待ちや失敗に巻き込まない）
@@ -105,7 +115,7 @@
       const branchP = sc === "branch" ? gitBranchChanges(gitDistro, at) : null;
       void headP.then(
         (head) => {
-          if (seq !== headSeq || at !== root) return;
+          if (seq !== headSeq || !sameTarget(shown)) return;
           if (JSON.stringify(head) !== JSON.stringify(headChanges)) headChanges = head;
         },
         () => {},
@@ -113,10 +123,10 @@
       let list: Change[];
       if (branchP === null) {
         list = await headP;
-        if (at !== root || sc !== scope) return;
+        if (!sameTarget(shown) || sc !== scope) return;
       } else {
         const got = await branchP;
-        if (at !== root || sc !== scope) return;
+        if (!sameTarget(shown) || sc !== scope) return;
         noBase = got === null;
         base = got && (base?.rev === got.merge_base ? base : { rev: got.merge_base, label: got.base });
         list = got?.changes ?? [];
@@ -128,15 +138,18 @@
         changes = list;
       }
       error = "";
+      await refreshViewed(shown, list);
     } catch (e) {
       error = String(e);
     }
   });
 
-  // worktree か比べるものが変わったら読み直す（ほかに依存しないよう untrack する）
+  // worktree・リポジトリ・ディストリビューションか比べるものが変わったら読み直す（ほかに依存しないよう untrack する）
   $effect(() => {
     void root;
     void scope;
+    void repoId;
+    void gitDistro;
     untrack(() => {
       changes = null;
       headChanges = null;
@@ -157,6 +170,63 @@
       window.removeEventListener("focus", onFocus);
     };
   });
+
+  /** 一覧を出している対象（リポジトリ・ディストリビューション・worktree）。時間のかかる問い合わせの前に取っておき、答えが届いたときに比べる */
+  function target() {
+    return { repoId, distro, root };
+  }
+
+  function sameTarget(t: ReturnType<typeof target>): boolean {
+    return t.repoId === repoId && t.distro === distro && t.root === root;
+  }
+
+  /** ファイルの更新時刻（なければ・読めなければ null） */
+  function mtimeOf(t: ReturnType<typeof target>, path: string): Promise<number | null> {
+    return fileMtime(t.distro, joinPath(t.root, path)).catch(() => null);
+  }
+
+  /** 見終わった印を付けたファイルのうち、印を付けた後に変わったもの・一覧から消えたものの印を外す */
+  async function refreshViewed(t: ReturnType<typeof target>, list: Change[]) {
+    const marked = reviews.viewedFiles(t.repoId, t.root).map(([path]) => path);
+    if (marked.length === 0) return;
+    const now = new Map(await Promise.all(marked.map(async (p) => [p, await mtimeOf(t, p)] as const)));
+    if (!sameTarget(t)) return;
+    reviews.refreshViewed(
+      t.repoId,
+      t.root,
+      list.map((c) => c.path),
+      now,
+    );
+  }
+
+  /** 見終わった印を付ける・外す（付けたときの更新時刻を覚え、変わったら外す） */
+  async function toggleViewed(c: Change) {
+    const t = target();
+    if (reviews.isViewed(t.repoId, t.root, c.path)) {
+      reviews.unmarkViewed(t.repoId, t.root, c.path);
+      return;
+    }
+    const mtime = await mtimeOf(t, c.path);
+    if (sameTarget(t)) reviews.markViewed(t.repoId, t.root, c.path, mtime);
+  }
+
+  /**
+   * F7 / Shift+F7 で、変更の一覧の次・前のファイルの差分を開く（今開いている差分の次から。末尾から先頭へ戻る）。
+   * ターミナルと入力欄の中では使わない（中のプログラムや入力に渡す）
+   */
+  function onWindowKey(e: KeyboardEvent) {
+    if (e.key !== "F7" || e.ctrlKey || e.altKey || e.metaKey) return;
+    const at = e.target instanceof Element ? e.target : null;
+    // ダイアログを開いている間も使わない（後ろの差分を切り替えないように）
+    if (at?.closest(".xterm, input, textarea, select") || document.querySelector("dialog[open]")) return;
+    const openable = (changes ?? []).filter((c) => !c.display_only && !c.submodule);
+    if (openable.length === 0) return;
+    e.preventDefault();
+    const i = openable.findIndex((c) => c.path === activePath);
+    const n = openable.length;
+    const next = i < 0 ? (e.shiftKey ? n - 1 : 0) : (i + (e.shiftKey ? -1 : 1) + n) % n;
+    openDiff(openable[next], true);
+  }
 
   /** 差分で比べる相手。HEAD との差なら null */
   function diffBase(): DiffBase | null {
@@ -233,6 +303,8 @@
     await load();
   }
 </script>
+
+<svelte:window onkeydown={onWindowKey} />
 
 <div class="changes">
   <div class="head">
@@ -329,10 +401,12 @@
     {/if}
     {#each changes ?? [] as c (c.path)}
       {@const [name, dir] = splitPath(c.path)}
+      {@const viewed = reviews.isViewed(repoId, root, c.path)}
       <li>
         <div
           class="row"
           class:active={c.path === activePath}
+          class:viewed
           role="button"
           tabindex="0"
           class:inert={c.display_only || c.submodule}
@@ -349,6 +423,20 @@
           <span class="name" class:deleted={c.kind === "D"}>{name}</span>
           <span class="dir">{dir}</span>
           <span class="kind k{c.kind}" title={changeKindLabel(c.kind)}>{c.kind}</span>
+          {#if !c.display_only}
+            <button
+              class="viewed-mark"
+              aria-pressed={viewed}
+              title={viewed ? tr("見終わった印を外す") : tr("見終わった印を付ける（ファイルが変わったら外れます）")}
+              onclick={(e) => {
+                e.stopPropagation();
+                void toggleViewed(c);
+              }}
+              ondblclick={(e) => e.stopPropagation()}
+            >
+              {viewed ? "☑" : "☐"}
+            </button>
+          {/if}
         </div>
       </li>
     {/each}
@@ -360,6 +448,23 @@
     margin: 0 8px 4px 12px;
     font-size: 11px;
     color: var(--muted);
+  }
+  /* 見終わった印を付けたファイルは薄く出す */
+  .row.viewed .name,
+  .row.viewed .dir {
+    opacity: 0.55;
+  }
+  .viewed-mark {
+    flex: none;
+    padding: 0 2px;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1;
+  }
+  .viewed-mark[aria-pressed="true"] {
+    color: var(--accent);
   }
   /* アプリで扱えない名前と submodule は、開けないので、あることだけを示す */
   .row.inert {

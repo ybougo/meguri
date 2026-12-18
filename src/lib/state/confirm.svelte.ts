@@ -12,6 +12,8 @@ export interface ConfirmRequest {
   danger: boolean;
   /** 入力欄の文字（名前を付けるときなど）。入力欄を出さないなら null */
   input: string | null;
+  /** 入力欄を複数行にする（Enter は改行。Ctrl+Enter か OK で進める） */
+  multiline: boolean;
   resolve: (ok: boolean) => void;
 }
 
@@ -25,7 +27,7 @@ export function confirmRequest(): ConfirmRequest | null {
 export function askConfirm(message: string, opts: { ok?: string; danger?: boolean } = {}): Promise<boolean> {
   current?.resolve(false);
   return new Promise((resolve) => {
-    current = { message, ok: opts.ok ?? "OK", danger: opts.danger ?? false, input: null, resolve };
+    current = { message, ok: opts.ok ?? "OK", danger: opts.danger ?? false, input: null, multiline: false, resolve };
   });
 }
 
@@ -33,7 +35,11 @@ export function askConfirm(message: string, opts: { ok?: string; danger?: boolea
  * 入力欄つきの確認を出し、進めたら入力した文字（キャンセルなら null）。入力欄には initial を入れておくので、
  * そのまま進めることもできる
  */
-export function askText(message: string, initial: string, opts: { ok?: string } = {}): Promise<string | null> {
+export function askText(
+  message: string,
+  initial: string,
+  opts: { ok?: string; multiline?: boolean } = {},
+): Promise<string | null> {
   current?.resolve(false);
   return new Promise((resolve) => {
     let request: ConfirmRequest | null = null;
@@ -42,6 +48,7 @@ export function askText(message: string, initial: string, opts: { ok?: string } 
       ok: opts.ok ?? "OK",
       danger: false,
       input: initial,
+      multiline: opts.multiline ?? false,
       resolve: (ok) => resolve(ok ? (request?.input ?? "") : null),
     };
     // 入力欄が書き換えるのは $state の中のもの（proxy）なので、そちらを読む

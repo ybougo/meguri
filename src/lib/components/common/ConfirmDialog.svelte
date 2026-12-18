@@ -6,7 +6,7 @@
   let dialog: HTMLDialogElement;
   let okButton = $state<HTMLButtonElement>();
   let cancelButton = $state<HTMLButtonElement>();
-  let inputEl = $state<HTMLInputElement>();
+  let inputEl = $state<HTMLInputElement | HTMLTextAreaElement>();
   const request = $derived(confirmRequest());
 
   $effect(() => {
@@ -40,7 +40,22 @@
           answerConfirm(true);
         }}
       >
-        <input bind:this={inputEl} bind:value={request.input} aria-labelledby="confirm-message" />
+        {#if request.multiline}
+          <!-- Enter は改行。Ctrl+Enter で進める（IME の変換を確定する Enter では進めない） -->
+          <textarea
+            bind:this={inputEl}
+            bind:value={request.input}
+            rows="4"
+            aria-labelledby="confirm-message"
+            onkeydown={(e) => {
+              if (e.key === "Enter" && e.ctrlKey && !e.isComposing) {
+                e.preventDefault();
+                answerConfirm(true);
+              }
+            }}></textarea>
+        {:else}
+          <input bind:this={inputEl} bind:value={request.input} aria-labelledby="confirm-message" />
+        {/if}
       </form>
     {/if}
     <footer>
@@ -81,10 +96,15 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
-  input {
+  input,
+  textarea {
     box-sizing: border-box;
     width: 100%;
     margin: -8px 0 20px;
+  }
+  textarea {
+    font: inherit;
+    resize: vertical;
   }
   footer {
     display: flex;

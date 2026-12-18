@@ -99,8 +99,6 @@ export const english = {
     "{0}, line {1} (includes unsaved edits; the content is below)",
   "{0}〜{1}": "{0}-{1}",
   "{0}について: {1}": "About {0}: {1}",
-  "エージェントへの指示（Enter で送る・Shift+Enter で改行・Esc でやめる）":
-    "Instruction for the agent (Enter to send, Shift+Enter for a new line, Esc to cancel)",
   貼る: "Paste",
   やめる: "Cancel",
   選んだ行についてエージェントに指示する: "Give the agent an instruction about the selected lines",
@@ -432,4 +430,48 @@ export const english = {
     "Not pasted because the target terminal is no longer shown",
   "書いている間にリポジトリの状態が変わったので、メモを保存しませんでした":
     "Not saved because the repository changed while you were editing the note",
+  "次の {0} 件の指摘をまとめて直してください。": "Please address the following {0} review comments together.",
+  "レビュー指摘 {0} 件: {1} ほか": "{0} review comments: {1} and more",
+  "エージェントへの指示（Enter で送る・Ctrl+Enter でためる・Shift+Enter で改行・Esc でやめる）":
+    "Instructions for the agent (Enter to send, Ctrl+Enter to queue, Shift+Enter for a new line, Esc to cancel)",
+  "送らずにためておき、後で変更の一覧からまとめて送ります（Ctrl+Enter）":
+    "Queue without sending and send them together later from the Changes list (Ctrl+Enter)",
+  ためる: "Queue",
+  "指示をためました（{0} 件）。変更の一覧からまとめて送れます":
+    "Queued ({0}). Send them together from the Changes list",
+  "{0} への指示（空にすると取り消す。Ctrl+Enter で保存）":
+    "Instruction for {0} (leave empty to remove; Ctrl+Enter to save)",
+  ためた指示: "Queued instructions",
+  "ためた指示 {0} 件": "Queued instructions: {0}",
+  ためた指示をすべて取り消す: "Remove all queued instructions",
+  すべて取り消す: "Remove all",
+  "{0} を開く": "Open {0}",
+  "直す: {0}": "Edit: {0}",
+  取り消す: "Remove",
+  "新しいターミナルでエージェントを起動し、ためた指示をまとめて渡します":
+    "Start the agent in a new terminal and pass the queued instructions together",
+  "ためた指示をまとめて入力欄に貼ります（Enter は押しません）":
+    "Paste the queued instructions together into the input (Enter is not pressed)",
+  まとめて送る: "Send all",
+  見終わった印を外す: "Mark as not viewed",
+  "見終わった印を付ける（ファイルが変わったら外れます）": "Mark as viewed (cleared when the file changes)",
+  最大化をやめる: "Restore layout",
+  最大化: "Maximize",
+  区画の大きさをそろえる: "Equalize pane sizes",
+  区画を閉じる: "Close pane",
+  ほかの区画を閉じる: "Close other panes",
+  終了したターミナルだけの区画を閉じる: "Close panes with only exited terminals",
+  "何もない所: ドラッグで区画を動かす・ダブルクリックで元の並びに戻す（Ctrl+Shift+Z）":
+    "Empty area: drag to move the pane, double-click to restore the layout (Ctrl+Shift+Z)",
+  "何もない所: ドラッグで区画を動かす（端なら隣へ、真ん中なら入れ替え）・ダブルクリックで最大化（Ctrl+Shift+Z）":
+    "Empty area: drag to move the pane (edge: next to it, center: swap), double-click to maximize (Ctrl+Shift+Z)",
+  "区画: {0}": "Pane: {0}",
+  "ドラッグで大きさを変える・ダブルクリックでこの分割の区画を同じ大きさにそろえる":
+    "Drag to resize, double-click to equalize the panes in this split",
+  "送った指示が届かなかったときは、ためた状態に戻して送り直せます":
+    "If the instructions did not arrive, restore them to the queue and send again",
+  "送った {0} 件の指示を戻す": "Restore the {0} sent instructions",
+  "エージェントへの指示（Enter で送る・Shift+Enter で改行・Esc でやめる）":
+    "Instructions for the agent (Enter to send, Shift+Enter for a new line, Esc to cancel)",
+  "選んだターミナルが閉じました。選び直してください": "The chosen terminal was closed. Choose again",
 };

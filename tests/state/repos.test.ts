@@ -1054,8 +1054,12 @@ describe("リポジトリと区画", () => {
     // パスを直している間にワークスペースを切り替えて裏に回ったら、貼らない（見えていないターミナルに入力しない）
     term.paste = null;
     let answer: (dropped: { text: string; skipped: string[] }) => void = () => {};
+    /** 変換を頼んだ回数（変換が始まってから表示を変えるため） */
+    const asked = () => vi.mocked(backend.droppedPaths).mock.calls.length;
     vi.mocked(backend.droppedPaths).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    let before = asked();
     const dropping = repos.dropFiles(pane.id, ["C:\\a.png"]);
+    await vi.waitFor(() => expect(asked()).toBe(before + 1));
     repos.hidden = true;
     answer({ text: "/mnt/c/a.png", skipped: [] });
     await dropping;
@@ -1065,7 +1069,9 @@ describe("リポジトリと区画", () => {
 
     // パスを直している間に一度表から外れたら、戻っていても貼らない
     vi.mocked(backend.droppedPaths).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    before = asked();
     const away = repos.dropFiles(pane.id, ["C:\\a.png"]);
+    await vi.waitFor(() => expect(asked()).toBe(before + 1));
     repos.markHidden(repos.list[0].id, "/r", term.id);
     answer({ text: "/mnt/c/a.png", skipped: [] });
     await away;
@@ -1093,7 +1099,9 @@ describe("リポジトリと区画", () => {
     // パスを直している間にダイアログを開いたら、貼らない
     let dialog = false;
     vi.mocked(backend.droppedPaths).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    before = asked();
     const behindDialog = repos.dropFiles(pane.id, ["C:\\a.png"], () => !dialog);
+    await vi.waitFor(() => expect(asked()).toBe(before + 1));
     dialog = true;
     answer({ text: "/mnt/c/a.png", skipped: [] });
     await behindDialog;
@@ -1102,6 +1110,27 @@ describe("リポジトリと区画", () => {
     // 終わったターミナルには貼らない
     repos.markExited(repos.list[0].id, "/r", term.id);
     expect(repos.shownTerminal(pane.id)).toBeNull();
+  });
+
+  it("差分・ファイルで選んだ行への指示をためると、その worktree の一覧に入り、件数を知らせる", async () => {
+    await repos.open({ distro: null, path: "/r" });
+    const ref = { path: "a.ts", side: "work", from: 1, to: 1, text: "" } as const;
+    repos.queueReview(repos.list[0].id, "/r", ref, "直す");
+    repos.queueReview(repos.list[0].id, "/r", ref, "もう一つ");
+    expect(repos.reviews.list(repos.list[0].id, "/r")).toHaveLength(2);
+    expect(repos.notice?.text).toContain("2");
+  });
+
+  it("シェルを起動できなかった（終わったものとした）エージェントのターミナルは、指示の送り先の候補から外す", async () => {
+    await repos.open({ distro: null, path: "/r" });
+    const repo = repos.list[0];
+    repos.startAgent(repo.id, "/r", "claude", "claude 'x'");
+    const agent = repos.group(repo, "/r")!.terms.at(-1)!;
+    expect(repos.agentTargets(repo.id, "/r").preferred?.id).toBe(agent.id);
+    repos.markExited(repo.id, "/r", agent.id);
+    expect(repos.agentTargets(repo.id, "/r").terms.some((t) => t.id === agent.id)).toBe(false);
+    expect(repos.agentTargets(repo.id, "/r").preferred).toBeNull();
+    expect(repos.pasteToTerminal(agent.id, "x")).toBe(false);
   });
 
   it("worktree の作成を頼んだら、一覧に出るまで消さないメモを入れ、出た後に一覧から消えたらメモも消す", async () => {

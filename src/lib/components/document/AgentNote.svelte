@@ -10,9 +10,14 @@
     targets: AgentTargets;
     /** コメントを添えて送る。dest は送り先の value */
     onsend: (comment: string, dest: string) => void;
+    /**
+     * 送らずにためておく（後で、ためたものをまとめて 1 つの依頼として送る）。ためたものは変更の一覧から送るので、
+     * git のリポジトリでなければ渡さない（ためるボタンを出さない）
+     */
+    onqueue?: (comment: string) => void;
     oncancel: () => void;
   }
-  let { target, targets, onsend, oncancel }: Props = $props();
+  let { target, targets, onsend, onqueue, oncancel }: Props = $props();
 
   let comment = $state("");
   /** 自分で選んだ送り先。選んでいない・その送り先がなくなったら、候補の最初に選ぶものに従う */
@@ -28,9 +33,17 @@
     if (comment.trim()) onsend(comment, dest);
   }
 
+  function queue() {
+    if (comment.trim()) onqueue?.(comment);
+  }
+
   function onKeydown(e: KeyboardEvent) {
-    // Enter で送る。Shift+Enter は改行（IME の変換を確定する Enter では送らない）
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+    // Enter で送る。Ctrl+Enter でためる（ためられないところでは何もしない。送るつもりでないものを送らないように）。
+    // Shift+Enter は改行（IME の変換を確定する Enter では送らない）
+    if (e.key === "Enter" && e.ctrlKey && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      queue();
+    } else if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       send();
     } else if (e.key === "Escape") {
@@ -46,7 +59,9 @@
     bind:this={input}
     bind:value={comment}
     rows="1"
-    placeholder={tr("エージェントへの指示（Enter で送る・Shift+Enter で改行・Esc でやめる）")}
+    placeholder={onqueue
+      ? tr("エージェントへの指示（Enter で送る・Ctrl+Enter でためる・Shift+Enter で改行・Esc でやめる）")
+      : tr("エージェントへの指示（Enter で送る・Shift+Enter で改行・Esc でやめる）")}
     spellcheck="false"
     onkeydown={onKeydown}></textarea>
   <select value={dest} title={tr("送り先")} onchange={(e) => (chosen = e.currentTarget.value)}>
@@ -62,6 +77,15 @@
   >
     {starts ? tr("起動して渡す") : tr("貼る")}
   </button>
+  {#if onqueue}
+    <button
+      disabled={!comment.trim()}
+      title={tr("送らずにためておき、後で変更の一覧からまとめて送ります（Ctrl+Enter）")}
+      onclick={queue}
+    >
+      {tr("ためる")}
+    </button>
+  {/if}
   <button onclick={oncancel}>{tr("やめる")}</button>
 </div>
 

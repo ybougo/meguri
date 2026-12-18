@@ -49,6 +49,22 @@ function settings(part: Partial<AppSettings>): AppSettings {
   };
 }
 
+/** メインの worktree（パスは使うところで入れる） */
+const mainWorktree = {
+  path: "",
+  is_main: true,
+  detached: false,
+  bare: false,
+  prunable: false,
+  locked: false,
+  branch: "main",
+  head: null,
+  commit: null,
+  upstream: null,
+  dirty: 0,
+  filters_off: false,
+};
+
 const terms = (repos: Repos) => repos.list.flatMap((r) => r.groups.flatMap((g) => g.terms));
 
 describe("ワークスペース", () => {
@@ -486,5 +502,35 @@ describe("ワークスペース", () => {
       distro: "Arch",
       commonDir: "/a/.git",
     });
+  });
+
+  it("別のワークスペースから同じ worktree に続けて頼んだときも、遅れて開いた前の依頼でメモを上書きしない", async () => {
+    const backend = fakeBackend();
+    backend.repoStatus = vi.fn(async (): Promise<RepoStatus> => ({
+      kind: "repo",
+      common_dir: "/a/.git",
+      toplevel: "/a",
+      distro: "Ubuntu",
+      worktrees: [{ ...mainWorktree, path: "/a" }],
+      branches: [],
+      remote_branches: [],
+      stashes: [],
+    }));
+    const workspaces = new Workspaces(() => new Repos(backend));
+    workspaces.setDefaults("Ubuntu", "/home/me");
+    const first = workspaces.current;
+    await first.open({ distro: null, path: "/a" });
+    const request = (note: string) =>
+      ({ repoPath: "/a", path: "/a-x", branch: "x", source: { kind: "new", base: "main" }, note }) as const;
+    first.askToCreateWorktree(first.list[0].id, request("前の依頼"), "claude");
+    const earlier = first.list[0].groups[0].terms.at(-1)!;
+    workspaces.create();
+    const second = workspaces.current;
+    await second.open({ distro: null, path: "/a" });
+    second.askToCreateWorktree(second.list[0].id, request("後の依頼"), "claude");
+    const later = second.list[0].groups[0].terms.at(-1)!;
+    second.setTermDistro(second.list[0].id, "/a", later.id, "Ubuntu");
+    first.setTermDistro(first.list[0].id, "/a", earlier.id, "Ubuntu");
+    expect(workspaces.notes.list).toMatchObject([{ path: "/a-x", text: "後の依頼" }]);
   });
 });

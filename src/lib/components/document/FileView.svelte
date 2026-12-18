@@ -57,6 +57,8 @@
     /** 選んだ行への指示を送る（dest は送り先） */
     /** 指示を送る。summary は worktree のメモに入れる要約（引用した中身を含めない） */
     onagent: (text: string, dest: string, summary: string) => void;
+    /** 選んだ行への指示をためる（後でまとめて送る）。git のリポジトリでなければ渡さない */
+    onqueue?: (ref: LineRef, comment: string) => void;
   }
   let {
     distro,
@@ -75,11 +77,19 @@
     agentTargets,
     notePath,
     onagent,
+    onqueue,
   }: Props = $props();
 
   let selection = $state<LineRef | null>(null);
   /** 指示を書いている行 */
   let noting = $state<LineRef | null>(null);
+
+  function queueNote(comment: string) {
+    if (!noting) return;
+    // 保存していない編集があると、行番号と中身がファイルと違うことがあるので、中身も添える
+    onqueue?.({ ...noting, unsaved: dirty }, comment);
+    noting = null;
+  }
 
   function sendNote(comment: string, dest: string) {
     if (!noting) return;
@@ -384,6 +394,7 @@
         target={noting}
         targets={agentTargets()}
         onsend={sendNote}
+        onqueue={onqueue && queueNote}
         oncancel={() => (noting = null)}
       />{/if}
   </div>

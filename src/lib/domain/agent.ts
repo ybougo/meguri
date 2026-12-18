@@ -86,6 +86,8 @@ export interface LineRef {
   unsaved?: boolean;
   /** side が head のとき、HEAD ではなくこのブランチとの分岐点と比べている（ブランチの変更の差分） */
   base?: string;
+  /** HEAD の側で名前を変える前のパスのとき、作業中のファイルのパス（ためた指示から開くのに使う） */
+  workPath?: string;
 }
 
 /** 行の場所の書き方（`src/a.ts:10-12`）。画面にも文にも使う */
@@ -126,6 +128,24 @@ export function lineNote(ref: LineRef, comment: string): string {
  */
 export function lineSummary(ref: LineRef, comment: string): string {
   return `${lineLabel(ref)}: ${comment.trim()}`;
+}
+
+/** ためておいた、選んだ行への指示 1 件 */
+export interface ReviewItem {
+  ref: LineRef;
+  comment: string;
+}
+
+/**
+ * ためておいた指示をまとめた 1 つの依頼（text）と、worktree のメモに入れる要約（summary。引用した中身は入れない）。
+ * 指示は、ためた順に番号を付けて並べる
+ */
+export function reviewRequest(items: ReviewItem[]): { text: string; summary: string } {
+  const notes = items.map((it, i) => `${i + 1}. ${lineNote(it.ref, it.comment)}`);
+  const text = `${tr("次の {0} 件の指摘をまとめて直してください。", items.length)}\n\n${notes.join("\n\n")}`;
+  const first = items[0] ? lineSummary(items[0].ref, items[0].comment) : "";
+  const summary = items.length > 1 ? tr("レビュー指摘 {0} 件: {1} ほか", items.length, first) : first;
+  return { text, summary };
 }
 
 function rangeText(ref: LineRef): string {

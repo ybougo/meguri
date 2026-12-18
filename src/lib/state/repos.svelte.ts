@@ -12,5 +12,6 @@ export type * from "./workspace/types";
 export type { WorkspaceBackend } from "./workspace/backend";
 export * from "./workspace/labels";
 export { WorktreeNotes, noteText, type NoteRepo } from "./workspace/notes.svelte";
+export { Reviews, type ReviewDraft } from "./workspace/reviews.svelte";
 
 export class Repos extends WorkspacePersistence {}

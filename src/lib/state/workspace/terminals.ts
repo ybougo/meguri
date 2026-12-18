@@ -2,7 +2,7 @@ import { tr } from "$lib/i18n/i18n.svelte";
 import type { AgentStatus } from "$lib/domain/agentStatus";
 import type { DragSource } from "$lib/state/drag.svelte";
 import { insertPane, type Zone } from "$lib/domain/layout";
-import { AGENT_NAMES, type AgentCli } from "$lib/domain/agent";
+import { AGENT_NAMES, type AgentCli, type LineRef } from "$lib/domain/agent";
 import type { TermTab, Pane, TermGroup, Repo, AgentNote } from "./types";
 import { WorkspacePanes } from "./panes";
 import { newId } from "./ids";
@@ -71,15 +71,22 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
     return { terms, preferred };
   }
 
-  /** ターミナルの入力欄に文を貼り、そのターミナルに移る（Enter は押さない。確かめてから利用者が送る） */
-  pasteToTerminal(termId: number, text: string) {
+  /** ターミナルの入力欄に文を貼り、そのターミナルに移る（Enter は押さない。確かめてから利用者が送る）。貼れたら true */
+  pasteToTerminal(termId: number, text: string): boolean {
     const found = this.termById(termId);
     if (!found || found.term.exited) {
       this.notify(tr("送り先のターミナルが閉じています"), true);
-      return;
+      return false;
     }
     found.term.paste = { id: newId(), text };
     this.bringTerminal(found);
+    return true;
+  }
+
+  /** 選んだ行への指示をためる（変更の一覧から、後でまとめて送る） */
+  queueReview(repoId: number, worktree: string, ref: LineRef, comment: string) {
+    const count = this.reviews.add(repoId, worktree, ref, comment);
+    this.notify(tr("指示をためました（{0} 件）。変更の一覧からまとめて送れます", count));
   }
 
   /** 区画に出しているターミナル（ファイル・差分を出しているときや、ターミナルがなければ null） */

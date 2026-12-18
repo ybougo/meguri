@@ -179,6 +179,23 @@ export class WorktreeNotes {
     if (changed) this.onchange();
   }
 
+  /** worktree ごとの、いちばん新しい依頼の番号（ワークスペースをまたいで共通。画面の描き直しには使わない） */
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  private readonly requests = new Map<string, number>();
+  private requestSeq = 0;
+
+  /** worktree に依頼を出した。番号を返す（その worktree のいちばん新しい依頼として覚える） */
+  request(repo: NoteRepo, path: string): number {
+    const seq = ++this.requestSeq;
+    this.requests.set(noteKey({ distro: repo.distro, common_dir: repo.commonDir, path }), seq);
+    return seq;
+  }
+
+  /** その worktree のいちばん新しい依頼か（後から頼んだものがあれば、前の依頼のメモは書かない） */
+  isLatestRequest(repo: NoteRepo, path: string, seq: number): boolean {
+    return this.requests.get(noteKey({ distro: repo.distro, common_dir: repo.commonDir, path })) === seq;
+  }
+
   /** 最後に受け取った一覧に worktree があるか（メモを手で書けるか） */
   isListed(repo: NoteRepo, path: string): boolean {
     return this.listed.get(repoKey(repo))?.includes(path) ?? false;

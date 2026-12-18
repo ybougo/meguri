@@ -30,7 +30,7 @@ export function agentTargets(repos: AgentHost, prefs: AgentPreference, repoId: n
 
 /**
  * 指示を送る（dest は agentTargets の value）。新しく起動したときは、その CLI を次からの既定にし、worktree のメモが
- * 空なら要約（summary）を入れる
+ * 空なら要約（summary）を入れる。送れたら true（送り先のターミナルが閉じていた・起動できなかったときは false）
  */
 export function sendToAgent(
   repos: AgentHost,
@@ -39,14 +39,12 @@ export function sendToAgent(
   worktree: string,
   { text, summary }: { text: string; summary: string },
   dest: string,
-) {
-  if (dest.startsWith("term:")) {
-    repos.pasteToTerminal(Number(dest.slice(5)), text);
-    return;
-  }
+): boolean {
+  if (dest.startsWith("term:")) return repos.pasteToTerminal(Number(dest.slice(5)), text);
   const cli = AGENT_CLIS.find((c) => `new:${c}` === dest);
-  if (!cli) return;
+  if (!cli) return false;
   prefs.setAgentCli(cli);
   // 新しく起動して頼んだときは、worktree のメモが空なら依頼の要約を入れる
-  repos.startAgent(repoId, worktree, cli, agentCommand(cli, text), { path: worktree, text: summary, mode: "ifEmpty" });
+  const note = { path: worktree, text: summary, mode: "ifEmpty" } as const;
+  return repos.startAgent(repoId, worktree, cli, agentCommand(cli, text), note);
 }

@@ -1,0 +1,28 @@
+import { describe, expect, it, vi } from "vitest";
+import { reviewRequest, type LineRef } from "$lib/domain/agent";
+
+vi.mock("$lib/i18n/i18n.svelte", () => ({
+  tr: (s: string, ...v: unknown[]) => s.replace(/\{(\d+)\}/g, (_, i) => String(v[Number(i)])),
+}));
+
+const work = (path: string, line: number): LineRef => ({ path, side: "work", from: line, to: line, text: "" });
+
+describe("ためた指示をまとめた依頼", () => {
+  it("ためた順に番号を付けて 1 つの依頼にし、要約には引用した中身を入れない", () => {
+    const head: LineRef = { path: "b.ts", side: "head", from: 2, to: 3, text: "secret()" };
+    const { text, summary } = reviewRequest([
+      { ref: work("a.ts", 10), comment: "名前を直す" },
+      { ref: head, comment: "戻す" },
+    ]);
+    expect(text.startsWith("次の 2 件の指摘をまとめて直してください。")).toBe(true);
+    expect(text).toContain("1. a.ts の 10 行目について: 名前を直す");
+    expect(text).toContain("2. b.ts の HEAD での 2〜3 行目");
+    expect(text).toContain("secret()");
+    expect(summary).toBe("レビュー指摘 2 件: a.ts:10: 名前を直す ほか");
+    expect(summary).not.toContain("secret");
+  });
+
+  it("1 件なら要約はその指示", () => {
+    expect(reviewRequest([{ ref: work("a.ts", 1), comment: " 直す " }]).summary).toBe("a.ts:1: 直す");
+  });
+});
