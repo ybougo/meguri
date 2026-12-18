@@ -41,6 +41,8 @@ pub struct Settings {
     pub workspaces: Vec<WorkspaceEntry>,
     /// 今のワークスペース（workspaces の添字）
     pub workspace: Option<usize>,
+    /// worktree ごとの、頼んでいることのメモ（ワークスペースをまたいで共通）
+    pub worktree_notes: Vec<WorktreeNote>,
 }
 
 /// ワークスペース 1 つ。repos・active・layout の意味は Settings と同じ
@@ -72,6 +74,7 @@ impl Default for Settings {
             layout: None,
             workspaces: Vec::new(),
             workspace: None,
+            worktree_notes: Vec::new(),
         }
     }
 }
@@ -103,6 +106,23 @@ pub struct TerminalPreset {
     pub command: String,
 }
 
+/// worktree で頼んでいることの 1 行のメモ。リポジトリ（ディストリビューションと共通の .git）と worktree のパスで
+/// 結び付ける（リポジトリの中には書かない）
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+pub struct WorktreeNote {
+    /// ディストリビューション名（既定のものも名前で書く）
+    pub distro: String,
+    /// 共通の .git ディレクトリ
+    pub common_dir: String,
+    /// worktree のパス
+    pub path: String,
+    pub text: String,
+    /// worktree がまだ一覧に出ていない（作成を AI に頼んだところ）。出るまでは、一覧になくても消さない
+    #[serde(default)]
+    pub pending: bool,
+}
+
 /// 設定ファイルを読んだ結果
 #[derive(Debug, Clone, PartialEq)]
 pub struct Loaded {
@@ -112,7 +132,7 @@ pub struct Loaded {
 }
 
 /// 一覧の項目のうち、1 件ずつ読み、読めないものだけを捨てるもの
-const LISTS: [&str; 3] = ["repos", "terminal_presets", "workspaces"];
+const LISTS: [&str; 4] = ["repos", "terminal_presets", "workspaces", "worktree_notes"];
 
 /// 設定ファイルを読む。JSON のオブジェクトとして読めなければエラー（全体を既定値にするので、呼ぶ側で退避する）
 pub fn parse(text: &str) -> Result<Loaded, String> {
@@ -369,6 +389,7 @@ fn keep_readable(key: &str, value: Value, prefix: &str, dropped: &mut Vec<String
                 }
                 _ => None,
             },
+            "worktree_notes" => serde_json::from_value::<WorktreeNote>(item.clone()).is_ok().then_some(item),
             _ => serde_json::from_value::<RepoTerminalPresets>(item.clone()).is_ok().then_some(item),
         };
         if let Some(item) = item {
@@ -413,6 +434,24 @@ mod tests {
         let mut dropped = loaded.dropped.clone();
         dropped.sort();
         assert_eq!(dropped, ["fetch_interval_min", "repos[1]", "sidebar_width"]);
+    }
+
+    #[test]
+    fn worktree_のメモは読めないものだけを捨てる() {
+        let text = r#"{
+            "worktree_notes": [
+                { "distro": "Ubuntu", "common_dir": "/r/.git", "path": "/r.wt/a", "text": "ログインを直す" },
+                { "distro": "Ubuntu", "common_dir": "/r/.git", "path": 1, "text": "x" },
+                { "distro": "Ubuntu", "common_dir": "/r/.git", "path": "/r.wt/b", "text": "作成中", "pending": true }
+            ]
+        }"#;
+        let loaded = parse(text).unwrap();
+        let notes = &loaded.settings.worktree_notes;
+        assert_eq!(notes.len(), 2);
+        assert_eq!(notes[0].text, "ログインを直す");
+        assert!(!notes[0].pending, "pending がなければ false");
+        assert!(notes[1].pending);
+        assert_eq!(loaded.dropped, ["worktree_notes[1]"]);
     }
 
     #[test]

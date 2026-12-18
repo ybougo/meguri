@@ -6,7 +6,7 @@
   import { WebglAddon } from "@xterm/addon-webgl";
   import { Terminal, type IDecoration, type IMarker } from "@xterm/xterm";
   import "@xterm/xterm/css/xterm.css";
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { parseReport, StatusRecords, type AgentStatus } from "$lib/domain/agentStatus";
   import { clipboardSequence, readText, writeText } from "$lib/ipc/clipboard";
   import { openPty, type PtyHandle } from "$lib/ipc/pty";
@@ -45,6 +45,8 @@
     onexit?: (code: number | null) => void;
     /** シェルを開いた。distro はシェルを動かしているディストリビューション（分からなければ null） */
     onopen?: (distro: string | null) => void;
+    /** 表から外れた（裏に回った・ほかのタブを出した） */
+    onhide?: () => void;
     /** プロンプトを出す前にシェルが実行するコマンド（起動プリセット・エージェントへの依頼） */
     startupCommand?: string | null;
   }
@@ -63,6 +65,7 @@
     onstatus,
     onexit,
     onopen,
+    onhide,
     startupCommand = null,
   }: Props = $props();
 
@@ -111,7 +114,7 @@
   const outputs = new OutputThrottle(OUTPUT_INTERVAL_MS, (at, hidden) => onoutput?.(at, hidden));
   // 表に出ているかが変わったら、待っている知らせをすぐ出し、次の出力もすぐ知らせる
   $effect(() => {
-    void active;
+    if (!active) untrack(() => onhide?.());
     outputs.reset();
   });
   $effect(() => () => outputs.dispose());
@@ -475,16 +478,13 @@
       { distro, cwd, cols: t.cols, rows: t.rows, startupCommand },
       (data) => {
         outputs.record(active);
-        if (active) {
-          t.write(data);
-        } else {
-          // 裏で受け取った分を解析し終えたら、表に戻ったときの「ここまで見た」の線の判定を終える
-          hiddenWrites += 1;
-          t.write(data, () => {
-            hiddenWrites -= 1;
-            if (hiddenWrites === 0) drawSeen();
-          });
-        }
+        // 受け取ったときに裏にあったかを、書き込みごとに解析の順で覚える（改行がどちらで受け取ったものかを分けるため）。
+        // 裏で受け取った分を解析し終えたら、表に戻ったときの「ここまで見た」の線の判定を終える
+        pendingWrites.push(!active);
+        t.write(data, () => {
+          pendingWrites.shift();
+          if (!pendingWrites.includes(true)) drawSeen();
+        });
       },
       (code) => {
         t.write(tr("\r\n\u001b[2m[シェルが終了しました（終了コード {0}）]\u001b[0m\r\n", code ?? tr("不明")));
@@ -541,7 +541,8 @@
     const onSeenScroll = t.onScroll(updateSeenAbove);
     // 裏で受け取った出力の改行を数える（解析は表に戻った後になることもある）
     const onSeenLineFeed = t.onLineFeed(() => {
-      if (!active || hiddenWrites > 0) hiddenLineFeeds += 1;
+      // 解析している書き込みが裏で受け取ったもので、通常の画面のときだけ数える（代替画面の改行は、通常の画面を進めない）
+      if (pendingWrites[0] && t.buffer.active.type === "normal") hiddenLineFeeds += 1;
     });
     const onSeenWrite = t.onWriteParsed(updateSeenAbove);
     const onSeenBuffer = t.buffer.onBufferChange(updateSeenAbove);
@@ -601,8 +602,8 @@
   let seenDecoration: IDecoration | null = null;
   /** 裏で受け取った出力に含まれていた改行の数（表に戻った後に解析したものも数える） */
   let hiddenLineFeeds = 0;
-  /** 裏で受け取って、まだ解析し終えていない出力の数 */
-  let hiddenWrites = 0;
+  /** まだ解析し終えていない書き込みごとの、受け取ったときに裏にあったか（解析の順） */
+  const pendingWrites: boolean[] = [];
   /** 表に戻ったので、裏で受け取った出力を解析し終えたら線を引くかを決める */
   let seenPending = false;
   /** 区切りの線が画面より上にある（そこへ移るボタンを出す） */
@@ -651,7 +652,7 @@
   function drawSeen() {
     const t = term;
     const marker = seenMarker;
-    if (!t || !seenPending || hiddenWrites > 0) return;
+    if (!t || !seenPending || pendingWrites.includes(true)) return;
     seenPending = false;
     if (!marker || marker.isDisposed || t.buffer.active.type !== "normal" || hiddenLineFeeds === 0) return;
     const decoration = t.registerDecoration({ marker, width: t.cols, layer: "top" });

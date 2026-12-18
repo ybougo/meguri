@@ -3,13 +3,23 @@ import type { MenuItem } from "$lib/domain/menu";
 import { relativeTime } from "$lib/domain/time";
 import type { Branch, Commit, RemoteBranch, Stash, Upstream, Worktree } from "$lib/ipc/git";
 import { closeTerminals } from "$lib/state/closing";
-import { askConfirm } from "$lib/state/confirm.svelte";
+import { askConfirm, askText } from "$lib/state/confirm.svelte";
 import { baseName, type Repo, type Repos, type WorktreeItem } from "$lib/state/repos.svelte";
 
 /** 左の一覧（branch・worktree）の右クリックメニューと、そこから動かす git の操作に使う Repos のところ */
 export type BranchMenuHost = Pick<
   Repos,
-  "copy" | "runOp" | "stashPop" | "hasGitKraken" | "openGitKraken" | "reveal" | "group" | "closeTerminal"
+  | "copy"
+  | "runOp"
+  | "stashPop"
+  | "hasGitKraken"
+  | "openGitKraken"
+  | "reveal"
+  | "group"
+  | "closeTerminal"
+  | "noteOf"
+  | "noteRepo"
+  | "setNote"
 >;
 
 /** メニューを作るときの前提。now は相対時刻の基準 */
@@ -136,6 +146,27 @@ function createWorktreeItem(ctx: BranchMenuContext, branch: string, remote: stri
   ];
 }
 
+/** worktree で頼んでいることのメモを書く（git のリポジトリのときだけ。空にすると消す） */
+export async function editNote(ctx: BranchMenuContext, path: string, label: string) {
+  // 書き始めたときのリポジトリ（書いている間に WSL の既定が変わったら、別のディストリビューションのメモに書かない）
+  const expected = ctx.repos.noteRepo(ctx.repo);
+  const text = await askText(
+    tr("「{0}」で頼んでいることのメモ（1 行。空にすると消す）", label),
+    ctx.repos.noteOf(ctx.repo, path),
+    { ok: tr("保存") },
+  );
+  if (text !== null) ctx.repos.setNote(ctx.repo.id, path, text, expected);
+}
+
+function noteItem(ctx: BranchMenuContext, path: string, label: string): MenuItem[] {
+  if (ctx.repo.status?.kind !== "repo") return [];
+  const note = ctx.repos.noteOf(ctx.repo, path);
+  return [
+    { label: note ? tr("メモを書き直す…") : tr("メモを書く…"), action: () => void editNote(ctx, path, label) },
+    "separator",
+  ];
+}
+
 function gitKrakenItem(ctx: BranchMenuContext, path: string): MenuItem[] {
   if (!ctx.repos.hasGitKraken) return [];
   return [
@@ -150,6 +181,7 @@ export function branchMenuItems(ctx: BranchMenuContext, b: Branch, current: Work
   return [
     ...(isCurrent ? syncItems(ctx, current.path, b.name, current) : []),
     ...(isCurrent ? stashItems(ctx, current.path, current) : []),
+    ...(b.worktree ? noteItem(ctx, b.worktree, b.name) : []),
     // ほかの worktree で使っている branch では作れない（git が止める）
     ...(b.worktree ? [] : createWorktreeItem(ctx, b.name)),
     ...copyItems(ctx.repos, b.name, b.commit),
@@ -199,6 +231,8 @@ export function worktreeMenuItems(ctx: BranchMenuContext, it: WorktreeItem): Men
   return [
     ...(live ? syncItems(ctx, it.path, branchLabel(it), live) : []),
     ...(live ? stashItems(ctx, it.path, live) : []),
+    // メモは設定だけで書けるので、フォルダが消えて prunable になったものでも、git の一覧にあれば書き直せる
+    ...(w && !it.missing ? noteItem(ctx, it.path, branchLabel(it)) : []),
     ...copyItems(ctx.repos, w?.branch ?? null, w?.commit ?? null),
     { label: tr("パスをコピー"), hint: it.path, action: () => ctx.repos.copy(it.path, tr("パス")) },
     ...(gone

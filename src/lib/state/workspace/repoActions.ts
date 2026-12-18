@@ -26,6 +26,7 @@ export abstract class WorkspaceRepoActions extends WorkspaceDocuments {
     }
     let status: RepoStatus | null = null;
     let error = "";
+    const ticket = this.notes.ticket();
     try {
       status = await this.backend.repoStatus(loc.distro, loc.path);
     } catch (e) {
@@ -39,7 +40,7 @@ export abstract class WorkspaceRepoActions extends WorkspaceDocuments {
         (r) => r.status?.kind === "repo" && r.status.common_dir === common && this.sameDistro(r.distro, loc.distro),
       );
       if (same) {
-        this.setRepoStatus(same, status);
+        this.setRepoStatus(same, status, ticket);
         // .git の中を開いたときは作業ツリーのルートがないので、今選んでいる worktree のままにする
         this.selectWorktree(same.id, status.toplevel || same.selected);
         return;
@@ -56,7 +57,7 @@ export abstract class WorkspaceRepoActions extends WorkspaceDocuments {
     const repo = this.newRepo(loc.distro, path, selected);
     repo.error = error;
     this.list.push(repo);
-    this.setRepoStatus(this.list[this.list.length - 1], status);
+    this.setRepoStatus(this.list[this.list.length - 1], status, ticket);
     this.select(repo.id);
     this.onchange();
   }
@@ -157,7 +158,8 @@ export abstract class WorkspaceRepoActions extends WorkspaceDocuments {
     const kept = repo.status?.kind === "repo" && popped && repo.status.stashes.some((s) => s.hash === popped.hash);
     const command = agentCommand(cli, conflictPrompt(files, kept ? popped : null));
 
-    if (!this.startAgent(repoId, path, cli, command)) return;
+    const note = { path, text: tr("conflict の解決（{0} 件）", files.length), mode: "ifEmpty" } as const;
+    if (!this.startAgent(repoId, path, cli, command, note)) return;
     this.notify(tr("{0} に conflict の解決を頼みました（{1} 件）", cli, files.length));
   }
 
@@ -168,7 +170,9 @@ export abstract class WorkspaceRepoActions extends WorkspaceDocuments {
   askToCreateWorktree(repoId: number, request: WorktreeRequest, cli: AgentCli) {
     const repo = this.find(repoId);
     if (!repo) return;
-    if (!this.startAgent(repoId, repo.path, cli, agentCommand(cli, worktreePrompt(request)))) return;
+    // 作る worktree のメモに、追加の指示（なければ branch 名）を入れる（CLI のシェルが開いたら）。一覧に出るまでは消さない
+    const note = { path: request.path, text: request.note.trim() || request.branch, mode: "pending" } as const;
+    if (!this.startAgent(repoId, repo.path, cli, agentCommand(cli, worktreePrompt(request)), note)) return;
     this.notify(tr("{0} に worktree の作成を頼みました: {1}", cli, request.path));
   }
 

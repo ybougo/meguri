@@ -4,6 +4,18 @@ import type { FindQuery } from "$lib/domain/find";
 import type { Change } from "$lib/ipc/files";
 import type { RepoStatus, Worktree } from "$lib/ipc/git";
 
+/**
+ * エージェントに依頼を渡して起動したターミナルが、開いてディストリビューションが決まったら書く worktree のメモ。
+ * pending は作成を頼んだ worktree のメモ（一覧に出るまで消さない）、ifEmpty はメモが空のときだけ書く依頼の要約
+ */
+export interface AgentNote {
+  path: string;
+  text: string;
+  mode: "pending" | "ifEmpty";
+  /** 頼んだ順の番号（同じ worktree に続けて頼んだとき、後の依頼のメモを、遅れて開いた前の依頼で上書きしない） */
+  seq?: number;
+}
+
 /** worktree の中の 1 つのターミナル */
 export interface TermTab {
   id: number;
@@ -20,6 +32,13 @@ export interface TermTab {
   lastOutput: number | null;
   /** シェルを動かしているディストリビューション（開いたときに決まる）。分からなければ null */
   distro: string | null;
+  /** 表から外れた回数（ファイルのドロップで、パスを直している間に一度でも外れたら貼らないために数える） */
+  hidden: number;
+  /**
+   * シェルを開いたら書くメモ（エージェントを起動したときの依頼）。CLI が実際に動くディストリビューションのメモにする
+   * ため、開くまで待つ。書いたら null
+   */
+  note: AgentNote | null;
   /** 中のプログラムが知らせた状態（OSC 7501）。知らせがなければ null */
   status: AgentStatus | null;
   /** 出している区画。どの区画にもなければ null（裏で動き続けている） */

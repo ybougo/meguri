@@ -2,6 +2,7 @@
 import type { RepoEntry } from "./RepoEntry";
 import type { RepoTerminalPresets } from "./RepoTerminalPresets";
 import type { WorkspaceEntry } from "./WorkspaceEntry";
+import type { WorktreeNote } from "./WorktreeNote";
 import type { JsonValue } from "./serde_json/JsonValue";
 
 export type Settings = { 
@@ -62,4 +63,8 @@ workspaces: Array<WorkspaceEntry>,
 /**
  * 今のワークスペース（workspaces の添字）
  */
-workspace: number | null, };
+workspace: number | null, 
+/**
+ * worktree ごとの、頼んでいることのメモ（ワークスペースをまたいで共通）
+ */
+worktree_notes: Array<WorktreeNote>, };

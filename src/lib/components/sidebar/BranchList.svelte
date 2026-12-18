@@ -27,6 +27,7 @@
   import { drag } from "$lib/state/drag.svelte";
   import { baseName, termsMark, type Repo, type Repos } from "$lib/state/repos.svelte";
   import StatusMark from "$lib/components/common/StatusMark.svelte";
+  import NoteLine from "$lib/components/sidebar/NoteLine.svelte";
   import CommitLine from "$lib/components/sidebar/CommitLine.svelte";
   import PaneDot from "$lib/components/sidebar/PaneDot.svelte";
   import UpstreamCounts from "$lib/components/sidebar/UpstreamCounts.svelte";
@@ -248,6 +249,7 @@
             {#if inPane}<PaneDot />{/if}
           </span>
         </span>
+        {#if b.worktree}<NoteLine text={repos.noteOf(repo, b.worktree)} />{/if}
         {#if b.commit}<CommitLine commit={b.commit} {now} oncopy={(text, what) => repos.copy(text, what)} />{/if}
       </div>
     </li>

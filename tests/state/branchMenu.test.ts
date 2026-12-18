@@ -43,6 +43,7 @@ function repo(w: Worktree, over: Partial<Repo> = {}): Repo {
   const status: RepoStatus = {
     kind: "repo",
     common_dir: "/r/.git",
+    distro: "",
     toplevel: "/r",
     worktrees: [w],
     branches: [],
@@ -81,6 +82,9 @@ function host(hasGitKraken = false) {
     reveal: vi.fn(),
     group: vi.fn<BranchMenuHost["group"]>(() => undefined),
     closeTerminal: vi.fn(),
+    noteOf: vi.fn<BranchMenuHost["noteOf"]>(() => ""),
+    noteRepo: vi.fn<BranchMenuHost["noteRepo"]>(() => null),
+    setNote: vi.fn(),
   } satisfies BranchMenuHost;
 }
 
@@ -201,5 +205,18 @@ describe("左の一覧のメニュー", () => {
     const detached = worktree({ branch: null, detached: true });
     expect(branchLabel({ path: "/r", wt: detached, missing: false })).toBe("(detached) aaaaaaa");
     expect(branchLabel({ path: "/home/me/folder/", wt: null, missing: false })).toBe("folder");
+  });
+
+  it("フォルダが消えて prunable になった worktree でも、git の一覧にあればメモを書き直せる", () => {
+    const w = worktree({ prunable: true });
+    const items = labels(
+      worktreeMenuItems({ repos: host(), repo: repo(w), now: 0 }, { path: "/r", wt: w, missing: false }),
+    );
+    expect(items).toContain("メモを書く…");
+    expect(items.some((l) => l.startsWith("stash"))).toBe(false);
+    const gone = labels(
+      worktreeMenuItems({ repos: host(), repo: repo(w), now: 0 }, { path: "/r", wt: null, missing: true }),
+    );
+    expect(gone).not.toContain("メモを書く…");
   });
 });

@@ -430,4 +430,6 @@ export const english = {
     "Paths that cannot be converted to a location this terminal can read are not pasted (files in other distributions, on network shares or unmounted drives, paths with line breaks, or a terminal that has not started yet):\n{0}",
   "落とした先のターミナルが表に出ていないので、貼りませんでした":
     "Not pasted because the target terminal is no longer shown",
+  "書いている間にリポジトリの状態が変わったので、メモを保存しませんでした":
+    "Not saved because the repository changed while you were editing the note",
 };

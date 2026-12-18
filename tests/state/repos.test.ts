@@ -29,6 +29,7 @@ function repoAt(root: string): RepoStatus {
   return {
     kind: "repo",
     common_dir: `${root}/.git`,
+    distro: "",
     toplevel: root,
     worktrees: [
       {
@@ -408,6 +409,7 @@ describe("リポジトリと区画", () => {
     vi.mocked(backend.repoStatus).mockResolvedValueOnce({
       kind: "repo",
       common_dir: "/r/.git",
+      distro: "",
       toplevel: "",
       worktrees: [
         {
@@ -1061,6 +1063,33 @@ describe("リポジトリと区画", () => {
     expect(repos.notice).toMatchObject({ error: true });
     repos.hidden = false;
 
+    // パスを直している間に一度表から外れたら、戻っていても貼らない
+    vi.mocked(backend.droppedPaths).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const away = repos.dropFiles(pane.id, ["C:\\a.png"]);
+    repos.markHidden(repos.list[0].id, "/r", term.id);
+    answer({ text: "/mnt/c/a.png", skipped: [] });
+    await away;
+    expect(term.paste).toBeNull();
+
+    // 続けて落としたものは、答えが逆の順に届いても落とした順に貼る
+    const answers: ((d: { text: string; skipped: string[] }) => void)[] = [];
+    vi.mocked(backend.droppedPaths).mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+    const pasted: string[] = [];
+    // 代入で null に絞り込まれないよう、ターミナルから読み直す
+    const pastedText = () => repos.termsIn(pane)[0].paste?.text ?? "";
+    const first = repos.dropFiles(pane.id, ["C:\\1.png"]);
+    const second = repos.dropFiles(pane.id, ["C:\\2.png"]);
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    answers[0]({ text: "/mnt/c/1.png", skipped: [] });
+    await first;
+    pasted.push(pastedText());
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers[1]({ text: "/mnt/c/2.png", skipped: [] });
+    await second;
+    pasted.push(pastedText());
+    expect(pasted).toEqual(["/mnt/c/1.png ", "/mnt/c/2.png "]);
+    term.paste = null;
+
     // パスを直している間にダイアログを開いたら、貼らない
     let dialog = false;
     vi.mocked(backend.droppedPaths).mockReturnValue(new Promise((resolve) => (answer = resolve)));
@@ -1073,6 +1102,78 @@ describe("リポジトリと区画", () => {
     // 終わったターミナルには貼らない
     repos.markExited(repos.list[0].id, "/r", term.id);
     expect(repos.shownTerminal(pane.id)).toBeNull();
+  });
+
+  it("worktree の作成を頼んだら、一覧に出るまで消さないメモを入れ、出た後に一覧から消えたらメモも消す", async () => {
+    repos.defaultDistro = "Ubuntu";
+    vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(null));
+    await repos.open({ distro: null, path: "/r" });
+    const repo = repos.list[0];
+    const request = {
+      repoPath: "/r",
+      path: "/r-x",
+      branch: "x",
+      source: { kind: "new", base: "main" },
+      note: "  ログイン画面の\n不具合を直す ",
+    } as const;
+    /** エージェントを起動した最後のターミナルのシェルが開いた */
+    const opened = (path: string, distro: string | null) => {
+      const t = repos.group(repo, path)!.terms.at(-1)!;
+      repos.setTermDistro(repo.id, path, t.id, distro);
+    };
+    // 動くディストリビューションが分からなければ書かない
+    repos.askToCreateWorktree(repo.id, request, "claude");
+    opened("/r", null);
+    expect(repos.notes.list).toEqual([]);
+    // 同じ場所に続けて頼んだら、遅れて開いた前の依頼のシェルでは書かない
+    repos.askToCreateWorktree(repo.id, { ...request, note: "前の依頼" }, "claude");
+    const earlier = repos.group(repo, "/r")!.terms.at(-1)!;
+    repos.askToCreateWorktree(repo.id, request, "claude");
+    // メモは CLI のシェルが開いて、動くディストリビューションが決まってから書く
+    expect(repos.notes.list).toEqual([]);
+    opened("/r", "Ubuntu");
+    repos.setTermDistro(repo.id, "/r", earlier.id, "Ubuntu");
+    expect(repos.noteOf(repo, "/r-x")).toBe("ログイン画面の 不具合を直す");
+    expect(repos.notes.list[0]).toMatchObject({ distro: "Ubuntu", common_dir: "/r/.git", pending: true });
+
+    // まだ作られていない間は、取り直しても消さない
+    await repos.refresh(repo.id);
+    expect(repos.noteOf(repo, "/r-x")).toBe("ログイン画面の 不具合を直す");
+
+    // 一覧に出たら pending を外す。アプリから依頼を渡して起動しても、書いてあるメモは上書きしない
+    vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(false));
+    await repos.refresh(repo.id);
+    expect(repos.notes.list[0].pending).toBe(false);
+    repos.askToResolve(repo.id, "/r-x", ["a.txt"], "codex");
+    opened("/r-x", "Ubuntu");
+    expect(repos.noteOf(repo, "/r-x")).toBe("ログイン画面の 不具合を直す");
+    repos.askToResolve(repo.id, "/r", ["a.txt", "b.txt"], "codex");
+    opened("/r", "Ubuntu");
+    expect(repos.noteOf(repo, "/r")).not.toBe("");
+    // CLI が状態を取ったのと別のディストリビューションで開いたら、書かない（共通の .git が別のリポジトリを指しうる）
+    repos.askToResolve(repo.id, "/r", ["a.txt"], "codex");
+    opened("/r", "Debian");
+    expect(repos.notes.list.every((n) => n.distro === "Ubuntu")).toBe(true);
+
+    // 一覧から消えたら、ターミナルが残っていてもメモを消す
+    vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(null));
+    await repos.refresh(repo.id);
+    // 消えたかを取り直して確かめてから消す
+    await vi.waitFor(() => expect(repos.noteOf(repo, "/r-x")).toBe(""));
+    expect(repos.noteOf(repo, "/r")).not.toBe("");
+
+    // 消えた worktree には書かない（書いている間に消えたものを残さない）
+    expect(repos.setNote(repo.id, "/r-x", "戻さない")).toBe(false);
+    expect(repos.noteOf(repo, "/r-x")).toBe("");
+
+    // 書き始めた後に WSL の既定が変わっていたら、別のディストリビューションのメモに書かない
+    expect(repos.setNote(repo.id, "/r", "取り違え", { distro: "Debian", commonDir: "/r/.git" })).toBe(false);
+
+    // 手で書き直す・空にして消す
+    repos.setNote(repo.id, "/r", "レビュー待ち", { distro: "Ubuntu", commonDir: "/r/.git" });
+    expect(repos.noteOf(repo, "/r")).toBe("レビュー待ち");
+    repos.setNote(repo.id, "/r", "  ");
+    expect(repos.notes.list).toEqual([]);
   });
 
   it("消えた worktree の区画の最後のターミナルを自分の端に落としたら、元の区画にシェルを開かずに閉じる", async () => {

@@ -7,6 +7,7 @@ export type { RepoEntry } from "./bindings/RepoEntry";
 export type { RepoTerminalPresets } from "./bindings/RepoTerminalPresets";
 export type { Settings } from "./bindings/Settings";
 export type { TerminalPreset } from "./bindings/TerminalPreset";
+export type { WorktreeNote } from "./bindings/WorktreeNote";
 
 /**
  * 保存した設定。初めて起動したときは null。

@@ -1,8 +1,9 @@
 import { tr } from "$lib/i18n/i18n.svelte";
 import type { LayoutNode } from "$lib/domain/layout";
 import type { HeadRef } from "$lib/domain/changes";
-import type { TermTab, DocTab, Pane, TermGroup, Repo, Notice } from "./types";
+import type { TermTab, DocTab, Pane, TermGroup, Repo, Notice, AgentNote } from "./types";
 import { errorLine } from "./labels";
+import { WorktreeNotes, type NoteRepo } from "./notes.svelte";
 import { newId } from "./ids";
 import type { WorkspaceBackend } from "./backend";
 
@@ -34,6 +35,9 @@ export abstract class WorkspaceBase {
    * 出力があれば「新しい出力」の印を付ける
    */
   hidden = $state(false);
+
+  /** worktree のメモ（ワークスペースをまたいで共通のものを Workspaces が入れる） */
+  notes = new WorktreeNotes();
 
   /** WSL 側に GitKraken が入っているか（入っていなければメニューに出さない） */
   hasGitKraken = $state(false);
@@ -80,6 +84,71 @@ export abstract class WorkspaceBase {
     if (this.hidden) return false;
     const pane = this.pane(t.pane);
     return pane != null && pane.activeDocId == null && pane.activeTermId === t.id;
+  }
+
+  /**
+   * メモを結び付けるリポジトリ。git のリポジトリでない・既定のディストリビューションの名前が分からない（起動時に WSL の
+   * 問い合わせが失敗した）ときは null（空の名前で保存すると、名前で開いた同じリポジトリと結び付かないため）
+   */
+  noteRepo(repo: Pick<Repo, "distro" | "status">): NoteRepo | null {
+    if (repo.status?.kind !== "repo") return null;
+    // 状態を取ったディストリビューション（既定のものを名前で指さずに開いたときも、実際に使ったもの）。アプリを開いたまま
+    // 既定を変えても、別のディストリビューションのメモと取り違えないように
+    const distro = repo.status.distro || repo.distro || this.defaultDistro;
+    return distro ? { distro, commonDir: repo.status.common_dir } : null;
+  }
+
+  /** worktree のメモ（なければ空） */
+  noteOf(repo: Repo, path: string): string {
+    return this.notes.get(this.noteRepo(repo), path);
+  }
+
+  /**
+   * worktree のメモを書く（空なら消す）。最後に取り直した一覧にない worktree には書かない（書いている間に消えた worktree
+   * のメモを残さないように）。expected は書き始めたときのリポジトリ（ディストリビューションと共通の .git）で、書いている
+   * 間に変わっていたら書かない（WSL の既定を切り替えたときに、別のディストリビューションのメモを上書きしないように）。
+   * 書けたら true
+   */
+  setNote(repoId: number, path: string, text: string, expected: NoteRepo | null = null): boolean {
+    const repo = this.find(repoId);
+    const key = repo && this.noteRepo(repo);
+    if (key && expected && (key.distro !== expected.distro || key.commonDir !== expected.commonDir)) {
+      this.notify(tr("書いている間にリポジトリの状態が変わったので、メモを保存しませんでした"), true);
+      return false;
+    }
+    // 一覧はどのワークスペースで取り直したものでもよいので、メモの側が最後に受け取った一覧で確かめる
+    if (!key || !this.notes.isListed(key, path)) {
+      this.notify(tr("worktree が一覧にないので、メモを保存できません: {0}", path), true);
+      return false;
+    }
+    this.notes.set(key, path, text);
+    return true;
+  }
+
+  /** worktree ごとの、いちばん新しい依頼の番号（画面の描き直しには使わない） */
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  private readonly noteRequests = new Map<string, number>();
+  private noteSeq = 0;
+
+  /** 依頼のメモに頼んだ順の番号を付け、その worktree のいちばん新しい依頼として覚える */
+  protected numberNote(repoId: number, note: AgentNote): AgentNote {
+    const seq = ++this.noteSeq;
+    this.noteRequests.set(`${repoId}\0${note.path}`, seq);
+    return { ...note, seq };
+  }
+
+  /**
+   * エージェントを起動したターミナルが開いたら、メモを書く。CLI が開いたディストリビューション（distro）が、状態を取った
+   * ものと違えば書かない（共通の .git は状態を取ったディストリビューションのものなので、組み合わせると別のリポジトリを
+   * 指してしまう。分からないときも書かない）。依頼の要約は、メモが空で、最後に取り直した一覧にある worktree にだけ書く
+   */
+  protected writeAgentNote(repo: Repo, note: AgentNote, distro: string | null) {
+    const key = this.noteRepo(repo);
+    // CLI が動くディストリビューションが分からないときも書かない。同じ worktree に後から頼んだものがあれば、前の依頼は書かない
+    if (!key || distro === null || distro !== key.distro) return;
+    if (note.seq !== undefined && this.noteRequests.get(`${repo.id}\0${note.path}`) !== note.seq) return;
+    if (note.mode === "pending") this.notes.set(key, note.path, note.text, true);
+    else if (this.notes.isListed(key, note.path)) this.notes.setIfEmpty(key, note.path, note.text);
   }
 
   /** UNC でファイルを読むときのディストリビューション名（既定なら既定の名前） */

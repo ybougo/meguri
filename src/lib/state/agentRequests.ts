@@ -28,13 +28,16 @@ export function agentTargets(repos: AgentHost, prefs: AgentPreference, repoId: n
   };
 }
 
-/** 指示を送る（dest は agentTargets の value）。新しく起動したときは、その CLI を次からの既定にする */
+/**
+ * 指示を送る（dest は agentTargets の value）。新しく起動したときは、その CLI を次からの既定にし、worktree のメモが
+ * 空なら要約（summary）を入れる
+ */
 export function sendToAgent(
   repos: AgentHost,
   prefs: AgentPreference,
   repoId: number,
   worktree: string,
-  text: string,
+  { text, summary }: { text: string; summary: string },
   dest: string,
 ) {
   if (dest.startsWith("term:")) {
@@ -44,5 +47,6 @@ export function sendToAgent(
   const cli = AGENT_CLIS.find((c) => `new:${c}` === dest);
   if (!cli) return;
   prefs.setAgentCli(cli);
-  repos.startAgent(repoId, worktree, cli, agentCommand(cli, text));
+  // 新しく起動して頼んだときは、worktree のメモが空なら依頼の要約を入れる
+  repos.startAgent(repoId, worktree, cli, agentCommand(cli, text), { path: worktree, text: summary, mode: "ifEmpty" });
 }

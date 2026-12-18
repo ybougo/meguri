@@ -3,7 +3,7 @@ import type { AgentStatus } from "$lib/domain/agentStatus";
 import type { DragSource } from "$lib/state/drag.svelte";
 import { insertPane, type Zone } from "$lib/domain/layout";
 import { AGENT_NAMES, type AgentCli } from "$lib/domain/agent";
-import type { TermTab, Pane, TermGroup, Repo } from "./types";
+import type { TermTab, Pane, TermGroup, Repo, AgentNote } from "./types";
 import { WorkspacePanes } from "./panes";
 import { newId } from "./ids";
 
@@ -96,12 +96,28 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
    * パスを直している間に、そのターミナルを表に出していなくなったら（ファイルのタブを開いた・ワークスペースを
    * 切り替えたなど）、canPaste が false になったら（ダイアログを開いたなど）貼らない（見えていないターミナルに入力しない
    * ように）。ディストリビューションは、ターミナルを開いたときに決まったもの（まだ開いていなければ、名前で指したもの。
-   * それもなければ分からないものとして、WSL のパスは貼らない）
+   * それもなければ分からないものとして、何も貼らない）。同じターミナルに続けて落としたものは、落とした順に貼る
    */
-  async dropFiles(paneId: number, paths: string[], canPaste: () => boolean = () => true) {
+  dropFiles(paneId: number, paths: string[], canPaste: () => boolean = () => true): Promise<void> {
     const term = this.shownTerminal(paneId);
+    if (!term) return Promise.resolve();
+    const hidden = term.hidden;
+    const previous = this.drops.get(term.id) ?? Promise.resolve();
+    const run = previous.then(() => this.dropInto(paneId, term, hidden, paths, canPaste));
+    this.drops.set(term.id, run);
+    void run.then(() => {
+      if (this.drops.get(term.id) === run) this.drops.delete(term.id);
+    });
+    return run;
+  }
+
+  /** ターミナルごとの、まだ貼り終えていないドロップ（落とした順に貼るため。画面の描き直しには使わない） */
+  private readonly drops = new Map<number, Promise<void>>();
+
+  /** {@link dropFiles} の 1 回分。hidden は落としたときにターミナルが表から外れた回数 */
+  private async dropInto(paneId: number, term: TermTab, hidden: number, paths: string[], canPaste: () => boolean) {
     const pane = this.pane(paneId);
-    if (!term || !pane || !this.visible(term) || paths.length === 0) return;
+    if (!pane || !this.visible(term) || term.hidden !== hidden || paths.length === 0) return;
     let dropped;
     try {
       dropped = await this.backend.droppedPaths(paths, term.distro ?? this.find(pane.repoId)?.distro ?? null);
@@ -109,7 +125,8 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
       this.notifyError(tr("落としたファイルのパスを直せません"), e);
       return;
     }
-    if (this.shownTerminal(paneId)?.id !== term.id || !this.visible(term) || !canPaste()) {
+    // 直している間に一度でも表から外れたら（戻っていても）貼らない
+    if (this.shownTerminal(paneId)?.id !== term.id || !this.visible(term) || term.hidden !== hidden || !canPaste()) {
       this.notify(tr("落とした先のターミナルが表に出ていないので、貼りませんでした"), true);
       return;
     }
@@ -258,9 +275,21 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
     if (status && ALERT_STATES.has(status.state) && status.state !== before) this.backend.alertUnseen();
   }
 
+  /** ターミナルが表から外れた */
+  markHidden(repoId: number, path: string, termId: number) {
+    const t = this.findTerm(repoId, path, termId);
+    if (t) t.hidden += 1;
+  }
+
+  /** シェルを開いた。ディストリビューションを覚え、エージェントの依頼のメモがあれば書く */
   setTermDistro(repoId: number, path: string, termId: number, distro: string | null) {
     const t = this.findTerm(repoId, path, termId);
-    if (t) t.distro = distro;
+    const repo = this.find(repoId);
+    if (!t || !repo) return;
+    t.distro = distro;
+    const note = t.note;
+    t.note = null;
+    if (note) this.writeAgentNote(repo, note, distro);
   }
 
   markExited(repoId: number, path: string, termId: number) {
@@ -282,9 +311,12 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
     if (hidden && !t.unread && !this.visible(t)) t.unread = true;
   }
 
-  /** 依頼文を渡してエージェントを起動する（{@link runInTerminal}）。タブには CLI の名前を出す。起動できたら true */
-  startAgent(repoId: number, path: string, cli: AgentCli, command: string): boolean {
-    return this.runInTerminal(repoId, path, command, AGENT_NAMES[cli]);
+  /**
+   * 依頼文を渡してエージェントを起動する（{@link runInTerminal}）。タブには CLI の名前を出す。note はシェルが開いたら書く
+   * worktree のメモ。起動できたら true
+   */
+  startAgent(repoId: number, path: string, cli: AgentCli, command: string, note: AgentNote | null = null): boolean {
+    return this.runInTerminal(repoId, path, command, AGENT_NAMES[cli], note);
   }
 
   /**
@@ -294,7 +326,7 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
    * 画面を描くまでの間、長いコマンドが見えてしまう）。タブには `name` を出す。
    * ターミナルを開けたら true（フォルダがないときなどは false。呼び出し元は、そのときに成功を知らせない）
    */
-  runInTerminal(repoId: number, path: string, command: string, name: string): boolean {
+  runInTerminal(repoId: number, path: string, command: string, name: string, note: AgentNote | null = null): boolean {
     const focused = this.focusedPane;
     const repo = this.find(repoId);
     if (!repo || !focused || !this.layout) return false;
@@ -310,6 +342,8 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
       this.show(pane, repoId, path, "never");
     }
     if (!this.addTerminal(pane.id, command, name)) return false;
+    const opened = this.termsIn(pane).find((t) => t.id === pane.activeTermId);
+    if (opened && note) opened.note = this.numberNote(repoId, note);
     this.focusPane(pane.id);
     return true;
   }

@@ -46,6 +46,7 @@
             onstatus={(s) => repos.setStatus(r.id, g.path, t.id, s)}
             onexit={() => repos.markExited(r.id, g.path, t.id)}
             onopen={(distro) => repos.setTermDistro(r.id, g.path, t.id, distro)}
+            onhide={() => repos.markHidden(r.id, g.path, t.id)}
             startupCommand={t.command}
           />
         </PaneSlot>
@@ -70,7 +71,8 @@
             onmissing={() => void repos.openMissing(d.id, repos.headOf(d.repoId, d.path))}
             agentTargets={() => agentTargets(repos, prefs, d.repoId, repos.fileWorktree(d, p))}
             notePath={relPath(repos.fileWorktree(d, p), d.path)}
-            onagent={(text, dest) => sendToAgent(repos, prefs, d.repoId, repos.fileWorktree(d, p), text, dest)}
+            onagent={(text, dest, summary) =>
+              sendToAgent(repos, prefs, d.repoId, repos.fileWorktree(d, p), { text, summary }, dest)}
             active={rect != null}
             oncopy={(text, what) => void repos.copy(text, what)}
             ondirty={(dirty) => repos.setDocDirty(d.id, dirty)}
@@ -97,7 +99,7 @@
                 submodule: false,
               })}
             agentTargets={() => agentTargets(repos, prefs, d.repoId, d.worktree)}
-            onagent={(text, dest) => sendToAgent(repos, prefs, d.repoId, d.worktree, text, dest)}
+            onagent={(text, dest, summary) => sendToAgent(repos, prefs, d.repoId, d.worktree, { text, summary }, dest)}
             onmode={(mode) => prefs.setDiffMode(mode)}
           />
         {/if}

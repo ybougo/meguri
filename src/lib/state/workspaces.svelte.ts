@@ -10,6 +10,7 @@ import {
   type Repo,
   type Repos,
   type TermGroup,
+  WorktreeNotes,
   type TermTab,
 } from "$lib/state/repos.svelte";
 
@@ -75,11 +76,15 @@ export class Workspaces {
   private readonly fetchingKeys = new Set<string>();
   private readonly createRepos: () => Repos;
 
+  /** worktree のメモ（ワークスペースをまたいで共通。各 Repos に渡す） */
+  readonly notes = new WorktreeNotes();
+
   /** 設定を保存したいときに呼ばれる */
   onchange: () => void = () => {};
 
   constructor(createRepos: () => Repos) {
     this.createRepos = createRepos;
+    this.notes.onchange = () => this.onchange();
     const first = this.add("", EMPTY);
     this.open(first);
     first.restored = true;
@@ -336,6 +341,7 @@ export class Workspaces {
     repos.defaultDistro = this.defaultDistro;
     repos.defaultHome = this.defaultHome;
     repos.hasGitKraken = this.gitKraken;
+    repos.notes = this.notes;
     repos.onchange = () => this.onchange();
     repos.hidden = ws.id !== this.currentId;
     ws.repos = repos;

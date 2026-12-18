@@ -11,6 +11,7 @@
   import StatusMark from "$lib/components/common/StatusMark.svelte";
   import CommitLine from "$lib/components/sidebar/CommitLine.svelte";
   import PaneDot from "$lib/components/sidebar/PaneDot.svelte";
+  import NoteLine from "$lib/components/sidebar/NoteLine.svelte";
   import UpstreamCounts from "$lib/components/sidebar/UpstreamCounts.svelte";
 
   interface Props {
@@ -112,6 +113,7 @@
             {#if it.path !== repo.selected && repos.isShown(repo.id, it.path)}<PaneDot />{/if}
           </span>
         </span>
+        <NoteLine text={repos.noteOf(repo, it.path)} />
         {#if it.missing}
           <span class="sub">{tr("一覧から消えました（ターミナルは開いたまま）")}</span>
         {:else if w?.prunable}

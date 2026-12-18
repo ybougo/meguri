@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AppSettings } from "$lib/ipc/settings";
-import type { Repo } from "$lib/state/repos.svelte";
+import { WorktreeNotes, type Repo } from "$lib/state/repos.svelte";
 import { Preferences, type SavedWorkspace, type SettingsBackend } from "$lib/state/preferences.svelte";
 
 // 表示言語と明るさは document に書くので、ここでは何もしない
@@ -12,6 +12,7 @@ const workspace: SavedWorkspace = {
   sameDistro: (a, b) => a === b,
   defaultDistro: "Ubuntu",
   defaultHome: null,
+  notes: new WorktreeNotes(),
 };
 
 const stored: AppSettings = {
@@ -29,6 +30,7 @@ const stored: AppSettings = {
   layout: null,
   workspaces: [],
   workspace: null,
+  worktree_notes: [],
 };
 
 function backend(load: () => Promise<AppSettings | null>) {
@@ -153,5 +155,18 @@ describe("保存をやめる", () => {
     expect(onerror).toHaveBeenCalledWith("開き直せません");
     expect(b.save).not.toHaveBeenCalled();
     vi.useRealTimers();
+  });
+
+  it("worktree のメモを読み、変えたものを保存する", async () => {
+    const notes = new WorktreeNotes();
+    const note = { distro: "Ubuntu", common_dir: "/r/.git", path: "/r-a", text: "直す", pending: false };
+    const b = backend(async () => ({ ...stored, worktree_notes: [note] }));
+    const prefs = new Preferences({ ...workspace, notes }, b, vi.fn());
+    await prefs.load();
+    expect(notes.get({ distro: "Ubuntu", commonDir: "/r/.git" }, "/r-a")).toBe("直す");
+    prefs.markLoaded();
+    notes.set({ distro: "Ubuntu", commonDir: "/r/.git" }, "/r-a", "レビュー待ち");
+    await prefs.flushSave();
+    expect(b.save.mock.lastCall?.[0].worktree_notes).toEqual([{ ...note, text: "レビュー待ち" }]);
   });
 });

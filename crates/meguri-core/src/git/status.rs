@@ -16,7 +16,8 @@ use serde::Serialize;
 ///   ユーザー ID（root なら git を入れるコマンドに sudo を付けない。`wsl --import` したものは root で動き、sudo がないことが多い）。
 ///   アプリが git を動かすのと同じ環境（`wsl.exe -e`。ログインシェルではない）に git がない。git の管理外の
 ///   フォルダ（`NOGIT`）と見分けるため、git を動かす前に調べる
-/// - `REPO` 共通の .git ディレクトリ, 指定フォルダの作業ツリーのルート
+/// - `REPO` 共通の .git ディレクトリ, 指定フォルダの作業ツリーのルート, ディストリビューション名（`WSL_DISTRO_NAME`。
+///   分からなければ空）
 /// - worktree ごとに `WT` パス, フラグ（d=detached b=bare p=prunable l=locked）, ブランチ, HEAD,
 ///   直前のコミット（`短いハッシュ \x1f 日時 \x1f 件名`）, 上流, `ahead\tbehind`, 上流のコミット（40 桁）,
 ///   未コミットの変更の数（untracked はファイルごとに数える。変更の一覧と同じ数になるように）
@@ -24,6 +25,7 @@ use serde::Serialize;
 ///   \x1f 使っている worktree \x1f 件名`（新しいコミットの順）
 /// - リモートのブランチごとに `RB` `refs/remotes/<remote>/<名前> \x1f 短いハッシュ \x1f 日時 \x1f 件名`
 ///   （新しいコミットの順。`origin/HEAD` のような別名は除く）
+/// - `git worktree list` が失敗したら、worktree の後に `WTFAIL`（状態の取得の失敗にする）
 /// - stash ごとに `SH` `ハッシュ \x1f 日時 \x1f 説明（WIP on <ブランチ>: …）`（新しい順。worktree で共有）
 pub const STATUS_SCRIPT: &str = concat!(
     super::git_guard!(),
@@ -38,8 +40,11 @@ if ! command -v git >/dev/null 2>&1; then
 fi
 common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || { printf 'NOGIT\0'; exit 0; }
 top=$(git rev-parse --show-toplevel 2>/dev/null)
-printf 'REPO\0%s\0%s\0' "$common" "$top"
+printf 'REPO\0%s\0%s\0%s\0' "$common" "$top" "${WSL_DISTRO_NAME:-}"
 wt= flags= branch= head=
+# 一覧のコマンドの終わり方を後で確かめるので、始めた直後に PID を取っておく（途中の処理が $! を上書きする）
+exec {wtfd}< <(git worktree list --porcelain -z)
+wtpid=$!
 emit() {
   [ -n "$wt" ] || return 0
   local log= up= counts= uphash= dirty=
@@ -68,8 +73,11 @@ while IFS= read -r -d '' line; do
     prunable*) flags+=p ;;
     locked*) flags+=l ;;
   esac
-done < <(git worktree list --porcelain -z)
+done <&"$wtfd"
 emit
+exec {wtfd}<&-
+# 一覧を取れなかったら、欠けた一覧と読まれないよう止める（worktree のメモを消してしまわないように）
+wait "$wtpid" || { printf 'WTFAIL\0'; exit 0; }
 git for-each-ref --sort=-committerdate refs/heads \
   --format='%(refname:short)%1f%(upstream:short)%1f%(upstream:track,nobracket)%1f%(objectname:short)%1f%(committerdate:unix)%1f%(worktreepath)%1f%(subject)' \
   | while IFS= read -r l; do printf 'BR\0%s\0' "$l"; done
@@ -105,6 +113,9 @@ pub enum RepoStatus {
         common_dir: String,
         /// 指定したフォルダの作業ツリーのルート
         toplevel: String,
+        /// 状態を取ったディストリビューションの名前（既定のものを名前で指さずに開いたときも、実際に使ったもの）。
+        /// 分からなければ空
+        distro: String,
         worktrees: Vec<Worktree>,
         /// ローカルブランチ（新しいコミットの順）
         branches: Vec<Branch>,
@@ -222,6 +233,7 @@ pub fn parse_status(stdout: &[u8]) -> Result<RepoStatus, ParseError> {
     }
     let common_dir = git_path(required(&mut fields, "共通の .git")?, "共通の .git", false)?;
     let toplevel = git_path(required(&mut fields, "作業ツリーのルート")?, "作業ツリーのルート", true)?;
+    let distro = take(&mut fields, "ディストリビューション")?;
 
     let mut worktrees = Vec::new();
     let mut branches = Vec::new();
@@ -275,11 +287,12 @@ pub fn parse_status(stdout: &[u8]) -> Result<RepoStatus, ParseError> {
                 }
             }
             Some(b"SH") => stashes.extend(parse_stash(&take(&mut fields, "stash")?)),
+            Some(b"WTFAIL") => return Err(ParseError("git worktree list が失敗しました".into())),
             None | Some(b"") => break,
             Some(_) => return Err(ParseError("状態のフィールドの種類が分かりません".into())),
         }
     }
-    Ok(RepoStatus::Repo { common_dir, toplevel, worktrees, branches, remote_branches, stashes })
+    Ok(RepoStatus::Repo { common_dir, toplevel, distro, worktrees, branches, remote_branches, stashes })
 }
 
 /// git を入れるコマンド。`os` は `/etc/os-release` の `ID` と `ID_LIKE` を空白でつないだもの（`ubuntu debian` など）。
@@ -414,10 +427,11 @@ mod tests {
     use super::*;
     use crate::git::fetch_args;
     use crate::git::testutil::{Sandbox, run_like_wsl};
+    use std::process::Command;
 
     #[test]
     fn 出力を読む() {
-        let out = b"REPO\0/r/.git\0/r\0\
+        let out = b"REPO\0/r/.git\0/r\0Ubuntu\0\
 WT\0/r\0\0main\0aaaa\0abc1234\x1f1700000000\x1fFix: a\x1fb\0origin/main\x002\t3\0aaaabbbb\0      4\n\0\
 WT\0/r.wt/feat\0l\0feat/x\0bbbb\0def5678\x1f1700000100\x1f\xe6\x97\xa5\xe6\x9c\xac\0\0\0\x000\n\0\
 WT\0/r.wt/det\0d\0\0cccc\0\0\0\0\0\0\
@@ -428,7 +442,7 @@ RB\0refs/remotes/origin/feat/gh\x1f5555555\x1f1700000200\x1fgh \xe3\x81\xae\0\
 SH\0aaaa1111\x1f1700000300\x1fWIP on feat/x: def5678 a: b\0\
 SH\0bbbb2222\x1f1700000250\x1fOn main: \xe3\x83\xa1\xe3\x83\xa2\0\
 SH\0cccc3333\x1f1700000200\x1fWIP on (no branch): 1234567 x\0";
-        let RepoStatus::Repo { common_dir, toplevel, worktrees, branches, remote_branches, stashes } =
+        let RepoStatus::Repo { common_dir, toplevel, distro, worktrees, branches, remote_branches, stashes } =
             parse_status(out).unwrap()
         else {
             panic!()
@@ -454,7 +468,7 @@ SH\0cccc3333\x1f1700000200\x1fWIP on (no branch): 1234567 x\0";
                 commit: Some(Commit { hash: "5555555".into(), time: 1_700_000_200, subject: "gh の".into() }),
             }]
         );
-        assert_eq!((common_dir.as_str(), toplevel.as_str()), ("/r/.git", "/r"));
+        assert_eq!((common_dir.as_str(), toplevel.as_str(), distro.as_str()), ("/r/.git", "/r", "Ubuntu"));
         assert_eq!(worktrees.len(), 3);
         let main = &worktrees[0];
         assert!(main.is_main && !main.detached);
@@ -489,6 +503,46 @@ SH\0cccc3333\x1f1700000200\x1fWIP on (no branch): 1234567 x\0";
     }
 
     #[test]
+    fn worktree_の一覧を取れなければ失敗にする() {
+        let out = b"REPO\0/r/.git\0/r\0Ubuntu\0WTFAIL\0";
+        assert!(parse_status(out).is_err());
+    }
+
+    #[test]
+    fn スクリプトは_worktree_の一覧が途中で失敗したら失敗にする() {
+        let sb = Sandbox::new("wtfail");
+        std::fs::create_dir_all(sb.0.join("repo")).unwrap();
+        sb.git("repo", &["init", "-q", "-b", "main"]);
+        sb.git("repo", &["commit", "-q", "--allow-empty", "-m", "a"]);
+        // worktree の一覧だけ、1 件出してから失敗する git
+        let real =
+            String::from_utf8(Command::new("bash").args(["-c", "command -v git"]).output().unwrap().stdout).unwrap();
+        let bin = sb.0.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let shim = format!(
+            "#!/bin/bash\nif [ \"$1\" = worktree ] && [ \"$2\" = list ]; then printf 'worktree %s\\0HEAD 0\\0branch refs/heads/main\\0\\0' \"$PWD\"; exit 128; fi\nexec {} \"$@\"\n",
+            real.trim()
+        );
+        std::fs::write(bin.join("git"), shim).unwrap();
+        Command::new("chmod").args(["+x", &bin.join("git").to_string_lossy()]).status().unwrap();
+        let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
+        let args = status_args(None, &sb.path("repo")).unwrap();
+        let i = args.iter().position(|a| a == "-e").unwrap();
+        let mut child = Command::new(&args[i + 1])
+            .args(&args[i + 2..])
+            .env("PATH", path)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        use std::io::Write;
+        child.stdin.take().unwrap().write_all(STATUS_SCRIPT.as_bytes()).unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(parse_status(&out.stdout).is_err(), "{:?}", String::from_utf8_lossy(&out.stdout));
+    }
+
+    #[test]
     fn git_でないフォルダ() {
         assert_eq!(parse_status(b"NOGIT\0").unwrap(), RepoStatus::NotGit);
         assert_eq!(parse_status(b"NODIR\0").unwrap(), RepoStatus::NoDir);
@@ -510,8 +564,9 @@ SH\0cccc3333\x1f1700000200\x1fWIP on (no branch): 1234567 x\0";
         let wt = |path: &[u8], flags: &str| {
             [b"WT\0".as_slice(), path, format!("\0{flags}\0main\0\0\0\0\0\x003\0").as_bytes()].concat()
         };
-        let out = [b"REPO\0/r/.git\0/r\0".as_slice(), &wt(b"/r/bad\xff", ""), &wt(b"/r/a\\b", ""), &wt(b"/r/ok", "f")]
-            .concat();
+        let out =
+            [b"REPO\0/r/.git\0/r\0\0".as_slice(), &wt(b"/r/bad\xff", ""), &wt(b"/r/a\\b", ""), &wt(b"/r/ok", "f")]
+                .concat();
         let RepoStatus::Repo { worktrees, .. } = parse_status(&out).unwrap() else { panic!() };
         assert_eq!(worktrees.len(), 1);
         assert_eq!(worktrees[0].path, "/r/ok");

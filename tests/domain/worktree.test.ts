@@ -13,6 +13,7 @@ import { agentCommand } from "$lib/domain/agent";
 const status: RepoStatus = {
   kind: "repo",
   common_dir: "/r/app/.git",
+  distro: "",
   toplevel: "/r/app",
   worktrees: [],
   branches: [

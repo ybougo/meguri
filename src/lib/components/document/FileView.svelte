@@ -18,7 +18,7 @@
   import type { FindOptions, FindQuery, FindResults } from "$lib/domain/find";
   import FindBar from "$lib/components/common/FindBar.svelte";
   import AgentNote from "$lib/components/document/AgentNote.svelte";
-  import { lineNote, type AgentTargets, type LineRef } from "$lib/domain/agent";
+  import { lineNote, lineSummary, type AgentTargets, type LineRef } from "$lib/domain/agent";
   import { setOriginal } from "$lib/editor/changeGutter";
   import { coalesce, pollWhileActive } from "$lib/state/poll.svelte";
   import { fileMtime, gitHeadText, readTextFile, writeTextFile, type FileText } from "$lib/ipc/files";
@@ -55,7 +55,8 @@
     /** 指示に書くパス（送り先の worktree からの相対パス） */
     notePath: string;
     /** 選んだ行への指示を送る（dest は送り先） */
-    onagent: (text: string, dest: string) => void;
+    /** 指示を送る。summary は worktree のメモに入れる要約（引用した中身を含めない） */
+    onagent: (text: string, dest: string, summary: string) => void;
   }
   let {
     distro,
@@ -83,7 +84,7 @@
   function sendNote(comment: string, dest: string) {
     if (!noting) return;
     // 保存していない編集があると、行番号と中身がファイルと違うことがあるので、中身も添える
-    onagent(lineNote({ ...noting, unsaved: dirty }, comment), dest);
+    onagent(lineNote({ ...noting, unsaved: dirty }, comment), dest, lineSummary(noting, comment));
     noting = null;
   }
 

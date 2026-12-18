@@ -14,7 +14,7 @@ export interface SettingsBackend {
 }
 
 /** 設定と一緒に保存する、ワークスペース（開いているリポジトリと区画の並び）。Workspaces のうち使うところだけ */
-export type SavedWorkspace = Pick<Workspaces, "entries" | "sameDistro" | "defaultDistro" | "defaultHome">;
+export type SavedWorkspace = Pick<Workspaces, "entries" | "sameDistro" | "defaultDistro" | "defaultHome" | "notes">;
 
 /** 左の一覧の幅の下限（px） */
 export const SIDEBAR_MIN = 180;
@@ -78,6 +78,7 @@ export class Preferences {
     this.diffMode = toDiffMode(settings.diff_mode);
     this.agentCli = AGENT_CLIS.find((c) => c === settings.agent_cli) ?? "claude";
     this.terminalPresets = this.presetsWithHome(settings.terminal_presets);
+    this.workspace.notes.load(settings.worktree_notes);
     return settings;
   }
 
@@ -200,6 +201,7 @@ export class Preferences {
       diff_mode: this.diffMode,
       agent_cli: this.agentCli,
       terminal_presets: this.terminalPresets,
+      worktree_notes: this.workspace.notes.entries(),
     };
   }
 }

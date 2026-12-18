@@ -93,8 +93,30 @@ pub fn plan_drop(paths: &[String], distro: Option<&str>) -> Vec<DropPlan> {
 }
 
 /// ドライブのパスを `wslpath -u` で WSL のパスに直すスクリプト（`bash -c` に渡し、引数に Windows のパスを並べる）。
-/// パスごとに、直せたら `OK` と WSL のパス、直せなければ（マウントしていないドライブなど）`NG` と空を NUL 区切りで出す
-pub const WSLPATH_SCRIPT: &str = r#"for p; do if q=$(wslpath -u "$p" 2>/dev/null) && [ -n "$q" ]; then printf 'OK\0%s\0' "$q"; else printf 'NG\0\0'; fi; done"#;
+/// パスごとに、直せたら `OK` と WSL のパス、直せなければ（マウントしていないドライブなど）`NG` と空を NUL 区切りで出す。
+/// `wslpath` が出力の終わりに付ける改行は 1 つだけ除く（`$(...)` は末尾の改行をすべて除くので、`x` を足して守る。
+/// パスの中の改行は残し、貼る前の検査で止める）
+pub const WSLPATH_SCRIPT: &str = r#"for p; do q=$(wslpath -u "$p" 2>/dev/null && printf x); if [ "${q%x}" != "$q" ]; then q=${q%x}; q=${q%$'\n'}; else q=; fi; if [ -n "$q" ] && [ "${q:0:1}" = / ]; then printf 'OK\0%s\0' "$q"; else printf 'NG\0\0'; fi; done"#;
+
+/// 1 回の `wsl.exe` に渡すパスの長さの合計の上限（Windows のコマンドラインは 32,767 文字まで。スクリプトなどの分を残す）
+const WSLPATH_BATCH_CHARS: usize = 24_000;
+
+/// ドライブのパスを、1 回の `wsl.exe` のコマンドラインに収まるよう分ける（多くのファイルを落としたときに、起動できずに
+/// すべて失敗しないように）
+pub fn wslpath_batches<'a>(drive_paths: &[&'a str]) -> Vec<Vec<&'a str>> {
+    let mut batches: Vec<Vec<&str>> = Vec::new();
+    let mut size = 0;
+    for &p in drive_paths {
+        let len = p.encode_utf16().count() + 3;
+        if batches.is_empty() || size + len > WSLPATH_BATCH_CHARS {
+            batches.push(Vec::new());
+            size = 0;
+        }
+        size += len;
+        batches.last_mut().expect("直前に足した").push(p);
+    }
+    batches
+}
 
 /// [`WSLPATH_SCRIPT`] を動かす `wsl.exe` の引数
 pub fn wslpath_args(distro: &str, drive_paths: &[&str]) -> Result<Vec<String>, crate::wsl::WslError> {
@@ -224,20 +246,22 @@ mod tests {
 
     #[test]
     fn スクリプトはパスごとに_wslpath_の結果を出す() {
-        let dir = std::env::temp_dir().join(format!("meguri-wslpath-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        // C: だけ直せる wslpath
-        let shim = "#!/bin/sh\ncase \"$2\" in C:*) printf '/mnt/c/x\\n' ;; *) exit 1 ;; esac\n";
-        std::fs::write(dir.join("wslpath"), shim).unwrap();
-        std::process::Command::new("chmod").args(["+x", &dir.join("wslpath").to_string_lossy()]).status().unwrap();
-        let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap_or_default());
+        // wslpath を関数で差し替える（C: は直せる。D: は末尾に改行を含むパス。ほかは直せない）
+        let fake = r#"wslpath() { case "$2" in C:*) printf '/mnt/c/x\n' ;; D:*) printf '/mnt/d/a\n\n' ;; *) return 1 ;; esac; }; "#;
         let out = std::process::Command::new("bash")
-            .args(["-c", WSLPATH_SCRIPT, "meguri", r"C:\x", r"Z:\y"])
-            .env("PATH", path)
+            .args(["-c", &format!("{fake}{WSLPATH_SCRIPT}"), "meguri", r"C:\x", r"Z:\y", r"D:\a"])
             .output()
             .unwrap();
-        let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(parse_wslpath(&out.stdout), [Some("/mnt/c/x".into()), None]);
+        assert_eq!(parse_wslpath(&out.stdout), [Some("/mnt/c/x".into()), None, Some("/mnt/d/a\n".into())]);
+    }
+
+    #[test]
+    fn 長いパスの並びはコマンドラインに収まるよう分ける() {
+        let long = "C:\\".to_owned() + &"a".repeat(10_000);
+        let paths = [long.as_str(), long.as_str(), long.as_str(), "C:\\b"];
+        let batches = wslpath_batches(&paths);
+        assert_eq!(batches.iter().map(Vec::len).collect::<Vec<_>>(), [2, 2]);
+        assert_eq!(batches.concat(), paths);
     }
 
     #[test]

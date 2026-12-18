@@ -43,12 +43,16 @@
     const repo = repos.find(p.repoId);
     if (!repo) return baseName(p.path);
     const w = repo.status?.kind === "repo" ? repo.status.worktrees.find((w) => w.path === p.path) : undefined;
-    return repo.path === p.path && !w ? baseName(repo.path) : `${baseName(repo.path)} › ${worktreeLabel(repo, p.path)}`;
+    const label =
+      repo.path === p.path && !w ? baseName(repo.path) : `${baseName(repo.path)} › ${worktreeLabel(repo, p.path)}`;
+    const note = repos.noteOf(repo, p.path);
+    return note ? `${label} · ${note}` : label;
   }
 
   function paneTitle(p: Pane): string {
     const repo = repos.find(p.repoId);
-    return `${repo?.distro ?? defaultDistro ?? ""}:${p.path}`;
+    const note = repo ? repos.noteOf(repo, p.path) : "";
+    return `${repo?.distro ?? defaultDistro ?? ""}:${p.path}${note ? `\n${tr("メモ: {0}", note)}` : ""}`;
   }
 </script>
 

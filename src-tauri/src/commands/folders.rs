@@ -64,14 +64,21 @@ pub async fn dropped_paths(paths: Vec<String>, distro: Option<String>) -> Result
     let plans = path::plan_drop(&paths, distro.as_deref());
     let drives: Vec<&str> =
         plans.iter().filter_map(|p| if let path::DropPlan::Drive(w) = p { Some(w.as_str()) } else { None }).collect();
-    let converted = match distro.as_deref() {
-        Some(distro) if !drives.is_empty() => {
-            let output = wslcmd::run_async(path::wslpath_args(distro, &drives)?, None, wslcmd::QUERY_TIMEOUT).await;
-            output.ok().filter(|o| o.status.success()).map(|o| path::parse_wslpath(&o.stdout))
-        }
-        _ => None,
-    };
-    Ok(path::finish_drop(&paths, &plans, converted.as_deref()))
+    // 多くのファイルを落としたときは、コマンドラインに収まるよう分けて直す。直せなかった分だけを貼らない
+    let mut converted: Vec<Option<String>> = Vec::with_capacity(drives.len());
+    for batch in path::wslpath_batches(&drives) {
+        let results = match distro.as_deref() {
+            Some(distro) => {
+                let output = wslcmd::run_async(path::wslpath_args(distro, &batch)?, None, wslcmd::QUERY_TIMEOUT).await;
+                output.ok().filter(|o| o.status.success()).map(|o| path::parse_wslpath(&o.stdout))
+            }
+            None => None,
+        };
+        let mut results = results.unwrap_or_default();
+        results.resize(batch.len(), None);
+        converted.extend(results);
+    }
+    Ok(path::finish_drop(&paths, &plans, Some(&converted)))
 }
 
 #[cfg(windows)]

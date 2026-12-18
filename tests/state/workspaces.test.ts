@@ -44,6 +44,7 @@ function settings(part: Partial<AppSettings>): AppSettings {
     diff_mode: "split",
     agent_cli: "claude",
     terminal_presets: [],
+    worktree_notes: [],
     ...part,
   };
 }
@@ -188,6 +189,7 @@ describe("ワークスペース", () => {
     backend.repoStatus = vi.fn(async (): Promise<RepoStatus> => ({
       kind: "repo",
       common_dir: "/a/.git",
+      distro: "",
       toplevel: "/a",
       worktrees: [],
       branches: [],
@@ -233,6 +235,7 @@ describe("ワークスペース", () => {
     backend.repoStatus = vi.fn(async (_distro: string | null, path: string): Promise<RepoStatus> => ({
       kind: "repo",
       common_dir: `${path}/.git`,
+      distro: "",
       toplevel: path,
       worktrees: [],
       branches: [],
@@ -266,6 +269,7 @@ describe("ワークスペース", () => {
     backend.repoStatus = vi.fn(async (): Promise<RepoStatus> => ({
       kind: "repo",
       common_dir: "/a/.git",
+      distro: "",
       toplevel: "/a",
       worktrees: [],
       branches: [],
@@ -307,6 +311,7 @@ describe("ワークスペース", () => {
     backend.repoStatus = vi.fn(async (): Promise<RepoStatus> => ({
       kind: "repo",
       common_dir: "/a/.git",
+      distro: "",
       toplevel: "/a",
       worktrees: [],
       branches: [],
@@ -397,5 +402,89 @@ describe("ワークスペース", () => {
     expect(workspaces.current).toBe(first);
     expect(first.focusedPane?.activeTermId).toBe(term.id);
     expect(workspaces.terminalLabel(target)).toBe(`a › a › ${termLabel(term)}`);
+  });
+
+  it("worktree のメモは、ほかのワークスペースで取り直した一覧にも合わせ、そこで消えた worktree には書かない", async () => {
+    const backend = fakeBackend();
+    const wt = (path: string) => ({
+      path,
+      is_main: path === "/a",
+      detached: false,
+      bare: false,
+      prunable: false,
+      locked: false,
+      branch: path === "/a" ? "main" : "x",
+      head: null,
+      commit: null,
+      upstream: null,
+      dirty: 0,
+      filters_off: false,
+    });
+    let paths = ["/a"];
+    backend.repoStatus = vi.fn(async (): Promise<RepoStatus> => ({
+      kind: "repo",
+      common_dir: "/a/.git",
+      distro: "",
+      toplevel: "/a",
+      worktrees: paths.map(wt),
+      branches: [],
+      remote_branches: [],
+      stashes: [],
+    }));
+    const workspaces = new Workspaces(() => new Repos(backend));
+    workspaces.setDefaults("Ubuntu", "/home/me");
+    const first = workspaces.current;
+    await first.open({ distro: null, path: "/a" });
+    first.askToCreateWorktree(
+      first.list[0].id,
+      { repoPath: "/a", path: "/a-x", branch: "x", source: { kind: "new", base: "main" }, note: "" },
+      "claude",
+    );
+    const agent = first.list[0].groups[0].terms.at(-1)!;
+    first.setTermDistro(first.list[0].id, "/a", agent.id, "Ubuntu");
+    expect(workspaces.notes.list).toMatchObject([{ path: "/a-x", text: "x", pending: true }]);
+
+    // ほかのワークスペースで、作った worktree が一覧に出た
+    workspaces.create();
+    const second = workspaces.current;
+    paths = ["/a", "/a-x"];
+    await second.open({ distro: null, path: "/a" });
+    expect(workspaces.notes.list[0].pending).toBe(false);
+
+    // 消えた後に、前と同じ一覧を受け取った最初のワークスペースでも照らし合わせて消す
+    paths = ["/a"];
+    await first.refresh(first.list[0].id);
+    await vi.waitFor(() => expect(workspaces.notes.list).toEqual([]));
+
+    // 古い一覧のままのワークスペースから書いても、消えた worktree のメモは戻さない
+    expect(second.list[0].status?.kind === "repo" && second.list[0].status.worktrees).toHaveLength(2);
+    expect(second.setNote(second.list[0].id, "/a-x", "戻さない")).toBe(false);
+    // アプリから依頼を渡して起動したときの要約も入れない
+    second.askToResolve(second.list[0].id, "/a-x", ["a.txt"], "codex");
+    const resolver = second.group(second.list[0], "/a-x")?.terms.at(-1);
+    if (resolver) second.setTermDistro(second.list[0].id, "/a-x", resolver.id, "Ubuntu");
+    expect(workspaces.notes.list).toEqual([]);
+  });
+
+  it("メモは状態を取ったディストリビューションの名前で結び付け、名前が分からなければ空の名前で保存しない", async () => {
+    const workspaces = new Workspaces(() => new Repos(fakeBackend()));
+    const repos = workspaces.current;
+    const status: RepoStatus = {
+      kind: "repo",
+      common_dir: "/a/.git",
+      distro: "",
+      toplevel: "/a",
+      worktrees: [],
+      branches: [],
+      remote_branches: [],
+      stashes: [],
+    };
+    expect(repos.noteRepo({ distro: null, status })).toBeNull();
+    expect(repos.noteRepo({ distro: "Debian", status })).toEqual({ distro: "Debian", commonDir: "/a/.git" });
+    // 状態を取ったディストリビューションが分かれば、それを使う（アプリを開いたまま既定を変えても取り違えない）
+    expect(repos.noteRepo({ distro: null, status: { ...status, distro: "Arch" } })).toEqual({
+      distro: "Arch",
+      commonDir: "/a/.git",
+    });
   });
 });

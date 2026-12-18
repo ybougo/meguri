@@ -190,6 +190,8 @@ export abstract class WorkspacePanes extends WorkspaceStatus {
       unread: false,
       lastOutput: null,
       distro: null,
+      hidden: 0,
+      note: null,
       status: null,
       pane: pane.id,
       focusRequest: 0,

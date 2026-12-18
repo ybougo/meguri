@@ -18,7 +18,7 @@
   import { onMount, untrack } from "svelte";
   import { selectedLines, viewerExtensions } from "$lib/editor/editor";
   import AgentNote from "$lib/components/document/AgentNote.svelte";
-  import { lineNote, type AgentTargets, type LineRef } from "$lib/domain/agent";
+  import { lineNote, lineSummary, type AgentTargets, type LineRef } from "$lib/domain/agent";
   import { wholeLineChanges } from "$lib/editor/diffLines";
   import { coalesce, pollWhileActive } from "$lib/state/poll.svelte";
   import { fileMtime, gitShowText, readTextFile, type Change } from "$lib/ipc/files";
@@ -52,7 +52,8 @@
     /** この worktree の、指示の送り先の候補 */
     agentTargets: () => AgentTargets;
     /** 選んだ行への指示を送る（dest は送り先） */
-    onagent: (text: string, dest: string) => void;
+    /** 指示を送る。summary は worktree のメモに入れる要約（引用した中身を含めない） */
+    onagent: (text: string, dest: string, summary: string) => void;
   }
   let {
     distro,
@@ -92,7 +93,7 @@
 
   function sendNote(comment: string, dest: string) {
     if (!noting) return;
-    onagent(lineNote(noting, comment), dest);
+    onagent(lineNote(noting, comment), dest, lineSummary(noting, comment));
     noting = null;
   }
 

@@ -44,7 +44,15 @@ export abstract class WorkspaceStatus extends WorkspaceBase {
    * 状態を入れ替える。前と同じなら入れ替えない（定期的に取り直すたびに一覧を描き直さない）。
    * 前の状態は JSON で覚えておき、比べるたびに状態をたどらずに済ませる
    */
-  protected setRepoStatus(repo: Repo, status: RepoStatus | null) {
+  protected setRepoStatus(repo: Repo, status: RepoStatus | null, ticket: number) {
+    // 一覧から消えた worktree のメモを消す（作成を頼んだところのものは、一覧に出るまで残す）。メモはワークスペースを
+    // またいで共通なので、このタブの前の状態と同じ答えでも照らし合わせる（ほかのタブが pending を外した後に消えたものも消す）
+    if (status?.kind === "repo") {
+      const key = this.noteRepo({ ...repo, status });
+      const paths = status.worktrees.map((w) => w.path);
+      // 消えたと疑ったメモは、もう一度取り直して確かめてから消す
+      if (key && this.notes.sync(key, paths, ticket)) void this.refresh(repo.id);
+    }
     const json = JSON.stringify(status);
     if (repo.status !== null && this.statusJson.get(repo) === json) return;
     this.statusJson.set(repo, json);
@@ -66,9 +74,10 @@ export abstract class WorkspaceStatus extends WorkspaceBase {
         const repo = this.find(repoId);
         if (!repo) return;
         try {
+          const ticket = this.notes.ticket();
           const status = await this.backend.repoStatus(repo.distro, repo.path);
           repo.enclosingRepo = enclosingRepo(status, repo.path);
-          this.setRepoStatus(repo, repo.enclosingRepo === null ? status : { kind: "not_git" });
+          this.setRepoStatus(repo, repo.enclosingRepo === null ? status : { kind: "not_git" }, ticket);
           repo.error = status.kind === "no_dir" ? tr("フォルダが見つかりません: {0}", repo.path) : "";
         } catch (e) {
           repo.error = String(e);

@@ -120,6 +120,14 @@ export function lineNote(ref: LineRef, comment: string): string {
   return clean(quote ? `${body}\n\n\`\`\`\n${ref.text}\n\`\`\`` : body);
 }
 
+/**
+ * 選んだ行への指示の要約（worktree のメモに入れる）。場所と指示だけにし、引用した行の中身（HEAD の行や保存していない
+ * 編集）は入れない（設定ファイルにファイルの中身を残さないように）
+ */
+export function lineSummary(ref: LineRef, comment: string): string {
+  return `${lineLabel(ref)}: ${comment.trim()}`;
+}
+
 function rangeText(ref: LineRef): string {
   return ref.from === ref.to ? `${ref.from}` : tr("{0}〜{1}", ref.from, ref.to);
 }

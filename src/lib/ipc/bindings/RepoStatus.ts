@@ -16,7 +16,12 @@ common_dir: string,
 /**
  * 指定したフォルダの作業ツリーのルート
  */
-toplevel: string, worktrees: Array<Worktree>, 
+toplevel: string, 
+/**
+ * 状態を取ったディストリビューションの名前（既定のものを名前で指さずに開いたときも、実際に使ったもの）。
+ * 分からなければ空
+ */
+distro: string, worktrees: Array<Worktree>, 
 /**
  * ローカルブランチ（新しいコミットの順）
  */
