@@ -17,8 +17,8 @@ const status: RepoStatus = {
   toplevel: "/r/app",
   worktrees: [],
   branches: [
-    { name: "main", upstream: null, upstream_gone: false, commit: null, worktree: "/r/app" },
-    { name: "feat/x", upstream: null, upstream_gone: false, commit: null, worktree: null },
+    { name: "main", upstream: null, upstream_gone: false, commit: null, worktree: "/r/app", merged: false },
+    { name: "feat/x", upstream: null, upstream_gone: false, commit: null, worktree: null, merged: false },
   ],
   remote_branches: [
     { name: "origin/feat/y", remote: "origin", branch: "feat/y", commit: null },

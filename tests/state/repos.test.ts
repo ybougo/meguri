@@ -1285,6 +1285,21 @@ describe("リポジトリと区画", () => {
     expect(terms[0].run).toBeNull();
   });
 
+  it("worktree の片付けは、メインの worktree の新しいターミナルで CLI を起動して頼む（メインの worktree は頼まない）", async () => {
+    vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(false));
+    await repos.open({ distro: null, path: "/r" });
+    const repo = repos.list[0];
+    const before = repos.group(repo, "/r")!.terms.length;
+    repos.askToCleanUp(repo.id, "/r", "main", "claude");
+    expect(repos.group(repo, "/r")!.terms).toHaveLength(before);
+    repos.askToCleanUp(repo.id, "/r-x", "x", "claude");
+    const agent = repos.group(repo, "/r")!.terms.at(-1)!;
+    expect(agent.presetName).toBe("Claude Code");
+    expect(agent.command).toContain("/r-x");
+    expect(agent.command).toContain("git branch -d");
+    expect(repos.notice).toMatchObject({ error: false });
+  });
+
   it("worktree の作成を頼んだら、一覧に出るまで消さないメモを入れ、出た後に一覧から消えたらメモも消す", async () => {
     repos.defaultDistro = "Ubuntu";
     vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(null));

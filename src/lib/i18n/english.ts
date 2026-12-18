@@ -477,4 +477,26 @@ export const english = {
   "前回この位置で動かしていた {0} の会話を、この worktree で続きから開きます":
     "Continue the {0} conversation that was running here last time, in this worktree",
   "前回の会話を続ける（{0}）": "Continue last conversation ({0})",
+  "この git のリポジトリ（{0}）の worktree {1} を片付けてください。":
+    "Please clean up the worktree {1} of this git repository ({0}).",
+  "branch {0} も消してください。": "Also delete the branch {0}.",
+  "(1) 消す前に、その worktree の未コミットの変更（untracked を含む）、push していないコミット、その branch の stash を調べ、ひとつでもあれば、内容を挙げて消してよいかを私に確認してください。確認せずに消さないでください。":
+    "(1) Before deleting, check the worktree for uncommitted changes (including untracked files), unpushed commits, and stashes on the branch. If there are any, list them and ask me whether they can be deleted. Do not delete anything without asking.",
+  "(2) リポジトリに worktree を片付けるスクリプトや手順（bin/ や scripts/ のスクリプト、README・AGENTS.md・CLAUDE.md などの説明）があれば、それに従ってください。その worktree のために作った DB・ポート・設定ファイルなどの後片付けも、手順にあれば行ってください。":
+    "(2) If the repository has a script or instructions for removing worktrees (scripts in bin/ or scripts/, or notes in README, AGENTS.md, CLAUDE.md, etc.), follow them. Also clean up databases, ports, configuration files, and so on that were created for the worktree, if the instructions say so.",
+  "(3) 手順がなければ git worktree remove で worktree を消し、git branch -d で branch を消してください（-D は使わず、消せなければ理由を教えてください）。":
+    "(3) If there are no instructions, remove the worktree with git worktree remove and delete the branch with git branch -d (do not use -D; if it cannot be deleted, tell me why).",
+  "(4) 終わったら、何を消したかを短く教えてください。": "(4) When done, briefly tell me what you removed.",
+  "{0} に worktree の片付けを頼みました: {1}": "Asked {0} to clean up the worktree: {1}",
+  "「{0}」で動いているターミナルが {1} 個あります。閉じずに、片付けを {2} に頼みますか？\n（片付けが終わると、そのターミナルの作業場所はなくなります）":
+    'There are {1} running terminals in "{0}". Ask {2} to clean it up without closing them?\n(Once cleaned up, those terminals no longer have a working directory)',
+  頼む: "Ask",
+  マージ済み: "Merged",
+  上流が消えた: "Upstream gone",
+  "片付けを AI に頼む…": "Ask AI to clean up…",
+  "既定のブランチにマージ済み（右クリックで片付けを AI に頼めます）":
+    "Merged into the default branch (right-click to ask AI to clean up)",
+  "追跡していた remote のブランチが消えています（右クリックで片付けを AI に頼めます）":
+    "The tracked remote branch is gone (right-click to ask AI to clean up)",
+  既定のブランチにマージ済み: "Merged into the default branch",
 };

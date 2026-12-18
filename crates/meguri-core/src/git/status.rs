@@ -23,6 +23,8 @@ use serde::Serialize;
 ///   未コミットの変更の数（untracked はファイルごとに数える。変更の一覧と同じ数になるように）
 /// - ローカルブランチごとに `BR` `名前 \x1f 上流 \x1f 差（ahead 1, behind 2 / gone）\x1f 短いハッシュ \x1f 日時
 ///   \x1f 使っている worktree \x1f 件名`（新しいコミットの順）
+/// - 既定のブランチ（`origin/HEAD`、なければ `origin/main`・`origin/master`・`main`・`master`）にマージ済みの
+///   ローカルブランチごとに `MG` 名前（既定のブランチと同じコミットを指すもの（作ったばかりのものなど）は除く）
 /// - リモートのブランチごとに `RB` `refs/remotes/<remote>/<名前> \x1f 短いハッシュ \x1f 日時 \x1f 件名`
 ///   （新しいコミットの順。`origin/HEAD` のような別名は除く）
 /// - `git worktree list` が失敗したら、worktree の後に `WTFAIL`（状態の取得の失敗にする）
@@ -81,6 +83,16 @@ wait "$wtpid" || { printf 'WTFAIL\0'; exit 0; }
 git for-each-ref --sort=-committerdate refs/heads \
   --format='%(refname:short)%1f%(upstream:short)%1f%(upstream:track,nobracket)%1f%(objectname:short)%1f%(committerdate:unix)%1f%(worktreepath)%1f%(subject)' \
   | while IFS= read -r l; do printf 'BR\0%s\0' "$l"; done
+mref=$(git symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null)
+if [ -z "$mref" ]; then
+  for c in refs/remotes/origin/main refs/remotes/origin/master refs/heads/main refs/heads/master; do
+    git rev-parse --verify --quiet "$c^{commit}" >/dev/null && { mref=$c; break; }
+  done
+fi
+if [ -n "$mref" ] && mtip=$(git rev-parse --verify --quiet "$mref^{commit}"); then
+  git for-each-ref --merged="$mref" --format='%(objectname)%1f%(refname:short)' refs/heads \
+    | while IFS= read -r l; do [ "${l%%$'\x1f'*}" != "$mtip" ] && printf 'MG\0%s\0' "${l#*$'\x1f'}"; done
+fi
 git for-each-ref --sort=-committerdate refs/remotes \
   --format='%(symref)%1f%(refname)%1f%(objectname:short)%1f%(committerdate:unix)%1f%(subject)' \
   | while IFS= read -r l; do [ "${l%%$'\x1f'*}" = "" ] && printf 'RB\0%s\0' "${l#*$'\x1f'}"; done
@@ -171,6 +183,8 @@ pub struct Branch {
     pub commit: Option<Commit>,
     /// このブランチを使っている worktree のパス
     pub worktree: Option<String>,
+    /// 既定のブランチにマージ済み（既定のブランチと同じコミットを指すものは含めない）
+    pub merged: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -284,6 +298,12 @@ pub fn parse_status(stdout: &[u8]) -> Result<RepoStatus, ParseError> {
                 let row = required(&mut fields, "リモートのブランチ")?;
                 if valid_record_fields(row, 3) {
                     remote_branches.push(parse_remote_branch(&String::from_utf8_lossy(row))?);
+                }
+            }
+            Some(b"MG") => {
+                let name = take(&mut fields, "マージ済みのブランチ")?;
+                if let Some(b) = branches.iter_mut().find(|b| b.name == name) {
+                    b.merged = true;
                 }
             }
             Some(b"SH") => stashes.extend(parse_stash(&take(&mut fields, "stash")?)),
@@ -419,6 +439,7 @@ fn parse_branch(line: &str) -> Result<Branch, ParseError> {
         upstream_gone: gone,
         commit: commit(hash, time, subject),
         worktree: non_empty(worktree.into()),
+        merged: false,
     })
 }
 
@@ -673,6 +694,9 @@ SH\0cccc3333\x1f1700000200\x1fWIP on (no branch): 1234567 x\0";
         );
         assert_eq!(find("feat/x").worktree.as_deref(), Some(sb.path("wt 空白/feat").as_str()));
         assert_eq!((find("topic").worktree.as_ref(), find("topic").upstream.as_ref()), (None, None));
+        // origin/main（既定のブランチ）に入っている topic だけがマージ済み（main・feat/x は先に進んでいる）
+        let merged: Vec<_> = branches.iter().filter(|b| b.merged).map(|b| b.name.as_str()).collect();
+        assert_eq!(merged, ["topic"]);
     }
 
     #[test]

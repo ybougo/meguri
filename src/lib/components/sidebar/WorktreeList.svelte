@@ -3,7 +3,8 @@
   import { tr } from "$lib/i18n/i18n.svelte";
   import { onMount, untrack } from "svelte";
   import { onItemKey, type MenuItem } from "$lib/domain/menu";
-  import { branchLabel, worktreeMenuItems, type BranchMenuContext } from "$lib/state/branchMenu";
+  import { branchLabel, cleanupMarks, worktreeMenuItems, type BranchMenuContext } from "$lib/state/branchMenu";
+  import type { AgentCli } from "$lib/domain/agent";
   import { confirmRequest } from "$lib/state/confirm.svelte";
   import { drag } from "$lib/state/drag.svelte";
   import { HoverHold } from "$lib/state/hoverHold.svelte";
@@ -22,8 +23,10 @@
     onmenu: (e: MouseEvent | KeyboardEvent, items: MenuItem[]) => void;
     /** 右クリックメニューを開いている（その間は並びを止める） */
     menuOpen: boolean;
+    /** 片付けを頼む CLI（最後に選んだもの） */
+    agentCli: AgentCli;
   }
-  let { repos, repo, now, onmenu, menuOpen }: Props = $props();
+  let { repos, repo, now, onmenu, menuOpen, agentCli }: Props = $props();
 
   const items = $derived(worktreeItems(repo));
 
@@ -56,7 +59,7 @@
     if (hold.key(e.key)) repos.holdWorktreeOrder(repo.id, false);
   }
 
-  const ctx: BranchMenuContext = $derived({ repos, repo, now });
+  const ctx: BranchMenuContext = $derived({ repos, repo, now, agentCli });
 
   /** worktree で動いているターミナルの数と、いちばん急ぎの状態 */
   function terminalsOf(path: string) {
@@ -101,6 +104,21 @@
           <span class="branch" class:detached={w?.detached}>{branchLabel(it)}</span>
           {#if w?.is_main}<span class="tag">main</span>{/if}
           {#if w?.locked}<span class="tag" title="locked">🔒</span>{/if}
+          {#if w && !w.is_main}
+            {@const marks = cleanupMarks(repo, w.branch)}
+            {#if marks.merged}<span
+                class="tag cleanup"
+                title={tr("既定のブランチにマージ済み（右クリックで片付けを AI に頼めます）")}
+              >
+                merged
+              </span>{/if}
+            {#if marks.gone}<span
+                class="tag cleanup"
+                title={tr("追跡していた remote のブランチが消えています（右クリックで片付けを AI に頼めます）")}
+              >
+                gone
+              </span>{/if}
+          {/if}
           <span class="meta">
             {#if w && w.dirty > 0}<span class="dirty" title={tr("未コミットの変更（untracked を含む）")}>
                 {tr("変更")}
@@ -131,6 +149,10 @@
 </ul>
 
 <style>
+  .tag.cleanup {
+    color: var(--muted);
+    border-style: dashed;
+  }
   .item.missing .branch {
     text-decoration: line-through;
     opacity: 0.6;

@@ -115,3 +115,21 @@ export function worktreePrompt(req: WorktreeRequest): string {
     (note ? tr("追加の指示: {0}", note) : "")
   );
 }
+
+/** worktree の片付けを AI に頼む依頼文（1 段落）。branch は worktree の branch（detached なら null） */
+export function cleanupPrompt(repoPath: string, worktree: string, branch: string | null): string {
+  return (
+    tr("この git のリポジトリ（{0}）の worktree {1} を片付けてください。", repoPath, worktree) +
+    (branch ? tr("branch {0} も消してください。", branch) : "") +
+    tr(
+      "(1) 消す前に、その worktree の未コミットの変更（untracked を含む）、push していないコミット、その branch の stash を調べ、ひとつでもあれば、内容を挙げて消してよいかを私に確認してください。確認せずに消さないでください。",
+    ) +
+    tr(
+      "(2) リポジトリに worktree を片付けるスクリプトや手順（bin/ や scripts/ のスクリプト、README・AGENTS.md・CLAUDE.md などの説明）があれば、それに従ってください。その worktree のために作った DB・ポート・設定ファイルなどの後片付けも、手順にあれば行ってください。",
+    ) +
+    tr(
+      "(3) 手順がなければ git worktree remove で worktree を消し、git branch -d で branch を消してください（-D は使わず、消せなければ理由を教えてください）。",
+    ) +
+    tr("(4) 終わったら、何を消したかを短く教えてください。")
+  );
+}

@@ -4,7 +4,7 @@ import type { Location } from "$lib/ipc/folders";
 import type { GitOp, RepoStatus, Stash } from "$lib/ipc/git";
 import { paneIds } from "$lib/domain/layout";
 import { agentCommand, conflictPrompt, type AgentCli } from "$lib/domain/agent";
-import { worktreePrompt, type WorktreeRequest } from "$lib/domain/worktree";
+import { cleanupPrompt, worktreePrompt, type WorktreeRequest } from "$lib/domain/worktree";
 import { discardQuestion } from "$lib/domain/changes";
 import { askConfirm } from "$lib/state/confirm.svelte";
 import { errorLine } from "./labels";
@@ -174,6 +174,19 @@ export abstract class WorkspaceRepoActions extends WorkspaceDocuments {
     const note = { path: request.path, text: request.note.trim() || request.branch, mode: "pending" } as const;
     if (!this.startAgent(repoId, repo.path, cli, agentCommand(cli, worktreePrompt(request)), note)) return;
     this.notify(tr("{0} に worktree の作成を頼みました: {1}", cli, request.path));
+  }
+
+  /**
+   * worktree の片付け（worktree と branch の削除、DB などの後片付け）を AI に頼む。メインの作業ツリーの新しいターミナルで
+   * CLI を起動し、依頼文を渡す（アプリは git を動かさない。消すと戻せないので、変更が残っていれば利用者に確かめるよう
+   * 依頼文に書く）。起動できたときだけ、頼んだことを知らせる
+   */
+  askToCleanUp(repoId: number, worktree: string, branch: string | null, cli: AgentCli) {
+    const repo = this.find(repoId);
+    if (!repo || worktree === repo.path) return;
+    const command = agentCommand(cli, cleanupPrompt(repo.path, worktree, branch));
+    if (!this.startAgent(repoId, repo.path, cli, command)) return;
+    this.notify(tr("{0} に worktree の片付けを頼みました: {1}", cli, worktree));
   }
 
   /** worktree で git の操作をして、結果を知らせる */

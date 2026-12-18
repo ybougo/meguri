@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { MenuItem } from "$lib/domain/menu";
 import type { Branch, RepoStatus, Worktree } from "$lib/ipc/git";
 import {
+  askCleanUp,
+  cleanupMarks,
   branchLabel,
   branchMenuItems,
   remoteMenuItems,
@@ -85,6 +87,7 @@ function host(hasGitKraken = false) {
     noteOf: vi.fn<BranchMenuHost["noteOf"]>(() => ""),
     noteRepo: vi.fn<BranchMenuHost["noteRepo"]>(() => null),
     setNote: vi.fn(),
+    askToCleanUp: vi.fn(),
   } satisfies BranchMenuHost;
 }
 
@@ -100,7 +103,14 @@ describe("左の一覧のメニュー", () => {
     const w = worktree();
     const repos = host(true);
     const ctx = { repos, repo: repo(w), now: 0 };
-    const b: Branch = { name: "main", upstream: w.upstream, upstream_gone: false, commit: w.commit, worktree: "/r" };
+    const b: Branch = {
+      name: "main",
+      upstream: w.upstream,
+      upstream_gone: false,
+      commit: w.commit,
+      worktree: "/r",
+      merged: false,
+    };
     const current = labels(branchMenuItems(ctx, b, w));
     expect(current.slice(0, 2)).toEqual(["pull（2 個取り込む）", "reset（origin/main に合わせる）"]);
     expect(current).toContain("stash（変更 3 件）");
@@ -218,5 +228,54 @@ describe("左の一覧のメニュー", () => {
       worktreeMenuItems({ repos: host(), repo: repo(w), now: 0 }, { path: "/r", wt: null, missing: true }),
     );
     expect(gone).not.toContain("メモを書く…");
+  });
+
+  it("メインでない worktree には片付けを頼む項目を出し、マージ済み・上流が消えた印を添える", async () => {
+    const w = worktree({ path: "/r-x", is_main: false, branch: "feat" });
+    const r = repo(w);
+    if (r.status?.kind === "repo") {
+      r.status.branches = [
+        { name: "feat", upstream: null, upstream_gone: true, commit: null, worktree: "/r-x", merged: true },
+      ];
+    }
+    expect(cleanupMarks(r, "feat")).toEqual({ merged: true, gone: true });
+    const repos = host();
+    const items = worktreeMenuItems(
+      { repos, repo: r, now: 0, agentCli: "codex" },
+      { path: "/r-x", wt: w, missing: false },
+    );
+    const item = find(items, "片付けを AI に頼む");
+    expect(item).toMatchObject({ danger: true, hint: "マージ済み · codex" });
+    item.action();
+    await vi.waitFor(() => expect(repos.askToCleanUp).toHaveBeenCalledWith(1, "/r-x", "feat", "codex"));
+
+    // メインの worktree と、CLI が分からないときは出さない
+    const main = worktree();
+    expect(
+      labels(
+        worktreeMenuItems(
+          { repos, repo: repo(main), now: 0, agentCli: "codex" },
+          { path: "/r", wt: main, missing: false },
+        ),
+      ),
+    ).not.toContain("片付けを AI に頼む…");
+    expect(
+      labels(worktreeMenuItems({ repos, repo: r, now: 0 }, { path: "/r-x", wt: w, missing: false })),
+    ).not.toContain("片付けを AI に頼む…");
+  });
+
+  it("動いているターミナルがある worktree の片付けは、確かめてから頼む", async () => {
+    const w = worktree({ path: "/r-x", is_main: false, branch: "feat" });
+    const repos = host();
+    repos.group.mockReturnValue({ path: "/r-x", terms: [{ exited: false }], activeTermId: null, seq: 1 } as never);
+    const asking = askCleanUp({ repos, repo: repo(w), now: 0, agentCli: "claude" }, w);
+    expect(confirmRequest()?.message).toContain("1");
+    answerConfirm(false);
+    await asking;
+    expect(repos.askToCleanUp).not.toHaveBeenCalled();
+    const again = askCleanUp({ repos, repo: repo(w), now: 0, agentCli: "claude" }, w);
+    answerConfirm(true);
+    await again;
+    expect(repos.askToCleanUp).toHaveBeenCalledWith(1, "/r-x", "feat", "claude");
   });
 });

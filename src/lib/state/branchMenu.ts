@@ -4,6 +4,7 @@ import { relativeTime } from "$lib/domain/time";
 import type { Branch, Commit, RemoteBranch, Stash, Upstream, Worktree } from "$lib/ipc/git";
 import { closeTerminals } from "$lib/state/closing";
 import { askConfirm, askText } from "$lib/state/confirm.svelte";
+import type { AgentCli } from "$lib/domain/agent";
 import { baseName, type Repo, type Repos, type WorktreeItem } from "$lib/state/repos.svelte";
 
 /** 左の一覧（branch・worktree）の右クリックメニューと、そこから動かす git の操作に使う Repos のところ */
@@ -20,6 +21,7 @@ export type BranchMenuHost = Pick<
   | "noteOf"
   | "noteRepo"
   | "setNote"
+  | "askToCleanUp"
 >;
 
 /** メニューを作るときの前提。now は相対時刻の基準 */
@@ -32,6 +34,8 @@ export interface BranchMenuContext {
    * remote 名つきの名前（`fork/topic`。同じ名前の branch がほかの remote にあっても、選んだものを追跡するように）
    */
   oncreateworktree?: (branch: string, remote: string | null) => void;
+  /** 片付けを頼む CLI（最後に選んだもの）。なければ片付けの項目を出さない */
+  agentCli?: AgentCli;
 }
 
 /** worktree のブランチで作った stash（新しい順。detached HEAD なら detached で作ったもの） */
@@ -167,12 +171,60 @@ function noteItem(ctx: BranchMenuContext, path: string, label: string): MenuItem
   ];
 }
 
+/** branch が既定のブランチにマージ済みか・上流が消えたか（片付けてよい印） */
+export function cleanupMarks(repo: Repo, branch: string | null): { merged: boolean; gone: boolean } {
+  const b = branch && repo.status?.kind === "repo" ? repo.status.branches.find((x) => x.name === branch) : undefined;
+  return { merged: !!b?.merged, gone: !!b?.upstream_gone };
+}
+
+/**
+ * worktree の片付け（worktree と branch の削除、DB などの後片付け）を AI に頼む。その worktree で動いているターミナルが
+ * あれば、確かめてから頼む（頼むのはメインの worktree の新しいターミナル。動いているターミナルは閉じない）
+ */
+export async function askCleanUp(ctx: BranchMenuContext, w: Worktree) {
+  const cli = ctx.agentCli;
+  if (!cli) return;
+  const running = ctx.repos.group(ctx.repo, w.path)?.terms.filter((t) => !t.exited).length ?? 0;
+  if (running > 0) {
+    const message = tr(
+      "「{0}」で動いているターミナルが {1} 個あります。閉じずに、片付けを {2} に頼みますか？\n（片付けが終わると、そのターミナルの作業場所はなくなります）",
+      w.branch ?? w.path,
+      running,
+      cli,
+    );
+    if (!(await askConfirm(message, { ok: tr("頼む") }))) return;
+  }
+  ctx.repos.askToCleanUp(ctx.repo.id, w.path, w.branch, cli);
+}
+
+/** 片付けを AI に頼む項目（メインの worktree と、フォルダのないものには出さない） */
+function cleanupItem(ctx: BranchMenuContext, w: Worktree): MenuItem[] {
+  if (!ctx.agentCli || w.is_main || w.bare) return [];
+  const { merged, gone } = cleanupMarks(ctx.repo, w.branch);
+  const why = merged ? tr("マージ済み") : gone ? tr("上流が消えた") : "";
+  return [
+    "separator",
+    {
+      label: tr("片付けを AI に頼む…"),
+      hint: why ? `${why} · ${ctx.agentCli}` : ctx.agentCli,
+      danger: true,
+      action: () => void askCleanUp(ctx, w),
+    },
+  ];
+}
+
 function gitKrakenItem(ctx: BranchMenuContext, path: string): MenuItem[] {
   if (!ctx.repos.hasGitKraken) return [];
   return [
     "separator",
     { label: tr("GitKraken で開く"), hint: baseName(path), action: () => ctx.repos.openGitKraken(ctx.repo.id, path) },
   ];
+}
+
+/** worktree のパスから、その worktree の片付けの項目 */
+function cleanupOf(ctx: BranchMenuContext, path: string | null): MenuItem[] {
+  const w = path && ctx.repo.status?.kind === "repo" ? ctx.repo.status.worktrees.find((x) => x.path === path) : null;
+  return w && !w.prunable ? cleanupItem(ctx, w) : [];
 }
 
 /** branch モードの手元のブランチ。今いるブランチ（current の worktree のもの）なら pull・reset・stash も出す */
@@ -182,6 +234,7 @@ export function branchMenuItems(ctx: BranchMenuContext, b: Branch, current: Work
     ...(isCurrent ? syncItems(ctx, current.path, b.name, current) : []),
     ...(isCurrent ? stashItems(ctx, current.path, current) : []),
     ...(b.worktree ? noteItem(ctx, b.worktree, b.name) : []),
+    ...cleanupOf(ctx, b.worktree),
     // ほかの worktree で使っている branch では作れない（git が止める）
     ...(b.worktree ? [] : createWorktreeItem(ctx, b.name)),
     ...copyItems(ctx.repos, b.name, b.commit),
@@ -239,5 +292,6 @@ export function worktreeMenuItems(ctx: BranchMenuContext, it: WorktreeItem): Men
       ? goneTerminalsItem(ctx, it)
       : [{ label: tr("エクスプローラーで開く"), action: () => ctx.repos.reveal(ctx.repo.id, it.path, false) }]),
     ...(live ? gitKrakenItem(ctx, it.path) : []),
+    ...(live ? cleanupItem(ctx, live) : []),
   ];
 }

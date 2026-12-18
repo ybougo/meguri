@@ -26,6 +26,7 @@
   import { branchMenuItems, remoteMenuItems, upstreamLabel, type BranchMenuContext } from "$lib/state/branchMenu";
   import { drag } from "$lib/state/drag.svelte";
   import { baseName, termsMark, type Repo, type Repos } from "$lib/state/repos.svelte";
+  import type { AgentCli } from "$lib/domain/agent";
   import StatusMark from "$lib/components/common/StatusMark.svelte";
   import NoteLine from "$lib/components/sidebar/NoteLine.svelte";
   import CommitLine from "$lib/components/sidebar/CommitLine.svelte";
@@ -42,15 +43,17 @@
     onmenu: (e: MouseEvent | KeyboardEvent, items: MenuItem[]) => void;
     /** その branch で worktree を作るダイアログを開く */
     oncreateworktree: (branch: string, remote: string | null) => void;
+    /** 片付けを頼む CLI（最後に選んだもの） */
+    agentCli: AgentCli;
     /** 絞り込みと欄の開閉（bind: で渡す） */
     view: BranchListView;
   }
-  let { repos, repo, current, now, onmenu, oncreateworktree, view = $bindable() }: Props = $props();
+  let { repos, repo, current, now, onmenu, oncreateworktree, agentCli, view = $bindable() }: Props = $props();
 
   let filterInput = $state<HTMLInputElement>();
   const REMOTE_LIMIT = 30;
 
-  const ctx: BranchMenuContext = $derived({ repos, repo, now, oncreateworktree });
+  const ctx: BranchMenuContext = $derived({ repos, repo, now, oncreateworktree, agentCli });
 
   /** 手元のブランチ。今いるブランチを先頭に、ほかは新しいコミットの順 */
   const branches = $derived.by(() => {
@@ -228,6 +231,7 @@
           <span class="branch">{b.name}</span>
           {#if isCurrent}<span class="tag current">current</span>{/if}
           {#if elsewhere}<span class="tag" title={elsewhere}>wt: {baseName(elsewhere)}</span>{/if}
+          {#if b.merged}<span class="tag" title={tr("既定のブランチにマージ済み")}>merged</span>{/if}
           {#if b.upstream}
             <span class="tag link" title={tr("{0} を追跡しています", b.upstream.name)}>
               ⇄ {upstreamLabel(b.name, b.upstream.name)}

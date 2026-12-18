@@ -10,4 +10,8 @@ upstream_gone: boolean, commit: Commit | null,
 /**
  * このブランチを使っている worktree のパス
  */
-worktree: string | null, };
+worktree: string | null, 
+/**
+ * 既定のブランチにマージ済み（既定のブランチと同じコミットを指すものは含めない）
+ */
+merged: boolean, };
