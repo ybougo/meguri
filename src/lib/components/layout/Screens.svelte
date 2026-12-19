@@ -124,7 +124,9 @@
               })}
             agentTargets={() => agentTargets(repos, prefs, d.repoId, d.worktree)}
             onagent={(text, dest, summary) => sendToAgent(repos, prefs, d.repoId, d.worktree, { text, summary }, dest)}
-            onqueue={(ref, comment) => repos.queueReview(d.repoId, d.worktree, ref, comment)}
+            onqueue={repos.distroName(d.repoId) === repos.distroName(p.repoId)
+              ? (ref, comment) => repos.queueReview(d.repoId, d.worktree, ref, comment)
+              : undefined}
             onmode={(mode) => prefs.setDiffMode(mode)}
           />
         {/if}
