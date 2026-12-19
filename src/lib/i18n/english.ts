@@ -536,8 +536,8 @@ export const english = {
     "(4) After asking me, and right before running any removal command or cleanup script, check again as in (0), and also check that the worktree is not locked. If anything differs, stop and tell me.",
   "(5) 終わったら、何を消したかを短く教えてください。": "(5) When done, briefly tell me what you removed.",
   この検索は置き換えられません: "This search cannot be replaced",
-  "正規表現の検索と、大文字と小文字を区別しない英数字以外の検索は置き換えられません（検索と置換で一致する範囲が違うことがあるため）":
-    "Regular-expression searches and case-insensitive searches with non-ASCII text cannot be replaced (search and replace may match different ranges)",
+  "正規表現・単語単位の検索と、大文字と小文字を区別しない英数字以外の検索は置き換えられません（検索と置換で一致する範囲が違うことがあるため）":
+    "Regular-expression or whole-word searches, and case-insensitive searches with non-ASCII text, cannot be replaced (search and replace may match different ranges)",
   "{0} ファイルは書き込みの途中で失敗し、中身が変わっているかもしれません":
     "{0} files failed while writing and may have changed",
   "{0} ファイルは飛ばしました": "{0} files skipped",

@@ -82,6 +82,7 @@
   import FileIcon from "$lib/components/common/FileIcon.svelte";
   import { searchText } from "$lib/ipc/files";
   import { eregToJs, highlightPattern, isSearchable, matchRanges, previewSegments } from "$lib/domain/search";
+  import { replacePattern } from "$lib/domain/replace";
   import { joinPath, splitPath } from "$lib/domain/paths";
   import { onItemKey, type MenuItem } from "$lib/domain/menu";
   import type { FindQuery } from "$lib/domain/find";
@@ -127,14 +128,10 @@
    * 置き換える（all ならすべての結果、file ならそのファイル、hit ならその行）。置き換えている間と、結果が今の条件の
    * ものでない（打ち終わるのを待っている・探している）ときはしない
    */
-  /**
-   * 正規表現の検索と、大文字と小文字を区別しない英数字以外（ß など）の検索は置き換えられない。検索（git grep・grep）と
-   * 置換（JavaScript）で、一致する範囲が違うことがあるため（検索で見た範囲と違う所を置き換えないように）
-   */
-  const noReplace = $derived(view.regex || (!view.caseSensitive && /[^ -~]/.test(view.text)));
 
   async function replace(scope: { all: true } | { group: SearchGroup; file: SearchFile; line?: number }) {
-    if (!pattern || view.replacing || view.busy || view.searched !== wanted || !wanted || noReplace) return;
+    const replacing = replaceWith;
+    if (!replacing || view.replacing || view.busy || view.searched !== wanted || !wanted) return;
     const picked =
       "all" in scope
         ? view.groups.filter((g) => g.result).map((g) => ({ target: g.target, files: g.result!.files }))
@@ -147,7 +144,7 @@
     if (picked.every((g) => g.files.length === 0)) return;
     view.replacing = true;
     try {
-      await onreplace(picked, pattern, view.replace);
+      await onreplace(picked, replacing, view.replace);
     } finally {
       view.replacing = false;
     }
@@ -170,6 +167,11 @@
     isSearchable(view.text) ? JSON.stringify({ query, at: targets.map((t) => [t.repoId, t.gitDistro, t.root]) }) : "",
   );
   const pattern = $derived(highlightPattern(query));
+  /**
+   * 置き換えに使う正規表現（{@link replacePattern}。検索と同じ所に一致すると言えない検索では null で、置き換えられない）
+   */
+  const replaceWith = $derived(replacePattern(query));
+  const noReplace = $derived(replaceWith === null);
   const hitCount = $derived(
     view.groups.reduce((n, g) => n + (g.result?.files.reduce((m, f) => m + f.hits.length, 0) ?? 0), 0),
   );
@@ -343,7 +345,7 @@
           placeholder={noReplace ? tr("この検索は置き換えられません") : tr("置き換える文字")}
           title={noReplace
             ? tr(
-                "正規表現の検索と、大文字と小文字を区別しない英数字以外の検索は置き換えられません（検索と置換で一致する範囲が違うことがあるため）",
+                "正規表現・単語単位の検索と、大文字と小文字を区別しない英数字以外の検索は置き換えられません（検索と置換で一致する範囲が違うことがあるため）",
               )
             : ""}
           spellcheck="false"
@@ -358,7 +360,7 @@
         <button
           class="opt"
           title={tr("すべての結果を置き換える（Ctrl+Enter。確かめてから置き換えます）")}
-          disabled={!pattern || hitCount === 0 || view.replacing || view.busy || noReplace}
+          disabled={hitCount === 0 || view.replacing || view.busy || noReplace}
           onclick={() => void replace({ all: true })}
         >
           {tr("すべて置換")}

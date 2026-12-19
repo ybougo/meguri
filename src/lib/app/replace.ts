@@ -52,11 +52,11 @@ export async function replaceSearch(
     return;
   }
   const detail = [...result.incomplete, ...result.skipped].map((s) => `${s.path}: ${s.reason}`).join("\n");
-  const parts = [
+  // 書き込みの途中で失敗したものは、狭くても見えるよう先頭に出す
+  const incomplete =
     result.incomplete.length > 0
       ? tr("{0} ファイルは書き込みの途中で失敗し、中身が変わっているかもしれません", result.incomplete.length)
-      : "",
-    result.skipped.length > 0 ? tr("{0} ファイルは飛ばしました", result.skipped.length) : "",
-  ].filter(Boolean);
-  repos.notify(`${done}（${parts.join("・")}）`, true, detail);
+      : "";
+  const skipped = result.skipped.length > 0 ? tr("{0} ファイルは飛ばしました", result.skipped.length) : "";
+  repos.notify([incomplete, done, skipped].filter(Boolean).join("・"), true, detail);
 }

@@ -105,12 +105,11 @@ pub fn write_plain(path: &Path, text: &str, expected: Option<u64>) -> Result<u64
     std::fs::metadata(path).map(|m| mtime_of(&m)).map_err(save_error)
 }
 
-/// 全文検索の置換で書き換える。`root`（探した worktree）の外を指すもの（途中のフォルダがシンボリックリンクで外を
-/// 指すときも）と、シンボリックリンクそのものは書かない。開いたファイルの中身が `original`（置換の前に読んだもの）と
+/// 全文検索の置換で書き換える。`root`（探した worktree）の中の、`path` で名前を指したファイルそのものだけを書く
+/// （途中のフォルダやファイルがシンボリックリンクなら書かない）。開いたファイルの中身が `original`（置換の前に読んだもの）と
 /// 1 バイトでも違えば、ほかで書き換えられたとして書かずに conflict にする（最終更新の時刻だけでは、同じミリ秒の中の
 /// 書き換えを見分けられないため）。読んで比べてから書くまでを同じハンドルで行い、間を短くする
-/// `final_path` は、開いたファイルの実際の場所（OS に開いたハンドルから引く）。調べてから開くまでの間に、途中のフォルダや
-/// ファイルがリンクに差し替えられても、実際に開いたものが `root` の中かを確かめる（分からなければ書かない）。
+/// `final_path` は、開いたファイルの実際の場所（OS に開いたハンドルから引く。分からなければ書かない）。
 /// 比べてから書くまでの間に、ほかのプログラムが書いたものは見分けられない（WSL のファイルを Windows から書くので、
 /// ロックで止められない）。書き込みの途中で失敗したときは、中身が変わったかもしれないことをエラーの文で知らせる
 pub fn replace_plain(
@@ -123,22 +122,19 @@ pub fn replace_plain(
     if text.len() as u64 > MAX_BYTES {
         return Err(too_large(text.len() as u64));
     }
-    let link = std::fs::symlink_metadata(path).map_err(|e| open_error(&e))?;
-    if link.file_type().is_symlink() {
-        return Err("シンボリックリンクは置き換えません".into());
-    }
+    // 書くのは、探した worktree の中で、名前で指したファイルそのもの（途中のフォルダもファイルもリンクでないもの）。
+    // 開いたハンドルの実際の場所が、worktree の実際の場所に名前をつないだものと同じかで確かめる（調べてから開くまでに
+    // 差し替えられても、外のファイルや別のファイルに書かないように）
     let outside = || AppError::other("探した場所の外のファイルは置き換えません");
-    let root = std::fs::canonicalize(root).map_err(|_| outside())?;
-    let canonical = std::fs::canonicalize(path).map_err(|_| outside())?;
-    if !canonical.starts_with(&root) {
+    let rel = path.strip_prefix(root).map_err(|_| outside())?;
+    if rel.components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
         return Err(outside());
     }
+    let expected = std::fs::canonicalize(root).map_err(|_| outside())?.join(rel);
     let save_error = |e: io::Error| AppError::other(format!("保存できません: {e}"));
     let mut file = std::fs::File::options().read(true).write(true).open(path).map_err(save_error)?;
-    // 開いたものの実際の場所が、調べたファイルと同じかも確かめる（調べた後に差し替えられたときに、外のファイルや、
-    // 中身が同じ別のファイルに書かないように）
-    if final_path(&file).as_ref() != Some(&canonical) {
-        return Err(AppError::conflict("調べた後にファイルが差し替えられました"));
+    if final_path(&file).as_ref() != Some(&expected) {
+        return Err(AppError::conflict("シンボリックリンクか、調べた後に差し替えられたファイルは置き換えません"));
     }
     let meta = file.metadata().map_err(save_error)?;
     if !meta.is_file() {
@@ -202,6 +198,10 @@ mod tests {
         {
             std::os::unix::fs::symlink(&outside, dir.join("root/link.txt")).unwrap();
             assert!(replace_plain(&dir.join("root"), &dir.join("root/link.txt"), "foo", "x", opened_path).is_err());
+            // worktree の中の別のファイルを指すリンクも書かない（名前で指したファイルそのものだけ）
+            std::os::unix::fs::symlink(&file, dir.join("root/alias.txt")).unwrap();
+            assert!(replace_plain(&dir.join("root"), &dir.join("root/alias.txt"), "b", "x", opened_path).is_err());
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), "b");
             std::os::unix::fs::symlink(&dir, dir.join("root/up")).unwrap();
             assert!(
                 replace_plain(&dir.join("root"), &dir.join("root/up/outside.txt"), "foo", "x", opened_path).is_err()

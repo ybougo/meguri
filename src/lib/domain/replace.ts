@@ -1,5 +1,26 @@
 import type { SearchHit } from "$lib/ipc/bindings/SearchHit";
 
+/**
+ * 置き換えに使う正規表現。検索（git grep・grep の文字どおりの検索）と同じ所に一致するものだけを作る: 正規表現の検索、
+ * 単語単位の検索、大文字と小文字を区別しない英数字以外の文字を含む検索は、一致する範囲が検索と違うことがあるので
+ * 作らない（null）。大文字と小文字を区別しないときは、英字ごとに [aA] のように書き、Unicode の大文字小文字の対応
+ * （K と Kelvin の記号など）を使わない
+ */
+export function replacePattern(query: {
+  text: string;
+  regex: boolean;
+  whole_word: boolean;
+  case_sensitive: boolean;
+}): RegExp | null {
+  if (!query.text || query.regex || query.whole_word) return null;
+  if (!query.case_sensitive && /[^ -~]/.test(query.text)) return null;
+  const source = Array.from(query.text, (c) => {
+    if (!query.case_sensitive && /[a-z]/i.test(c)) return `[${c.toLowerCase()}${c.toUpperCase()}]`;
+    return c.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&");
+  }).join("");
+  return new RegExp(source, "g");
+}
+
 /** 1 つのファイルを置き換えた結果 */
 export type ReplaceOutcome =
   | { kind: "ok"; text: string; count: number }

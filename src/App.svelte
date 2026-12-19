@@ -214,7 +214,11 @@
     if (dirty.length === 0) return false;
     const target = (await realPath(distro, path).catch(() => null)) ?? path;
     const reals = await Promise.all(dirty.map((d) => realPath(distro, d).catch(() => null)));
-    return reals.some((r) => r === target);
+    if (reals.some((r) => r === target)) return true;
+    // パスを調べている間に編集を始めたものも見る（未保存の一覧が変わっていれば、調べ直す）
+    const now = workspaces.unsavedPaths(distro);
+    if (now.includes(path)) return true;
+    return now.join("\0") === dirty.join("\0") ? false : unsavedFile(distro, path);
   }
 
   /** 全文検索の入力欄にフォーカスを移す（Ctrl+Shift+F のたびに増やす） */

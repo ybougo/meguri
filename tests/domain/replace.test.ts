@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { replaceInText } from "$lib/domain/replace";
+import { replaceInText, replacePattern } from "$lib/domain/replace";
 
 const hit = (line: number, text: string, clipped = false) => ({ line, text, clipped });
 
@@ -25,5 +25,18 @@ describe("全文検索の置換", () => {
     expect(replaceInText("foo\n", [hit(3, "foo")], /foo/gu, "x")).toEqual({ kind: "changed" });
     expect(replaceInText("foo\n", [hit(1, "foo", true)], /foo/gu, "x")).toEqual({ kind: "clipped" });
     expect(replaceInText("bar\n", [hit(1, "bar")], /foo/gu, "x")).toEqual({ kind: "none" });
+  });
+
+  it("置き換えに使う正規表現は、検索と同じ所に一致すると言えるときだけ作る", () => {
+    const q = (text: string, over = {}) => ({ text, regex: false, whole_word: false, case_sensitive: true, ...over });
+    expect(replacePattern(q("a.b"))?.test("axb")).toBe(false);
+    expect(replacePattern(q("a.b"))?.test("a.b")).toBe(true);
+    // 大文字と小文字を区別しないときも、Unicode の対応（Kelvin の記号）は使わない
+    const k = replacePattern(q("k", { case_sensitive: false }))!;
+    expect("K k \u212a".replace(k, "x")).toBe("x x \u212a");
+    expect(replacePattern(q("a", { regex: true }))).toBeNull();
+    expect(replacePattern(q("a", { whole_word: true }))).toBeNull();
+    expect(replacePattern(q("ß", { case_sensitive: false }))).toBeNull();
+    expect(replacePattern(q("ß"))?.test("ß")).toBe(true);
   });
 });
