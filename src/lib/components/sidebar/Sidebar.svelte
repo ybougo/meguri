@@ -145,8 +145,7 @@
       onmenu={openMenu}
       focusRequest={searchFocus}
       bind:view={searchView}
-      onreplace={(groups, pattern, replacement, regex) =>
-        replaceSearch(repos, unsavedFile, groups, pattern, replacement, regex)}
+      onreplace={(groups, pattern, replacement) => replaceSearch(repos, unsavedFile, groups, pattern, replacement)}
     />
   {:else if gone && (mode === "files" || mode === "changes")}
     <p class="info">

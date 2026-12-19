@@ -109,7 +109,17 @@ pub fn write_plain(path: &Path, text: &str, expected: Option<u64>) -> Result<u64
 /// 指すときも）と、シンボリックリンクそのものは書かない。開いたファイルの中身が `original`（置換の前に読んだもの）と
 /// 1 バイトでも違えば、ほかで書き換えられたとして書かずに conflict にする（最終更新の時刻だけでは、同じミリ秒の中の
 /// 書き換えを見分けられないため）。読んで比べてから書くまでを同じハンドルで行い、間を短くする
-pub fn replace_plain(root: &Path, path: &Path, original: &str, text: &str) -> Result<u64, AppError> {
+/// `final_path` は、開いたファイルの実際の場所（OS に開いたハンドルから引く）。調べてから開くまでの間に、途中のフォルダや
+/// ファイルがリンクに差し替えられても、実際に開いたものが `root` の中かを確かめる（分からなければ書かない）。
+/// 比べてから書くまでの間に、ほかのプログラムが書いたものは見分けられない（WSL のファイルを Windows から書くので、
+/// ロックで止められない）。書き込みの途中で失敗したときは、中身が変わったかもしれないことをエラーの文で知らせる
+pub fn replace_plain(
+    root: &Path,
+    path: &Path,
+    original: &str,
+    text: &str,
+    final_path: impl Fn(&std::fs::File) -> Option<std::path::PathBuf>,
+) -> Result<u64, AppError> {
     if text.len() as u64 > MAX_BYTES {
         return Err(too_large(text.len() as u64));
     }
@@ -117,15 +127,17 @@ pub fn replace_plain(root: &Path, path: &Path, original: &str, text: &str) -> Re
     if link.file_type().is_symlink() {
         return Err("シンボリックリンクは置き換えません".into());
     }
-    let inside = match (std::fs::canonicalize(root), std::fs::canonicalize(path)) {
-        (Ok(root), Ok(path)) => path.starts_with(root),
-        _ => false,
-    };
-    if !inside {
-        return Err("探した場所の外のファイルは置き換えません".into());
+    let outside = || AppError::other("探した場所の外のファイルは置き換えません");
+    let root = std::fs::canonicalize(root).map_err(|_| outside())?;
+    if !std::fs::canonicalize(path).is_ok_and(|p| p.starts_with(&root)) {
+        return Err(outside());
     }
     let save_error = |e: io::Error| AppError::other(format!("保存できません: {e}"));
     let mut file = std::fs::File::options().read(true).write(true).open(path).map_err(save_error)?;
+    // 開いたものの実際の場所でも確かめる（調べた後に差し替えられたときに、外のファイルに書かないように）
+    if !final_path(&file).is_some_and(|p| p.starts_with(&root)) {
+        return Err(outside());
+    }
     let meta = file.metadata().map_err(save_error)?;
     if !meta.is_file() {
         return Err("普通のファイルではないので書き込めません".into());
@@ -139,9 +151,18 @@ pub fn replace_plain(root: &Path, path: &Path, original: &str, text: &str) -> Re
     file.seek(SeekFrom::Start(0))
         .and_then(|_| file.write_all(text.as_bytes()))
         .and_then(|()| file.set_len(text.len() as u64))
-        .map_err(save_error)?;
+        .map_err(|e| {
+            AppError::other(format!("書き込みの途中で失敗しました（中身が変わっているかもしれません）: {e}"))
+        })?;
     drop(file);
     std::fs::metadata(path).map(|m| mtime_of(&m)).map_err(save_error)
+}
+
+/// 開いたファイルの実際の場所（Linux では /proc/self/fd から引く）。分からなければ None
+#[cfg(unix)]
+pub fn opened_path(file: &std::fs::File) -> Option<std::path::PathBuf> {
+    use std::os::fd::AsRawFd;
+    std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())).ok()
 }
 
 #[cfg(test)]
@@ -161,14 +182,14 @@ mod tests {
         std::fs::write(&file, "foo\n").unwrap();
         // 中身が違えば書かない
         assert_eq!(
-            replace_plain(&dir.join("root"), &file, "fooo\n", "bar\n").unwrap_err().code,
+            replace_plain(&dir.join("root"), &file, "fooo\n", "bar\n", opened_path).unwrap_err().code,
             crate::error::ErrorCode::Conflict
         );
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "foo\n");
-        replace_plain(&dir.join("root"), &file, "foo\n", "bar\n").unwrap();
+        replace_plain(&dir.join("root"), &file, "foo\n", "bar\n", opened_path).unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "bar\n");
         // 短くしたときは後ろを切る
-        replace_plain(&dir.join("root"), &file, "bar\n", "b").unwrap();
+        replace_plain(&dir.join("root"), &file, "bar\n", "b", opened_path).unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "b");
         // 外のファイルを指すリンクと、外のファイル
         let outside = dir.join("outside.txt");
@@ -176,11 +197,18 @@ mod tests {
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(&outside, dir.join("root/link.txt")).unwrap();
-            assert!(replace_plain(&dir.join("root"), &dir.join("root/link.txt"), "foo", "x").is_err());
+            assert!(replace_plain(&dir.join("root"), &dir.join("root/link.txt"), "foo", "x", opened_path).is_err());
             std::os::unix::fs::symlink(&dir, dir.join("root/up")).unwrap();
-            assert!(replace_plain(&dir.join("root"), &dir.join("root/up/outside.txt"), "foo", "x").is_err());
+            assert!(
+                replace_plain(&dir.join("root"), &dir.join("root/up/outside.txt"), "foo", "x", opened_path).is_err()
+            );
         }
-        assert!(replace_plain(&dir.join("root"), &outside, "foo", "x").is_err());
+        assert!(replace_plain(&dir.join("root"), &outside, "foo", "x", opened_path).is_err());
+        // 調べた後に差し替えられて、開いたものが外のファイルだった（開いたハンドルの場所で見分ける）
+        let swapped = outside.clone();
+        assert!(replace_plain(&dir.join("root"), &file, "b", "x", |_| Some(swapped.clone())).is_err());
+        assert!(replace_plain(&dir.join("root"), &file, "b", "x", |_| None).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "b");
         assert_eq!(std::fs::read_to_string(&outside).unwrap(), "foo");
         let _ = std::fs::remove_dir_all(&dir);
     }

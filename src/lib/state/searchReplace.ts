@@ -49,7 +49,6 @@ export async function replaceResults(
   targets: ReplaceTarget[],
   pattern: RegExp,
   replacement: string,
-  regex: boolean,
   unsaved: (distro: string, path: string) => boolean,
 ): Promise<ReplaceResult> {
   const result: ReplaceResult = { replaced: 0, files: 0, skipped: [] };
@@ -71,7 +70,7 @@ export async function replaceResults(
           skip(tr("シンボリックリンク"));
           continue;
         }
-        const outcome = replaceInText(read.text, file.hits, pattern, replacement, regex, file.only);
+        const outcome = replaceInText(read.text, file.hits, pattern, replacement, file.only);
         if (outcome.kind === "changed") skip(tr("検索した後に書き換えられた"));
         else if (outcome.kind === "clipped") skip(tr("長い行があり、検索したときと比べられない"));
         else if (outcome.kind === "none") skip(tr("置き換えるものがない"));

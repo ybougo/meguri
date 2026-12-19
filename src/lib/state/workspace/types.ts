@@ -85,6 +85,8 @@ export type DocTab =
       find: FindQuery | null;
       /** 保存していない変更がある */
       dirty: boolean;
+      /** シンボリックリンクをたどって開いたときの、リンク先の WSL のパス（保存はこちらにする）。保存しない */
+      real?: string | null;
       /** 仮のタブ（一覧で 1 回クリックして開いた。次に開いたもので入れ替わる） */
       preview: boolean;
     }

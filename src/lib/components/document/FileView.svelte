@@ -44,6 +44,8 @@
     oncopy: (text: string, what: string) => void;
     /** 保存していない変更があるかが変わった */
     ondirty: (dirty: boolean) => void;
+    /** シンボリックリンクをたどって開いたときのリンク先（たどっていなければ null） */
+    onreal?: (real: string | null) => void;
     /** 画面に出ているか。出ている間だけ、ほかで書き換えられていないかを見に行く */
     active: boolean;
     /** git の worktree の中のファイルなら、変わった行に印を付けるための HEAD の場所 */
@@ -71,6 +73,7 @@
     onfilefind,
     oncopy,
     ondirty,
+    onreal,
     active,
     head,
     onmissing,
@@ -257,6 +260,7 @@
       }
       error = "";
       real = f.real;
+      onreal?.(real);
       setDoc(f);
       mtime = f.mtime;
       external = false;

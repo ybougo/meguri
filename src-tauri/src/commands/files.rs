@@ -110,7 +110,8 @@ pub async fn replace_text_file(
     text: String,
 ) -> Result<u64, AppError> {
     crate::system::blocking::blocking(move || {
-        files::replace_plain(&local_path(&distro, &root)?, &local_path(&distro, &path)?, &original, &text)
+        let (root, path) = (local_path(&distro, &root)?, local_path(&distro, &path)?);
+        files::replace_plain(&root, &path, &original, &text, crate::system::handle_path::opened_path)
     })
     .await
 }

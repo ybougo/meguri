@@ -502,7 +502,6 @@ export const english = {
   "長い行があり、検索したときと比べられない": "has long lines that cannot be compared with the search",
   置き換えるものがない: "has nothing to replace",
   置換の欄を出す: "Show replace",
-  "置き換える文字（$1 などで組を使える）": "Replace with ($1 etc. refer to groups)",
   置き換える文字: "Replace with",
   "すべての結果を置き換える（Ctrl+Enter。確かめてから置き換えます）":
     "Replace all results (Ctrl+Enter; asks before replacing)",
@@ -514,8 +513,6 @@ export const english = {
   "{0} ファイルの {1} 件を置き換えました": "Replaced {1} matches in {0} files",
   "{0}（{1} ファイルは飛ばしました）": "{0} ({1} files skipped)",
   シンボリックリンク: "is a symbolic link",
-  "正規表現の | を含む検索は置き換えられません（検索と置換で一致する範囲が違うことがあるため）":
-    "Searches with | in a regular expression cannot be replaced (search and replace may match different ranges)",
   "確かめている間に worktree が変わったので、片付けを頼みませんでした: {0}":
     "Did not ask to clean up because the worktree changed while confirming: {0}",
   "制御文字や改行を含む名前の worktree・branch は、片付けを頼めません: {0}":
@@ -533,4 +530,9 @@ export const english = {
   "(0) 消す前に、git worktree list --porcelain でその worktree のパスと branch と HEAD が JSON の値と完全に同じかを確かめ、違えば何も消さずに教えてください。":
     "(0) Before removing anything, check with git worktree list --porcelain that the worktree's path, branch, and HEAD exactly match the JSON values. If they differ, remove nothing and tell me.",
   "worktree を消したら、その branch も消してください。": "After removing the worktree, also delete its branch.",
+  正規表現の検索は置き換えられません: "Regular-expression searches cannot be replaced",
+  "正規表現の検索は置き換えられません（検索と置換で一致する範囲が違うことがあるため）":
+    "Regular-expression searches cannot be replaced (search and replace may match different ranges)",
+  "書き込みの途中で失敗しました（中身が変わっているかもしれません）: {0}":
+    "Failed while writing (the contents may have changed): {0}",
 };

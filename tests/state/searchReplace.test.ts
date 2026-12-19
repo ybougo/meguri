@@ -49,7 +49,6 @@ describe("全文検索の置換", () => {
       ],
       /foo/gu,
       "baz",
-      false,
       (_distro, path) => path === "/r/c.ts",
     );
     expect(files["/r/a.ts"]).toBe("baz\nbar\n");
@@ -69,7 +68,6 @@ describe("全文検索の置換", () => {
         [{ distro: "U", root: "/r", files: [{ path: "a.ts", hits, only: 2 }] }],
         /foo/gu,
         "x",
-        false,
         () => false,
       );
     // ほかの一致した行が検索の後に変わっていたら、選んだ行も置き換えない
@@ -92,7 +90,6 @@ describe("全文検索の置換", () => {
       [{ distro: "U", root: "/r", files: [{ path: "a.ts", hits: [hit(1, "foo")] }] }],
       /foo/gu,
       "x",
-      false,
       () => dirty,
     );
     expect(result.files).toBe(0);

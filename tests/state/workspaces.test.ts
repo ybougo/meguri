@@ -533,4 +533,19 @@ describe("ワークスペース", () => {
     first.setTermDistro(first.list[0].id, "/a", earlier.id, "Ubuntu");
     expect(workspaces.notes.list).toMatchObject([{ path: "/a-x", text: "後の依頼" }]);
   });
+
+  it("保存していない変更のあるファイルは、シンボリックリンクをたどった先のパスでも見分ける（裏のワークスペースのものも）", async () => {
+    const workspaces = newWorkspaces();
+    const first = workspaces.current;
+    await first.open({ distro: null, path: "/a" });
+    first.openFile("/a/link.txt", null, false, first.list[0].id);
+    const doc = first.panes.flatMap((p) => p.docs)[0];
+    first.setDocReal(doc.id, "/a/real.txt");
+    first.setDocDirty(doc.id, true);
+    workspaces.create();
+    expect(workspaces.hasUnsaved("Ubuntu", "/a/real.txt")).toBe(true);
+    expect(workspaces.hasUnsaved("Ubuntu", "/a/link.txt")).toBe(true);
+    expect(workspaces.hasUnsaved("Ubuntu", "/a/other.txt")).toBe(false);
+    expect(workspaces.hasUnsaved("Debian", "/a/real.txt")).toBe(false);
+  });
 });

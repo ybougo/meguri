@@ -109,7 +109,6 @@
       groups: { target: SearchTarget; files: (SearchFile & { only?: number })[] }[],
       pattern: RegExp,
       replacement: string,
-      regex: boolean,
     ) => Promise<void>;
   }
   let {
@@ -129,13 +128,13 @@
    * ものでない（打ち終わるのを待っている・探している）ときはしない
    */
   /**
-   * 正規表現の | は、検索（POSIX の拡張正規表現。いちばん長い一致）と置換（JavaScript。先に書いたものの一致）で一致する
-   * 範囲が違うことがあるので、置換では使えなくする（検索で見た範囲と違う所を置き換えないように）
+   * 正規表現の検索は置き換えられない。検索（POSIX の拡張正規表現。いちばん長い一致）と置換（JavaScript。先に書いた
+   * ものの一致）で、一致する範囲が違うことがあるため（検索で見た範囲と違う所を置き換えないように）
    */
-  const alternation = $derived(view.regex && /(^|[^\\])\|/.test(view.text));
+  const noReplace = $derived(view.regex);
 
   async function replace(scope: { all: true } | { group: SearchGroup; file: SearchFile; line?: number }) {
-    if (!pattern || view.replacing || view.busy || view.searched !== wanted || !wanted || alternation) return;
+    if (!pattern || view.replacing || view.busy || view.searched !== wanted || !wanted || noReplace) return;
     const picked =
       "all" in scope
         ? view.groups.filter((g) => g.result).map((g) => ({ target: g.target, files: g.result!.files }))
@@ -148,7 +147,7 @@
     if (picked.every((g) => g.files.length === 0)) return;
     view.replacing = true;
     try {
-      await onreplace(picked, pattern, view.replace, query.regex);
+      await onreplace(picked, pattern, view.replace);
     } finally {
       view.replacing = false;
     }
@@ -341,9 +340,9 @@
       <div class="field replace">
         <input
           bind:value={view.replace}
-          placeholder={view.regex ? tr("置き換える文字（$1 などで組を使える）") : tr("置き換える文字")}
-          title={alternation
-            ? tr("正規表現の | を含む検索は置き換えられません（検索と置換で一致する範囲が違うことがあるため）")
+          placeholder={view.regex ? tr("正規表現の検索は置き換えられません") : tr("置き換える文字")}
+          title={noReplace
+            ? tr("正規表現の検索は置き換えられません（検索と置換で一致する範囲が違うことがあるため）")
             : ""}
           spellcheck="false"
           autocomplete="off"
@@ -357,7 +356,7 @@
         <button
           class="opt"
           title={tr("すべての結果を置き換える（Ctrl+Enter。確かめてから置き換えます）")}
-          disabled={!pattern || hitCount === 0 || view.replacing || view.busy || alternation}
+          disabled={!pattern || hitCount === 0 || view.replacing || view.busy || noReplace}
           onclick={() => void replace({ all: true })}
         >
           {tr("すべて置換")}
@@ -418,7 +417,7 @@
               <button
                 class="replace-one"
                 title={tr("このファイルの結果を置き換える")}
-                disabled={view.replacing || view.busy || alternation}
+                disabled={view.replacing || view.busy || noReplace}
                 onkeydown={(e) => e.stopPropagation()}
                 onclick={(e) => {
                   e.stopPropagation();
@@ -460,7 +459,7 @@
                       <button
                         class="replace-one"
                         title={tr("この行を置き換える")}
-                        disabled={view.replacing || view.busy || alternation}
+                        disabled={view.replacing || view.busy || noReplace}
                         onkeydown={(e) => e.stopPropagation()}
                         onclick={(e) => {
                           e.stopPropagation();

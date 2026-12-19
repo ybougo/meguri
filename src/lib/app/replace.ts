@@ -25,10 +25,13 @@ export async function replaceSearch(
   groups: ReplaceGroup[],
   pattern: RegExp,
   replacement: string,
-  regex: boolean,
 ) {
   const files = groups.reduce((n, g) => n + g.files.length, 0);
-  const hits = groups.reduce((n, g) => n + g.files.reduce((m, f) => m + f.hits.length, 0), 0);
+  // 1 行だけ置き換えるときは、その行だけを数える
+  const hits = groups.reduce(
+    (n, g) => n + g.files.reduce((m, f) => m + (f.only !== undefined ? 1 : f.hits.length), 0),
+    0,
+  );
   if (files === 0) return;
   const message = tr(
     "{0} ファイルの {1} 行の一致を「{2}」に置き換えます。\n元に戻す機能はありません（git の変更の破棄で戻せます）。保存していない変更のあるファイルと、検索した後に書き換えられたファイルは飛ばします。",
@@ -42,7 +45,7 @@ export async function replaceSearch(
     root: g.target.root,
     files: g.files,
   }));
-  const result = await replaceResults(replaceBackend, targets, pattern, replacement, regex, unsaved);
+  const result = await replaceResults(replaceBackend, targets, pattern, replacement, unsaved);
   const done = tr("{0} ファイルの {1} 件を置き換えました", result.files, result.replaced);
   if (result.skipped.length === 0) {
     repos.notify(done);

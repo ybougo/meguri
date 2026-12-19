@@ -160,6 +160,12 @@ export abstract class WorkspaceDocuments extends WorkspaceTerminals {
   }
 
   /** 編集したら仮のタブは確定する */
+  /** ファイルのタブが、シンボリックリンクをたどって開いたリンク先（全文検索の置換で、編集中のファイルを見分ける） */
+  setDocReal(docId: number, real: string | null) {
+    const found = this.findDoc(docId);
+    if (found?.doc.kind === "file") found.doc.real = real;
+  }
+
   setDocDirty(docId: number, dirty: boolean) {
     const found = this.findDoc(docId);
     if (found?.doc.kind !== "file") return;

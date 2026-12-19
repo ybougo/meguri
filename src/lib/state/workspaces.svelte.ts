@@ -265,7 +265,13 @@ export class Workspaces {
   hasUnsaved(distro: string, path: string): boolean {
     return this.opened.some(({ repos }) =>
       repos.panes.some((p) =>
-        p.docs.some((d) => d.kind === "file" && d.dirty && d.path === path && repos.distroName(d.repoId) === distro),
+        p.docs.some(
+          (d) =>
+            d.kind === "file" &&
+            d.dirty &&
+            (d.path === path || d.real === path) &&
+            repos.distroName(d.repoId) === distro,
+        ),
       ),
     );
   }

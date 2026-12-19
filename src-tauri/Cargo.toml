@@ -30,5 +30,5 @@ rfd = { version = "0.18", default-features = false }
 arboard = { version = "3", default-features = false }
 # GitKraken（WSLg）のウィンドウを前に出す。自分のウィンドウの位置・大きさを保存して戻す
 # ターミナルのリンクを既定のブラウザで開く（ShellExecute）
-# WSL の既定のディストリビューション（レジストリ）
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_System_DataExchange", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+# WSL の既定のディストリビューション（レジストリ）、開いたファイルの実際の場所（全文検索の置換）
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_Storage_FileSystem", "Win32_System_DataExchange", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

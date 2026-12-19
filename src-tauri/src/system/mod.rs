@@ -2,6 +2,7 @@
 
 pub mod blocking;
 pub mod focus;
+pub mod handle_path;
 pub mod log;
 pub mod window_state;
 pub mod winenv;

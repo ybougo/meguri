@@ -26,7 +26,6 @@ export function replaceInText(
   hits: readonly SearchHit[],
   pattern: RegExp,
   replacement: string,
-  regex: boolean,
   only?: number,
 ): ReplaceOutcome {
   if (hits.some((h) => h.clipped)) return { kind: "clipped" };
@@ -42,35 +41,12 @@ export function replaceInText(
     }
     if (only !== undefined && hit.line !== only) continue;
     const ending = line.slice(current.length);
-    const replaced = current.replace(new RegExp(pattern.source, pattern.flags), (...args: unknown[]) => {
-      const match = String(args[0]);
+    const replaced = current.replace(new RegExp(pattern.source, pattern.flags), (match: string) => {
       if (match.length === 0) return match;
       count++;
-      return regex ? expand(replacement, args) : replacement;
+      return replacement;
     });
     lines[i] = replaced + ending;
   }
   return count === 0 ? { kind: "none" } : { kind: "ok", text: lines.join(""), count };
-}
-
-/**
- * 置き換える文字の `$$`・`$&`・`$1`〜`$99`・`$<名前>` を、一致したものとその組で展開する（String.prototype.replace と同じ
- * 規則。前後を見る正規表現でも正しく展開できるよう、replace のコールバックが受け取った値から作る）。args は
- * コールバックの引数（一致・組…・位置・全体・名前付きの組）
- */
-function expand(replacement: string, args: unknown[]): string {
-  const named = typeof args[args.length - 1] === "object" ? (args[args.length - 1] as Record<string, string>) : null;
-  const groupsEnd = args.length - (named ? 3 : 2);
-  const groups = args.slice(1, groupsEnd).map((g) => (g === undefined ? "" : String(g)));
-  return replacement.replace(/\$(\$|&|<([^>]*)>|(\d{1,2}))/g, (all, _token, name, digits) => {
-    if (all === "$$") return "$";
-    if (all === "$&") return String(args[0]);
-    if (name !== undefined) return named ? (named[name] ?? "") : all;
-    const n = Number(digits);
-    if (n >= 1 && n <= groups.length) return groups[n - 1];
-    // 2 桁で組がなければ 1 桁として読む（$10 で組が 1 つなら $1 と 0）
-    const one = Number(digits[0]);
-    if (digits.length === 2 && one >= 1 && one <= groups.length) return groups[one - 1] + digits[1];
-    return all;
-  });
 }
