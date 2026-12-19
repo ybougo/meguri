@@ -223,6 +223,8 @@ export interface SavedPane {
   agents?: (string | null)[];
   /** ターミナルごとの、CLI が動いていたディストリビューション（agents と同じ順。分からなければ null）。古い設定にはない */
   agentDistros?: (string | null)[];
+  /** ターミナルごとの、続きから開くときに会話を選ぶ画面を開くか（agents と同じ順）。古い設定にはない */
+  agentSeveral?: boolean[];
   /** 開いていたファイル・差分のタブ */
   docs?: SavedDoc[];
   /** 表に出していたファイル・差分のタブ（docs の添字）。null ならターミナル */

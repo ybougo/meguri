@@ -271,6 +271,7 @@ export abstract class WorkspacePanes extends WorkspaceStatus {
       pinnedDistro,
       cli: agentCliOf(command),
       resume: null,
+      resumeFrom: null,
       hidden: 0,
       note: null,
       status: null,

@@ -1265,11 +1265,13 @@ describe("リポジトリと区画", () => {
     repos.startAgent(repo.id, "/r", "claude", "claude '直して'");
     repos.startAgent(repo.id, "/r", "codex", "codex 'x'");
     repos.startAgent(repo.id, "/r", "codex", "codex 'y'");
+    for (const t of repo.groups[0].terms) repos.setTermDistro(repo.id, "/r", t.id, "Ubuntu");
     const saved = repos.entries();
     const pane = saved.layout?.root && "pane" in saved.layout.root ? saved.layout.root.pane : null;
     expect(pane?.agents).toEqual([null, "claude", "codex", "codex"]);
 
     const reopened = new Repos(fakeBackend());
+    reopened.defaultDistro = "Ubuntu";
     await reopened.restore(saved.repos, saved.active, saved.layout);
     const group = reopened.list[0].groups[0];
     const terms = [...group.terms];
@@ -1300,6 +1302,20 @@ describe("リポジトリと区画", () => {
     const count = group.terms.length;
     reopened.resumeAgent(terms[0].id);
     expect(group.terms).toHaveLength(count);
+    // シェルを開けなかった（開く前に終わった）ら、元の案内を戻す
+    const retry = terms[2];
+    reopened.dismissResume(retry.id);
+    retry.resume = { cli: "codex", several: true, distro: "Ubuntu" };
+    reopened.resumeAgent(retry.id);
+    const failed = group.terms.at(-1)!;
+    expect(retry.resume).toBeNull();
+    reopened.markExited(reopened.list[0].id, "/r", failed.id);
+    expect(retry.resume).toMatchObject({ cli: "codex" });
+
+    // ディストリビューションが分からないときは出さない
+    const unknown = new Repos(fakeBackend());
+    await unknown.restore(saved.repos, saved.active, saved.layout);
+    expect(unknown.list[0].groups[0].terms.some((t) => t.resume)).toBe(false);
   });
 
   it("worktree の片付けは、頼む前に状態を取り直して照らし合わせ、確かめたディストリビューションで CLI を起動する", async () => {

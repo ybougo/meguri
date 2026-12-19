@@ -9,7 +9,7 @@ import {
 } from "$lib/domain/layout";
 import type { RepoEntry } from "$lib/ipc/settings";
 import { AGENT_CLIS } from "$lib/domain/agent";
-import type { DocTab, Pane, Repo } from "./types";
+import type { DocTab, Pane, Repo, TermTab } from "./types";
 import { diffDoc, fileDoc } from "./documents";
 import { WorkspaceRepoActions } from "./repoActions";
 
@@ -20,6 +20,16 @@ import { WorkspaceRepoActions } from "./repoActions";
  * ターミナルの分も残るよう、余裕を持たせる
  */
 const MAX_RESTORED_TERMS = 16;
+
+/**
+ * 保存するターミナル。開き直す上限を超えるときは、エージェントのもの（続きから開ける会話）を先に残す（並びは保つ）
+ */
+function keptTerms(terms: TermTab[]): TermTab[] {
+  if (terms.length <= MAX_RESTORED_TERMS) return terms;
+  const isAgent = (t: TermTab) => (t.cli ?? t.resume?.cli) != null;
+  const keep = new Set([...terms.filter(isAgent), ...terms.filter((t) => !isAgent(t))].slice(0, MAX_RESTORED_TERMS));
+  return terms.filter((t) => keep.has(t));
+}
 export abstract class WorkspacePersistence extends WorkspaceRepoActions {
   /** 保存用の形 */
   entries(): { repos: RepoEntry[]; active: number | null; layout: SavedLayout | null } {
@@ -48,19 +58,18 @@ export abstract class WorkspacePersistence extends WorkspaceRepoActions {
               };
         });
         const active = saved.findIndex((d) => d.id === p.activeDocId);
+        const live = keptTerms(this.termsIn(p).filter((t) => !t.exited));
         return {
           pane: {
             repo,
             path: p.path,
-            terms: this.termsIn(p).filter((t) => !t.exited).length,
+            terms: live.length,
             // 「前回の会話を続ける」を押さずに閉じても、次に開き直したときにまた出す
-            agents: this.termsIn(p)
-              .filter((t) => !t.exited)
-              .map((t) => t.cli ?? t.resume?.cli ?? null),
+            agents: live.map((t) => t.cli ?? t.resume?.cli ?? null),
             // CLI が動いていたディストリビューション（開き直したときに違えば、案内を出さない）
-            agentDistros: this.termsIn(p)
-              .filter((t) => !t.exited)
-              .map((t) => t.distro ?? t.resume?.distro ?? null),
+            agentDistros: live.map((t) => t.distro ?? t.resume?.distro ?? null),
+            // 会話を選ぶ画面を開くか（押さずに持ち越した案内は、前に決めたものを残す）
+            agentSeveral: live.map((t) => t.resume?.several ?? false),
             docs,
             activeDoc: active >= 0 ? active : null,
           },
@@ -175,7 +184,8 @@ export abstract class WorkspacePersistence extends WorkspaceRepoActions {
         for (const t of group.terms) {
           if (!t.resume) continue;
           const cli = t.resume.cli;
-          t.resume.several = group.terms.filter((u) => u.resume?.cli === cli).length > 1;
+          // 前回選ぶ画面にしていたものは残す（案内を閉じてから開き直しても、残りが開く会話を変えないように）
+          t.resume.several ||= group.terms.filter((u) => u.resume?.cli === cli).length > 1;
         }
       }
     }
@@ -201,8 +211,9 @@ export abstract class WorkspacePersistence extends WorkspaceRepoActions {
     opened.forEach((t, i) => {
       const cli = AGENT_CLIS.find((c) => c === agents[i]);
       const was = typeof distros[i] === "string" ? distros[i] : null;
-      // 前と別のディストリビューションで開くときは出さない（別の会話の履歴を開いてしまうため）
-      t.resume = cli && (!was || !here || was === here) ? { cli, several: false, distro: was } : null;
+      // 前と同じディストリビューションで開くと分かるときだけ出す（別の会話の履歴を開かないように）
+      const several = Array.isArray(saved.agentSeveral) && saved.agentSeveral[i] === true;
+      t.resume = cli && was && here && was === here ? { cli, several, distro: was } : null;
     });
     /** 保存したタブの添字ごとの、開き直したタブ（開けなかったものは undefined） */
     const restored: (DocTab | undefined)[] = [];

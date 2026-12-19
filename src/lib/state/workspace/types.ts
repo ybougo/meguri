@@ -45,6 +45,8 @@ export interface TermTab {
    * worktree で同じ CLI を複数動かしていた（開き直したときに決める）。出さなければ null
    */
   resume: { cli: AgentCli; several: boolean; distro: string | null } | null;
+  /** 「前回の会話を続ける」で開いたとき、案内を出していたターミナルとその案内（シェルを開けなかったら案内を戻す） */
+  resumeFrom: { termId: number; resume: { cli: AgentCli; several: boolean; distro: string | null } } | null;
   /** 表から外れた回数（ファイルのドロップで、パスを直している間に一度でも外れたら貼らないために数える） */
   hidden: number;
   /**

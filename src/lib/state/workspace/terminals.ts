@@ -341,6 +341,10 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
       : this.runInTerminal(found.repo.id, found.group.path, command, name);
     if (!opened) return;
     if (pane) this.focusPane(pane.id);
+    // 開いたターミナルに、案内を戻す先を覚えておく（シェルを開けなかったときに、元の案内から試し直せるように）
+    const addedId = this.focusedPane?.activeTermId;
+    const added = addedId != null ? this.termById(addedId)?.term : undefined;
+    if (added && added !== found.term) added.resumeFrom = { termId: found.term.id, resume };
     found.term.resume = null;
     this.onchange();
   }
@@ -364,7 +368,11 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
     const t = this.findTerm(repoId, path, termId);
     const repo = this.find(repoId);
     if (!t || !repo) return;
+    const changed = t.distro !== distro;
     t.distro = distro;
+    t.resumeFrom = null;
+    // 動いているディストリビューションも保存する（前回の会話を続ける案内に使う）
+    if (changed) this.onchange();
     const note = t.note;
     t.note = null;
     if (note) this.writeAgentNote(repo, note, distro);
@@ -372,9 +380,16 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
 
   markExited(repoId: number, path: string, termId: number) {
     const t = this.findTerm(repoId, path, termId);
-    if (t) {
-      t.exited = true;
-      t.agent = false;
+    if (!t) return;
+    t.exited = true;
+    t.agent = false;
+    // 前回の会話を続けようとして、シェルを開けなかった（開く前に終わった）ら、元の案内を戻す
+    const from = t.resumeFrom;
+    t.resumeFrom = null;
+    const origin = from && this.termById(from.termId);
+    if (origin && !origin.term.exited && !origin.term.resume) {
+      origin.term.resume = from.resume;
+      this.onchange();
     }
   }
 
