@@ -8,7 +8,7 @@ import {
   type SavedPane,
 } from "$lib/domain/layout";
 import type { RepoEntry } from "$lib/ipc/settings";
-import { AGENT_CLIS } from "$lib/domain/agent";
+import { AGENT_CLIS, type AgentCli } from "$lib/domain/agent";
 import type { DocTab, Pane, Repo, TermTab } from "./types";
 import { diffDoc, fileDoc } from "./documents";
 import { WorkspaceRepoActions } from "./repoActions";
@@ -22,15 +22,46 @@ import { WorkspaceRepoActions } from "./repoActions";
 const MAX_RESTORED_TERMS = 16;
 
 /**
- * 保存するターミナル。開き直す上限を超えるときは、エージェントのもの（続きから開ける会話）を先に残す（並びは保つ）
+ * 前回の会話を続けられる CLI として保存するもの。前回の会話を続けて開き、まだ動き出したと分からないターミナルは
+ * 含めない（元の案内のほうを残すので、同じ会話を 2 つと数えないように）
+ */
+export function savedCli(t: TermTab): AgentCli | null {
+  return t.resumeFrom !== null ? null : (t.cli ?? t.resume?.cli ?? null);
+}
+
+/**
+ * 保存するターミナル。開き直す上限を超えるときは、続きから開ける会話のもの（{@link savedCli}）を先に残す（並びは保つ）
  */
 function keptTerms(terms: TermTab[]): TermTab[] {
   if (terms.length <= MAX_RESTORED_TERMS) return terms;
-  const isAgent = (t: TermTab) => (t.cli ?? t.resume?.cli) != null;
+  const isAgent = (t: TermTab) => savedCli(t) !== null;
   const keep = new Set([...terms.filter(isAgent), ...terms.filter((t) => !isAgent(t))].slice(0, MAX_RESTORED_TERMS));
   return terms.filter((t) => keep.has(t));
 }
 export abstract class WorkspacePersistence extends WorkspaceRepoActions {
+  /**
+   * 同じディストリビューションの worktree で動かしている CLI の数（すべてのワークスペースの分。Workspaces が入れる）。
+   * 入っていなければ、このワークスペースの分だけ数える
+   */
+  agentCounter: ((distro: string, path: string, cli: AgentCli) => number) | null = null;
+
+  /** このワークスペースで、同じディストリビューションの worktree で動かしている CLI の数 */
+  localAgentCount(distro: string, path: string, cli: AgentCli): number {
+    return this.list.reduce((n, r) => {
+      const terms = this.group(r, path)?.terms ?? [];
+      return (
+        n +
+        terms.filter(
+          (t) => !t.exited && savedCli(t) === cli && (t.distro ?? t.resume?.distro ?? this.distroName(r.id)) === distro,
+        ).length
+      );
+    }, 0);
+  }
+
+  private agentCount(distro: string, path: string, cli: AgentCli): number {
+    return this.agentCounter ? this.agentCounter(distro, path, cli) : this.localAgentCount(distro, path, cli);
+  }
+
   /** 保存用の形 */
   entries(): { repos: RepoEntry[]; active: number | null; layout: SavedLayout | null } {
     const repos = this.list.map((r) => ({ distro: r.distro, path: r.path, selected: r.selected }));
@@ -60,12 +91,14 @@ export abstract class WorkspacePersistence extends WorkspaceRepoActions {
         const active = saved.findIndex((d) => d.id === p.activeDocId);
         const all = this.termsIn(p).filter((t) => !t.exited);
         const live = keptTerms(all);
-        // 前回の会話を続けて開き、まだ動き出したと分からないターミナルは数えない（元の案内のほうを残す）
-        const cliOf = (t: TermTab) => (t.resumeFrom !== null ? null : (t.cli ?? t.resume?.cli ?? null));
-        // 会話を選ぶ画面にするかは、同じ worktree のすべての区画のターミナルで数える（上限で残さなかったものも）
-        const repoOfPane = this.find(p.repoId);
-        const group = repoOfPane ? this.group(repoOfPane, p.path) : undefined;
-        const sameWorktree = (group?.terms ?? all).filter((t) => !t.exited);
+        const cliOf = savedCli;
+        const distroOf = (t: TermTab) => t.distro ?? t.resume?.distro ?? this.distroName(p.repoId);
+        // 会話を選ぶ画面にするかは、同じディストリビューションの同じ worktree で動かしていた同じ CLI を、すべての
+        // ワークスペース・区画をまたいで数える（上限で残さなかったものも）
+        const several = (t: TermTab) => {
+          const cli = cliOf(t);
+          return cli !== null && this.agentCount(distroOf(t), p.path, cli) > 1;
+        };
         return {
           pane: {
             repo,
@@ -77,11 +110,7 @@ export abstract class WorkspacePersistence extends WorkspaceRepoActions {
             agentDistros: live.map((t) => t.distro ?? t.resume?.distro ?? null),
             // 会話を選ぶ画面を開くか（押さずに持ち越した案内は、前に決めたものを残す）
             // 上限で残さなかったものも数える（残したものが、残さなかった会話を最後の会話として開かないように）
-            agentSeveral: live.map(
-              (t) =>
-                (t.resume?.several ?? false) ||
-                sameWorktree.filter((u) => cliOf(u) !== null && cliOf(u) === cliOf(t)).length > 1,
-            ),
+            agentSeveral: live.map((t) => (t.resume?.several ?? false) || several(t)),
             docs,
             activeDoc: active >= 0 ? active : null,
           },

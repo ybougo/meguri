@@ -559,4 +559,23 @@ describe("ワークスペース", () => {
     first.markExited(repo.id, "/a", repo.groups[0].terms[0].id);
     expect(workspaces.runningTerminals(second.list[0], "/a", second)).toBe(1);
   });
+
+  it("前回の会話を選ぶ画面にするかは、同じ worktree の同じ CLI をワークスペースをまたいで数えて保存する", async () => {
+    const workspaces = newWorkspaces();
+    const first = workspaces.current;
+    await first.open({ distro: null, path: "/a" });
+    first.startAgent(first.list[0].id, "/a", "codex", "codex 'x'");
+    workspaces.create();
+    const second = workspaces.current;
+    await second.open({ distro: null, path: "/a" });
+    second.startAgent(second.list[0].id, "/a", "codex", "codex 'y'");
+    const pane = (repos: Repos) => {
+      const root = repos.entries().layout?.root;
+      return root && "pane" in root ? root.pane : null;
+    };
+    for (const repos of [first, second]) {
+      const p = pane(repos)!;
+      expect(p.agentSeveral?.[p.agents!.indexOf("codex")]).toBe(true);
+    }
+  });
 });

@@ -379,6 +379,9 @@ export class Workspaces {
     repos.hasGitKraken = this.gitKraken;
     repos.notes = this.notes;
     repos.areaSize = () => this.areaSize();
+    // 前回の会話を続ける案内で、同じ worktree の同じ CLI をワークスペースをまたいで数える
+    repos.agentCounter = (distro, path, cli) =>
+      this.opened.reduce((n, w) => n + w.repos.localAgentCount(distro, path, cli), 0);
     repos.onchange = () => this.onchange();
     repos.hidden = ws.id !== this.currentId;
     ws.repos = repos;

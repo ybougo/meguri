@@ -1557,6 +1557,24 @@ describe("リポジトリと区画", () => {
     expect(repo.groups[0].terms.length).toBeGreaterThan(2);
   });
 
+  it("区画のターミナルが上限を超えるときも、起動待ちのタブは続けられる会話の枠を取らない", async () => {
+    await repos.open({ distro: null, path: "/r" });
+    const repo = repos.list[0];
+    const pane = repos.focusedPane!;
+    for (let i = 0; i < 15; i++) repos.addTerminal(pane.id, `claude '${i}'`, "Claude Code");
+    const resumed = repos.termsIn(pane)[1];
+    resumed.resume = { cli: "claude", several: false, distro: null };
+    repos.resumeAgent(resumed.id);
+    // 起動待ちの間に、もう 1 つエージェントを開く
+    repos.addTerminal(pane.id, "codex 'late'", "Codex CLI");
+    expect(repos.termsIn(pane).length).toBeGreaterThan(16);
+    const root = repos.entries().layout?.root;
+    const saved = root && "pane" in root ? root.pane : null;
+    expect(saved?.agents).toHaveLength(16);
+    expect(saved?.agents).toContain("codex");
+    expect(repo.groups.length).toBeGreaterThan(0);
+  });
+
   it("worktree の作成を頼んだら、一覧に出るまで消さないメモを入れ、出た後に一覧から消えたらメモも消す", async () => {
     repos.defaultDistro = "Ubuntu";
     vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(null));
