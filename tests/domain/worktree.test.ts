@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RepoStatus } from "$lib/ipc/git";
 import {
+  cleanupPrompt,
   branchNameError,
   branchSource,
   defaultWorktreePath,
@@ -112,5 +113,15 @@ describe("worktree の作成", () => {
     const command = agentCommand("claude", prompt);
     expect(command.startsWith("claude '")).toBe(true);
     expect(command).not.toContain("\n");
+  });
+
+  it("片付けの依頼文は、消すものを JSON の値で渡し、detached なら branch を消すよう頼まない", () => {
+    const named = cleanupPrompt("/r", "/r-x", "feat x", "a".repeat(40));
+    expect(named).toContain('"worktree":"/r-x"');
+    expect(named).toContain('"branch":"feat x"');
+    expect(named).toContain("git branch -d");
+    const detached = cleanupPrompt("/r", "/r-x", null, "a".repeat(40));
+    expect(detached).toContain('"branch":null');
+    expect(detached).not.toContain("git branch -d");
   });
 });

@@ -539,6 +539,8 @@ export const english = {
   "{0} ファイルは書き込みの途中で失敗し、中身が変わっているかもしれません":
     "{0} files failed while writing and may have changed",
   "{0} ファイルは飛ばしました": "{0} files skipped",
-  "(4) 私に確認した後にも、消すコマンドを動かす直前に、消すものごとに確かめ直してください: worktree を消す前は、git worktree list --porcelain でパス・branch・HEAD が JSON の値と同じで locked でないこと。branch を消す前は、refs/heads/<branch> が JSON の head と同じコミットを指していること（worktree を消した後なので、worktree の一覧には載っていなくてよい）。違っていたら止めて教えてください。":
-    "(4) Even after asking me, check again right before each removal command, for each thing you remove: before removing the worktree, that its path, branch, and HEAD in git worktree list --porcelain match the JSON values and it is not locked; before deleting the branch, that refs/heads/<branch> points to the same commit as the JSON head (it no longer needs to appear in the worktree list after the worktree is removed). If anything differs, stop and tell me.",
+  "(4) 私に確認した後にも、消すコマンドや片付けのスクリプトを動かす直前に、消すものごとに確かめ直してください: worktree を消す前は、git worktree list --porcelain でパス・branch・HEAD が JSON の値と同じで locked でないこと。branch を消す前は、refs/heads/<branch> が JSON の head と同じコミットを指していること（worktree を消した後なので、worktree の一覧には載っていなくてよい）。スクリプトが worktree と branch をまとめて消すときは、動かす前に両方を確かめてください。違っていたら止めて教えてください。":
+    "(4) Even after asking me, check again right before each removal command or cleanup script, for each thing you remove: before removing the worktree, that its path, branch, and HEAD in git worktree list --porcelain match the JSON values and it is not locked; before deleting the branch, that refs/heads/<branch> points to the same commit as the JSON head (it no longer needs to appear in the worktree list after the worktree is removed). If a script removes both the worktree and the branch, check both before running it. If anything differs, stop and tell me.",
+  "(3) 手順がなければ git worktree remove で worktree を消してください（detached なので branch は消しません）。":
+    "(3) If there are no instructions, remove the worktree with git worktree remove (it is detached, so do not delete any branch).",
 };

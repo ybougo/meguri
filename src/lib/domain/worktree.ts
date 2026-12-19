@@ -137,11 +137,15 @@ export function cleanupPrompt(repoPath: string, worktree: string, branch: string
     tr(
       "(2) リポジトリに worktree を片付けるスクリプトや手順（bin/ や scripts/ のスクリプト、README・AGENTS.md・CLAUDE.md などの説明）があれば、それに従ってください。その worktree のために作った DB・ポート・設定ファイルなどの後片付けも、手順にあれば行ってください。",
     ) +
+    (branch
+      ? tr(
+          "(3) 手順がなければ git worktree remove で worktree を消し、git branch -d で branch を消してください（-D は使わず、消せなければ理由を教えてください）。",
+        )
+      : tr(
+          "(3) 手順がなければ git worktree remove で worktree を消してください（detached なので branch は消しません）。",
+        )) +
     tr(
-      "(3) 手順がなければ git worktree remove で worktree を消し、git branch -d で branch を消してください（-D は使わず、消せなければ理由を教えてください）。",
-    ) +
-    tr(
-      "(4) 私に確認した後にも、消すコマンドを動かす直前に、消すものごとに確かめ直してください: worktree を消す前は、git worktree list --porcelain でパス・branch・HEAD が JSON の値と同じで locked でないこと。branch を消す前は、refs/heads/<branch> が JSON の head と同じコミットを指していること（worktree を消した後なので、worktree の一覧には載っていなくてよい）。違っていたら止めて教えてください。",
+      "(4) 私に確認した後にも、消すコマンドや片付けのスクリプトを動かす直前に、消すものごとに確かめ直してください: worktree を消す前は、git worktree list --porcelain でパス・branch・HEAD が JSON の値と同じで locked でないこと。branch を消す前は、refs/heads/<branch> が JSON の head と同じコミットを指していること（worktree を消した後なので、worktree の一覧には載っていなくてよい）。スクリプトが worktree と branch をまとめて消すときは、動かす前に両方を確かめてください。違っていたら止めて教えてください。",
     ) +
     tr("(5) 終わったら、何を消したかを短く教えてください。")
   );
