@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tr } from "$lib/i18n/i18n.svelte";
-  import type { Repos } from "$lib/state/repos.svelte";
+  import type { DocTab, Pane, Repos } from "$lib/state/repos.svelte";
   import type { Preferences } from "$lib/state/preferences.svelte";
   import type { PaneGeometry } from "$lib/state/paneGeometry.svelte";
   import { agentTargets, sendToAgent } from "$lib/state/agentRequests";
@@ -20,6 +20,16 @@
     onopenurl: (uri: string) => void;
   }
   let { repos, prefs, geometry, onopenurl }: Props = $props();
+
+  /**
+   * ファイルの指示をためる先（リポジトリと worktree）。ファイルがリポジトリの worktree の中にあればそこ、外にあれば
+   * 区画の worktree（git のリポジトリのときだけ。ためたものは変更の一覧から送るので、git でないと取り出せない）
+   */
+  function queueTarget(d: DocTab, p: Pane): { repoId: number; worktree: string } | null {
+    const inside = repos.worktreeOf(d.repoId, d.path);
+    if (inside !== null) return { repoId: d.repoId, worktree: inside };
+    return repos.find(p.repoId)?.status?.kind === "repo" ? { repoId: p.repoId, worktree: p.path } : null;
+  }
 </script>
 
 <!--
@@ -77,8 +87,11 @@
             notePath={relPath(repos.fileWorktree(d, p), d.path)}
             onagent={(text, dest, summary) =>
               sendToAgent(repos, prefs, d.repoId, repos.fileWorktree(d, p), { text, summary }, dest)}
-            onqueue={repos.worktreeOf(d.repoId, d.path) !== null
-              ? (ref, comment) => repos.queueReview(d.repoId, repos.fileWorktree(d, p), ref, comment)
+            onqueue={queueTarget(d, p)
+              ? (ref, comment) => {
+                  const t = queueTarget(d, p);
+                  if (t) repos.queueReview(t.repoId, t.worktree, ref, comment);
+                }
               : undefined}
             active={rect != null}
             oncopy={(text, what) => void repos.copy(text, what)}

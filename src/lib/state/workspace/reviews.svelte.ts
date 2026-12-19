@@ -7,6 +7,12 @@ export interface ReviewDraft extends ReviewItem {
   distro: string | null;
 }
 
+/** 見終わった印。mtime は印を付けたときのファイルの更新時刻（なければ null）、seq は付けた順の番号 */
+export interface ViewedMark {
+  mtime: number | null;
+  seq: number;
+}
+
 /** worktree を見分けるキー（ワークスペースの中のリポジトリの ID と worktree のパス） */
 function key(repoId: number, worktree: string): string {
   return `${repoId}\0${worktree}`;
@@ -23,7 +29,11 @@ export class Reviews {
    * worktree ごとの、見終わった印を付けたファイル（worktree からのパス）と、印を付けたときのファイルの更新時刻
    * （ファイルがなければ null）。更新時刻が変わったら印を外す
    */
-  viewed = $state<Record<string, Record<string, number | null>>>({});
+  viewed = $state<Record<string, Record<string, ViewedMark>>>({});
+  /** worktree ごとの、自分で選んだ送り先（agentTargets の value。画面を出し直しても、worktree を切り替えても残す） */
+  dest = $state<Record<string, string>>({});
+  /** 印を付けた回数（付け直した印を、付け直す前に始めた問い合わせの答えで外さないように見分ける） */
+  private markSeq = 0;
   /**
    * worktree ごとの、最後にまとめて送った指示（送った後に、送り先のシェルが開けなかった・閉じていたなどで届かなかった
    * ときに、ためた状態に戻せるように）
@@ -99,7 +109,16 @@ export class Reviews {
   /** 見終わった印を付ける（mtime は今のファイルの更新時刻。ファイルがなければ null） */
   markViewed(repoId: number, worktree: string, path: string, mtime: number | null) {
     const k = key(repoId, worktree);
-    this.viewed[k] = { ...(this.viewed[k] ?? {}), [path]: mtime };
+    this.viewed[k] = { ...(this.viewed[k] ?? {}), [path]: { mtime, seq: ++this.markSeq } };
+  }
+
+  /** 自分で選んだ送り先（選んでいなければ null） */
+  destOf(repoId: number, worktree: string): string | null {
+    return this.dest[key(repoId, worktree)] ?? null;
+  }
+
+  chooseDest(repoId: number, worktree: string, dest: string) {
+    this.dest[key(repoId, worktree)] = dest;
   }
 
   unmarkViewed(repoId: number, worktree: string, path: string) {
@@ -109,8 +128,8 @@ export class Reviews {
     this.viewed[k] = Object.fromEntries(Object.entries(marks).filter(([p]) => p !== path));
   }
 
-  /** 印を付けたファイルと、印を付けたときの更新時刻 */
-  viewedFiles(repoId: number, worktree: string): [string, number | null][] {
+  /** 印を付けたファイルと、その印 */
+  viewedFiles(repoId: number, worktree: string): [string, ViewedMark][] {
     return Object.entries(this.viewed[key(repoId, worktree)] ?? {});
   }
 
@@ -123,14 +142,14 @@ export class Reviews {
     worktree: string,
     paths: string[],
     now: Map<string, number | null>,
-    marked: [string, number | null][] = this.viewedFiles(repoId, worktree),
+    marked: [string, ViewedMark][] = this.viewedFiles(repoId, worktree),
   ) {
     const marks = this.viewed[key(repoId, worktree)] ?? {};
-    for (const [path, mtime] of marked) {
-      // 問い合わせている間に付け直した印は、古い答えで外さない
-      if (!Object.hasOwn(marks, path) || marks[path] !== mtime) continue;
+    for (const [path, mark] of marked) {
+      // 問い合わせている間に付け直した印（同じ更新時刻でも）は、古い答えで外さない
+      if (!Object.hasOwn(marks, path) || marks[path].seq !== mark.seq) continue;
       const current = now.get(path);
-      if (!paths.includes(path) || (current !== undefined && current !== mtime)) {
+      if (!paths.includes(path) || (current !== undefined && current !== mark.mtime)) {
         this.unmarkViewed(repoId, worktree, path);
       }
     }

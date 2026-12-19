@@ -85,8 +85,8 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
 
   /** 選んだ行への指示をためる（変更の一覧から、後でまとめて送る） */
   queueReview(repoId: number, worktree: string, ref: LineRef, comment: string) {
-    const repo = this.find(repoId);
-    const count = this.reviews.add(repoId, worktree, ref, comment, (repo && this.noteRepo(repo)?.distro) ?? null);
+    // ファイルを読んだのと同じディストリビューション（既定のものも、起動したときの名前）
+    const count = this.reviews.add(repoId, worktree, ref, comment, this.distroName(repoId) || null);
     this.notify(tr("指示をためました（{0} 件）。変更の一覧からまとめて送れます", count));
   }
 

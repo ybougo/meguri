@@ -40,7 +40,7 @@ describe("レビューの途中の状態", () => {
         ["b.ts", 250],
       ]),
     );
-    expect(r.viewedFiles(1, "/r")).toEqual([["a.ts", 100]]);
+    expect(r.viewedFiles(1, "/r").map(([p, m]) => [p, m.mtime])).toEqual([["a.ts", 100]]);
     r.unmarkViewed(1, "/r", "a.ts");
     expect(r.isViewed(1, "/r", "a.ts")).toBe(false);
   });
@@ -77,5 +77,19 @@ describe("レビューの途中の状態", () => {
     r.markViewed(1, "/r", "a.ts", 200);
     r.refreshViewed(1, "/r", ["a.ts"], new Map([["a.ts", 150]]), marked);
     expect(r.isViewed(1, "/r", "a.ts")).toBe(true);
+  });
+
+  it("同じ更新時刻で付け直した印も、付け直す前に始めた問い合わせの答えで外さない。選んだ送り先は worktree ごとに残す", () => {
+    const r = new Reviews();
+    r.markViewed(1, "/r", "a.ts", 100);
+    const marked = r.viewedFiles(1, "/r");
+    r.unmarkViewed(1, "/r", "a.ts");
+    r.markViewed(1, "/r", "a.ts", 100);
+    // 古い一覧には a.ts がなかった
+    r.refreshViewed(1, "/r", [], new Map(), marked);
+    expect(r.isViewed(1, "/r", "a.ts")).toBe(true);
+    r.chooseDest(1, "/r", "term:3");
+    expect(r.destOf(1, "/r")).toBe("term:3");
+    expect(r.destOf(1, "/r-x")).toBeNull();
   });
 });

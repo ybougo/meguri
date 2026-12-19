@@ -22,13 +22,8 @@
   const sent = $derived(repos.reviews.sentList(repoId, worktree));
   const prefs = $derived({ agentCli, setAgentCli: onagentcli });
   const targets = $derived(agentTargets(repos, prefs, repoId, worktree));
-  /**
-   * worktree ごとの、自分で選んだ送り先（worktree を切り替えても、ほかの worktree で選んだものと混ぜないように）。
-   * 選んでいなければ、候補の最初に選ぶものに従う
-   */
-  let chosenBy = $state<Record<string, string>>({});
-  const chosenKey = $derived(`${repoId}\0${worktree}`);
-  const chosen = $derived(chosenBy[chosenKey] ?? null);
+  /** 自分で選んだ送り先（worktree ごとに覚える）。選んでいなければ、候補の最初に選ぶものに従う */
+  const chosen = $derived(repos.reviews.destOf(repoId, worktree));
   /**
    * 選んだ送り先（ターミナル）が閉じてなくなった。勝手に別の送り先（新しく起動するものなど）に替えて送らないよう、
    * 選び直すまで送れなくする
@@ -46,7 +41,7 @@
     // 指示を書いたときと今とでディストリビューションが違えば送らない（WSL の既定を切り替えたときに、別の
     // ディストリビューションの CLI にファイルの中身を渡さないように）
     const repo = repos.find(repoId);
-    const now = (repo && repos.noteRepo(repo)?.distro) ?? null;
+    const now = repo ? repos.distroName(repoId) : null;
     const distro = drafts[0].distro;
     if (drafts.some((d) => d.distro !== distro) || (distro && now && now !== distro)) {
       repos.notify(tr("指示をためた後にディストリビューションが変わったので、送りませんでした"), true);
@@ -134,7 +129,7 @@
       <select
         value={lost ? "" : dest}
         title={tr("送り先")}
-        onchange={(e) => (chosenBy[chosenKey] = e.currentTarget.value)}
+        onchange={(e) => repos.reviews.chooseDest(repoId, worktree, e.currentTarget.value)}
       >
         {#if lost}<option value="" disabled>{tr("選んだターミナルが閉じました。選び直してください")}</option>{/if}
         {#each targets.options as o (o.value)}<option value={o.value}>{o.label}</option>{/each}

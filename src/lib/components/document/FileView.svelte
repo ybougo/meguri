@@ -55,8 +55,8 @@
     /** 指示に書くパス（送り先の worktree からの相対パス） */
     notePath: string;
     /** 選んだ行への指示を送る（dest は送り先） */
-    /** 指示を送る。summary は worktree のメモに入れる要約（引用した中身を含めない） */
-    onagent: (text: string, dest: string, summary: string) => void;
+    /** 指示を送る。summary は worktree のメモに入れる要約（引用した中身を含めない）。送れたら true */
+    onagent: (text: string, dest: string, summary: string) => boolean;
     /** 選んだ行への指示をためる（後でまとめて送る）。git のリポジトリでなければ渡さない */
     onqueue?: (ref: LineRef, comment: string) => void;
   }
@@ -94,8 +94,8 @@
   function sendNote(comment: string, dest: string) {
     if (!noting) return;
     // 保存していない編集があると、行番号と中身がファイルと違うことがあるので、中身も添える
-    onagent(lineNote({ ...noting, unsaved: dirty }, comment), dest, lineSummary(noting, comment));
-    noting = null;
+    // 送れなかったとき（長すぎる・送り先が閉じていた）は、書いた指示を残す
+    if (onagent(lineNote({ ...noting, unsaved: dirty }, comment), dest, lineSummary(noting, comment))) noting = null;
   }
 
   let host: HTMLDivElement;
