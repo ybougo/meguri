@@ -311,6 +311,18 @@ export abstract class WorkspacePanes extends WorkspaceStatus {
     this.onchange();
   }
 
+  /**
+   * 区画をまとめて閉じる。先にすべての区画のターミナルを裏に回してから閉じる（最大化しているときに元の並びへ戻しても、
+   * 閉じる区画のターミナルを見えたものとして扱わないように）
+   */
+  closePanes(paneIds: number[]) {
+    for (const id of paneIds) {
+      const pane = this.pane(id);
+      if (pane) for (const t of this.termsIn(pane)) t.pane = null;
+    }
+    for (const id of paneIds) this.closePane(id);
+  }
+
   /** タブを閉じて空になった区画の後始末。ほかに区画があれば閉じ、最後の 1 つなら {@link leaveVanished} */
   protected settleEmptied(pane: Pane) {
     if (!this.isEmpty(pane)) return;

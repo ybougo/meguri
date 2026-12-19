@@ -1449,6 +1449,35 @@ describe("リポジトリと区画", () => {
     expect(term.resume).not.toBeNull();
   });
 
+  it("最大化している間に複数の区画をまとめて閉じても、閉じた区画のターミナルの印はどれも残す", async () => {
+    await repos.open({ distro: null, path: "/r" });
+    const a = repos.focusedPane!;
+    const ta = repos.termsIn(a)[0];
+    repos.splitPane(a.id, "right");
+    const b = repos.focusedPane!;
+    const tb = repos.termsIn(b)[0];
+    repos.splitPane(b.id, "right");
+    const c = repos.focusedPane!;
+    repos.toggleMaximize(c.id);
+    for (const t of [ta, tb]) repos.markOutput(repos.list[0].id, "/r", t.id);
+    await closePanes(repos, [a, b]);
+    expect(paneIds(repos.layout)).toEqual([c.id]);
+    expect([ta.unread, tb.unread]).toEqual([true, true]);
+  });
+
+  it("区画の最後のターミナルをほかの区画の端に落とすときの枠は、元の区画が閉じた後の場所に出す", async () => {
+    await repos.open({ distro: null, path: "/r" });
+    const a = repos.focusedPane!;
+    repos.splitPane(a.id, "right");
+    const b = repos.focusedPane!;
+    repos.areaSize = () => ({ w: 1006, h: 400 });
+    const moving = repos.termsIn(b)[0];
+    // b が閉じて a だけになり、その右半分に入る
+    expect(repos.previewTermDrop(moving.id, a.id, "right")).toEqual({ x: 506, y: 0, w: 500, h: 400 });
+    // 自分の区画の端なら、分けて元の区画に新しいシェルを開く（フォルダがある）
+    expect(repos.previewTermDrop(moving.id, b.id, "bottom")).toEqual({ x: 506, y: 203, w: 500, h: 197 });
+  });
+
   it("worktree の作成を頼んだら、一覧に出るまで消さないメモを入れ、出た後に一覧から消えたらメモも消す", async () => {
     repos.defaultDistro = "Ubuntu";
     vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(null));

@@ -1,7 +1,7 @@
 import { tr } from "$lib/i18n/i18n.svelte";
 import type { AgentStatus } from "$lib/domain/agentStatus";
 import type { DragSource } from "$lib/state/drag.svelte";
-import { insertPane, movePane, swapPanes, type Zone } from "$lib/domain/layout";
+import { insertPane, movePane, removePane, swapPanes, type PaneRect, type Side, type Zone } from "$lib/domain/layout";
 import { AGENT_NAMES, fitsCommandLine, resumeCommand, type AgentCli, type LineRef } from "$lib/domain/agent";
 import type { TermTab, Pane, TermGroup, Repo, AgentNote } from "./types";
 import { WorkspacePanes } from "./panes";
@@ -266,6 +266,28 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
       this.focusPane(created.id);
     }
     this.onchange();
+  }
+
+  /**
+   * ターミナルを区画の端に落としたときに、足した区画が入る場所（区画を並べる場所の左上から）。元の区画が空になって閉じる
+   * とき（ほかの区画に落とした・フォルダがない）は、閉じた後の並びで求める（ドラッグ中の枠を、落とした後の場所に出す）
+   */
+  previewTermDrop(termId: number, target: number, side: Side): PaneRect | null {
+    const found = this.termById(termId);
+    const from = found && this.pane(found.term.pane);
+    if (!found || !this.layout) return null;
+    const closes =
+      from !== undefined &&
+      this.termsIn(from).length === 1 &&
+      from.docs.length === 0 &&
+      (from.id !== target || this.missingFolder(found.repo, from.path));
+    if (!closes || !from) return this.previewInsert(target, side);
+    // 自分の区画の端に落として、元の区画が閉じるときは、元の区画の場所にそのまま入る
+    if (from.id === target) return this.paneRects().get(target) ?? null;
+    const rest = removePane(this.layout, from.id);
+    if (!rest) return null;
+    const added = -1;
+    return this.paneRects(insertPane(rest, target, side, added)).get(added) ?? null;
   }
 
   /**

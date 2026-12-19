@@ -11,7 +11,7 @@ import type { Workspace, Workspaces } from "$lib/state/workspaces.svelte";
 /** 閉じる操作に使う Repos のところ */
 export type Closer = Pick<
   Repos,
-  "closeDoc" | "closeTerminal" | "closePane" | "closeRepo" | "dirtyDocs" | "docsClosedWith"
+  "closeDoc" | "closeTerminal" | "closePane" | "closePanes" | "closeRepo" | "dirtyDocs" | "docsClosedWith"
 >;
 
 function confirmClose(message: string): Promise<boolean> {
@@ -58,7 +58,7 @@ export async function closePanes(repos: Closer, panes: Pane[]) {
   const dirty = panes.reduce((n, p) => n + repos.dirtyDocs(p.id).length, 0);
   const message = tr("保存していない変更のあるファイルが {0} 個あります。区画を閉じますか？", dirty);
   if (dirty > 0 && !(await confirmClose(message))) return;
-  for (const p of panes) repos.closePane(p.id);
+  repos.closePanes(panes.map((p) => p.id));
 }
 
 /**

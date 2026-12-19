@@ -68,9 +68,11 @@
         ? null
         : source.kind === "pane"
           ? repos.previewPaneMove(source.paneId, paneId, zone)
-          : repos.maximized !== null
-            ? repos.previewInsert(paneId, zone)
-            : null;
+          : source.kind === "term"
+            ? repos.previewTermDrop(source.termId, paneId, zone)
+            : repos.maximized !== null
+              ? repos.previewInsert(paneId, zone)
+              : null;
     return r && area ? { x: area.x + r.x, y: area.y + r.y, w: r.w, h: r.h } : null;
   };
 
