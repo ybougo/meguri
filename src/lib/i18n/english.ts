@@ -533,9 +533,6 @@ export const english = {
   "状態を取り直せないので、片付けを頼みませんでした: {0}":
     "Did not ask to clean up because the status could not be refreshed: {0}",
   "(5) 終わったら、何を消したかを短く教えてください。": "(5) When done, briefly tell me what you removed.",
-  この検索は置き換えられません: "This search cannot be replaced",
-  "正規表現・単語単位の検索と、大文字と小文字を区別しない英数字以外の検索は置き換えられません（検索と置換で一致する範囲が違うことがあるため）":
-    "Regular-expression or whole-word searches, and case-insensitive searches with non-ASCII text, cannot be replaced (search and replace may match different ranges)",
   "{0} ファイルは書き込みの途中で失敗し、中身が変わっているかもしれません":
     "{0} files failed while writing and may have changed",
   "{0} ファイルは飛ばしました": "{0} files skipped",
@@ -543,4 +540,7 @@ export const english = {
     "(4) Even after asking me, check again right before each removal command or cleanup script, for each thing you remove: before removing the worktree, that its path, branch, and HEAD in git worktree list --porcelain match the JSON values and it is not locked; before deleting the branch, that refs/heads/<branch> points to the same commit as the JSON head (it no longer needs to appear in the worktree list after the worktree is removed). If a script removes both the worktree and the branch, check both before running it. If anything differs, stop and tell me.",
   "(3) 手順がなければ git worktree remove で worktree を消してください（detached なので branch は消しません）。":
     "(3) If there are no instructions, remove the worktree with git worktree remove (it is detached, so do not delete any branch).",
+  "置き換えられるのは、正規表現でも単語単位でもなく、大文字と小文字を区別する（Aa をオンにした）検索だけです（検索と置換で一致する範囲が違うことがあるため）":
+    "Only searches that are neither regular-expression nor whole-word, and that match case (Aa on), can be replaced (search and replace may match different ranges)",
+  "この検索は置き換えられません（Aa をオンに）": "This search cannot be replaced (turn on Aa)",
 };

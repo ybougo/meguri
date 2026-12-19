@@ -168,11 +168,30 @@ pub fn replace_plain(
     Ok(std::fs::metadata(path).map(|m| mtime_of(&m)).unwrap_or(0))
 }
 
-/// 2 つのパスが同じ場所を同じ名前で指すか（Windows では、UNC のサーバー名やディストリビューション名の大文字と小文字の
-/// 違いを同じとみなす）
+/// 2 つのパスが同じ場所を同じ名前で指すか
 fn same_path(a: &Path, b: &Path) -> bool {
-    let (a, b) = (plain_path(a), plain_path(b));
-    if cfg!(windows) { a.eq_ignore_ascii_case(&b) } else { a == b }
+    same_plain(&plain_path(a), &plain_path(b))
+}
+
+/// [`same_path`] の比べ方。UNC（`\\wsl.localhost\Ubuntu\…`）のサーバー名と共有名（ディストリビューション名）だけは、
+/// Windows が大文字と小文字を区別しないので区別せずに比べる。その先は WSL のパスで、大文字と小文字だけが違うフォルダも
+/// 別のものなので、そのまま比べる
+fn same_plain(a: &str, b: &str) -> bool {
+    match (unc_parts(a), unc_parts(b)) {
+        (Some((sa, ha, ra)), Some((sb, hb, rb))) => {
+            sa.eq_ignore_ascii_case(sb) && ha.eq_ignore_ascii_case(hb) && ra == rb
+        }
+        (None, None) => a == b,
+        _ => false,
+    }
+}
+
+/// UNC のパスを、サーバー名・共有名・その先に分ける。UNC でなければ None
+fn unc_parts(p: &str) -> Option<(&str, &str, &str)> {
+    let rest = p.strip_prefix(r"\\")?;
+    let (server, rest) = rest.split_once('\\')?;
+    let (share, tail) = rest.split_once('\\').unwrap_or((rest, ""));
+    Some((server, share, tail))
 }
 
 /// パスを比べるための形（Windows の `\\?\UNC\` や `\\?\` の前置きを外し、区切りの違いをならす）
@@ -193,6 +212,17 @@ pub fn opened_path(file: &std::fs::File) -> Option<std::path::PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn パスは_unc_のサーバー名と共有名だけ大文字と小文字を区別せずに比べる() {
+        assert!(same_plain(r"\\wsl.localhost\Ubuntu\home\me", r"\\WSL.LOCALHOST\ubuntu\home\me"));
+        assert!(!same_plain(r"\\wsl.localhost\Ubuntu\home\me", r"\\wsl.localhost\Ubuntu\home\Me"));
+        assert!(!same_plain(r"\\wsl.localhost\Ubuntu\a", r"\\wsl.localhost\Debian\a"));
+        assert!(same_plain("/home/me", "/home/me"));
+        assert!(!same_plain("/home/me", "/home/Me"));
+        assert!(!same_plain("/home/me", r"\\wsl.localhost\Ubuntu\home\me"));
+        assert_eq!(plain_path(Path::new(r"\\?\UNC\wsl.localhost\Ubuntu\r\")), r"\\wsl.localhost\Ubuntu\r");
+    }
 
     #[test]
     #[cfg(unix)]

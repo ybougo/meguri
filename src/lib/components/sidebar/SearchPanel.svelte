@@ -342,10 +342,10 @@
       <div class="field replace">
         <input
           bind:value={view.replace}
-          placeholder={noReplace ? tr("この検索は置き換えられません") : tr("置き換える文字")}
+          placeholder={noReplace ? tr("この検索は置き換えられません（Aa をオンに）") : tr("置き換える文字")}
           title={noReplace
             ? tr(
-                "正規表現・単語単位の検索と、大文字と小文字を区別しない英数字以外の検索は置き換えられません（検索と置換で一致する範囲が違うことがあるため）",
+                "置き換えられるのは、正規表現でも単語単位でもなく、大文字と小文字を区別する（Aa をオンにした）検索だけです（検索と置換で一致する範囲が違うことがあるため）",
               )
             : ""}
           spellcheck="false"
