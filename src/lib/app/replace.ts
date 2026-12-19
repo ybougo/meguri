@@ -3,16 +3,15 @@
  */
 
 import { tr } from "$lib/i18n/i18n.svelte";
-import type { SearchFile } from "$lib/ipc/files";
 import { replaceBackend } from "$lib/app/backends";
 import { askConfirm } from "$lib/state/confirm.svelte";
 import type { Repos } from "$lib/state/repos.svelte";
-import { replaceResults } from "$lib/state/searchReplace";
+import { replaceResults, type ReplaceFile } from "$lib/state/searchReplace";
 
 /** 置き換える場所（全文検索で探した場所）と、その中のファイル・行 */
 interface ReplaceGroup {
   target: { repoId: number; root: string };
-  files: SearchFile[];
+  files: ReplaceFile[];
 }
 
 /**
@@ -20,7 +19,9 @@ interface ReplaceGroup {
  * 元に戻す機能はない（git の変更の破棄で戻せる）
  */
 export async function replaceSearch(
-  repos: Pick<Repos, "distroName" | "panes" | "notify">,
+  repos: Pick<Repos, "distroName" | "notify">,
+  /** 開いているどれかのワークスペースで、保存していない変更のあるファイルか（ほかのワークスペースで編集中のものも飛ばす） */
+  unsaved: (distro: string, path: string) => boolean,
   groups: ReplaceGroup[],
   pattern: RegExp,
   replacement: string,
@@ -36,10 +37,6 @@ export async function replaceSearch(
     replacement,
   );
   if (!(await askConfirm(message, { ok: tr("置き換える"), danger: true }))) return;
-  const unsaved = (distro: string, path: string) =>
-    repos.panes.some((p) =>
-      p.docs.some((d) => d.kind === "file" && d.dirty && d.path === path && repos.distroName(d.repoId) === distro),
-    );
   const targets = groups.map((g) => ({
     distro: repos.distroName(g.target.repoId),
     root: g.target.root,

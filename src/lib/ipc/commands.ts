@@ -56,6 +56,10 @@ export interface Commands {
   clipboard_sequence: { args: None; result: number | null };
   read_text_file: { args: { distro: string; path: string; linkText: boolean }; result: FileText };
   write_text_file: { args: { distro: string; path: string; text: string; expected: number | null }; result: number };
+  replace_text_file: {
+    args: { distro: string; root: string; path: string; original: string; text: string };
+    result: number;
+  };
   file_mtime: { args: { distro: string; path: string }; result: number | null };
   list_dir: { args: { distro: string; path: string }; result: DirEntry[] };
   list_files: { args: { distro: string | null; path: string }; result: string[] };
@@ -96,6 +100,7 @@ export const COMMAND_NAMES = {
   clipboard_sequence: true,
   read_text_file: true,
   write_text_file: true,
+  replace_text_file: true,
   file_mtime: true,
   list_dir: true,
   list_files: true,

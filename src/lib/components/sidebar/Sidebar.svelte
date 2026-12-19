@@ -40,8 +40,10 @@
     onagentcli: (cli: AgentCli) => void;
     /** 検索の入力欄にフォーカスを移す（Ctrl+Shift+F のたびに増える） */
     searchFocus: number;
+    /** 開いているどれかのワークスペースで、保存していない変更のあるファイルか（全文検索の置換で飛ばす） */
+    unsavedFile: (distro: string, path: string) => boolean;
   }
-  let { repos, repo, mode, onmode, onhide, now, agentCli, onagentcli, searchFocus }: Props = $props();
+  let { repos, repo, mode, onmode, onhide, now, agentCli, onagentcli, searchFocus, unsavedFile }: Props = $props();
 
   let menu = $state<MenuState | null>(null);
   /** worktree を作るダイアログ（最初に入れておく branch 名）。閉じていれば null */
@@ -140,7 +142,8 @@
       onmenu={openMenu}
       focusRequest={searchFocus}
       bind:view={searchView}
-      onreplace={(groups, pattern, replacement, regex) => replaceSearch(repos, groups, pattern, replacement, regex)}
+      onreplace={(groups, pattern, replacement, regex) =>
+        replaceSearch(repos, unsavedFile, groups, pattern, replacement, regex)}
     />
   {:else if gone && (mode === "files" || mode === "changes")}
     <p class="info">

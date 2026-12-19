@@ -99,6 +99,22 @@ pub async fn write_text_file(
     crate::system::blocking::blocking(move || files::write_plain(&local_path(&distro, &path)?, &text, expected)).await
 }
 
+/// 全文検索の置換で書き換える。探した worktree（root）の外とシンボリックリンクは書かず、中身が original（置換の前に
+/// 読んだもの）と違えば書かずに conflict にする。新しい最終更新を返す
+#[tauri::command]
+pub async fn replace_text_file(
+    distro: String,
+    root: String,
+    path: String,
+    original: String,
+    text: String,
+) -> Result<u64, AppError> {
+    crate::system::blocking::blocking(move || {
+        files::replace_plain(&local_path(&distro, &root)?, &local_path(&distro, &path)?, &original, &text)
+    })
+    .await
+}
+
 /// ファイルの最終更新（UNIX 時刻のミリ秒）。ないときは None。たどれないリンクはリンクそのものの最終更新
 #[tauri::command]
 pub async fn file_mtime(distro: String, path: String) -> Result<Option<u64>, AppError> {

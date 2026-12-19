@@ -11,8 +11,8 @@ import {
   gitDiscard,
   gitPrepareDiscard,
   readTextFile,
+  replaceTextFile,
   revealInExplorer,
-  writeTextFile,
 } from "$lib/ipc/files";
 import { openInGitKraken, repoFetch, repoOp, repoStatus } from "$lib/ipc/git";
 import { findPresetCommands } from "$lib/ipc/pty";
@@ -42,5 +42,5 @@ export const presetCommandFinder: PresetCommandFinder = findPresetCommands;
 
 export const replaceBackend: ReplaceBackend = {
   read: (distro, path) => readTextFile(distro, path),
-  write: (distro, path, text, expected) => writeTextFile(distro, path, text, expected),
+  write: (distro, root, path, original, text) => replaceTextFile(distro, root, path, original, text),
 };

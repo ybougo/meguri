@@ -30,6 +30,14 @@ export function writeTextFile(distro: string, path: string, text: string, expect
   return call("write_text_file", { distro, path, text, expected });
 }
 
+/**
+ * 全文検索の置換で書き換える。root（探した worktree）の外とシンボリックリンクは書かず、中身が original と違えば
+ * 書かずに conflict の AppError
+ */
+export function replaceTextFile(distro: string, root: string, path: string, original: string, text: string) {
+  return call("replace_text_file", { distro, root, path, original, text });
+}
+
 export function fileMtime(distro: string, path: string): Promise<number | null> {
   return call("file_mtime", { distro, path });
 }

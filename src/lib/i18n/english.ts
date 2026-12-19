@@ -516,4 +516,7 @@ export const english = {
   置き換える: "Replace",
   "{0} ファイルの {1} 件を置き換えました": "Replaced {1} matches in {0} files",
   "{0}（{1} ファイルは飛ばしました）": "{0} ({1} files skipped)",
+  シンボリックリンク: "is a symbolic link",
+  "正規表現の | を含む検索は置き換えられません（検索と置換で一致する範囲が違うことがあるため）":
+    "Searches with | in a regular expression cannot be replaced (search and replace may match different ranges)",
 };

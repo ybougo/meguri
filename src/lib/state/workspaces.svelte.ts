@@ -239,6 +239,15 @@ export class Workspaces {
     target.workspace.repos?.jumpToTerminal(target.term.id);
   }
 
+  /** 開いているどれかのワークスペースで、保存していない変更のあるファイルか（distro は名前で） */
+  hasUnsaved(distro: string, path: string): boolean {
+    return this.opened.some(({ repos }) =>
+      repos.panes.some((p) =>
+        p.docs.some((d) => d.kind === "file" && d.dirty && d.path === path && repos.distroName(d.repoId) === distro),
+      ),
+    );
+  }
+
   /** 対応を待っているターミナルを、ワークスペース・リポジトリ・worktree・タブの順に並べる */
   get blockedTerminals(): WorkspaceTerminal[] {
     return this.opened.flatMap((workspace) =>

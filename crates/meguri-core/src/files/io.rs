@@ -105,9 +105,85 @@ pub fn write_plain(path: &Path, text: &str, expected: Option<u64>) -> Result<u64
     std::fs::metadata(path).map(|m| mtime_of(&m)).map_err(save_error)
 }
 
+/// 全文検索の置換で書き換える。`root`（探した worktree）の外を指すもの（途中のフォルダがシンボリックリンクで外を
+/// 指すときも）と、シンボリックリンクそのものは書かない。開いたファイルの中身が `original`（置換の前に読んだもの）と
+/// 1 バイトでも違えば、ほかで書き換えられたとして書かずに conflict にする（最終更新の時刻だけでは、同じミリ秒の中の
+/// 書き換えを見分けられないため）。読んで比べてから書くまでを同じハンドルで行い、間を短くする
+pub fn replace_plain(root: &Path, path: &Path, original: &str, text: &str) -> Result<u64, AppError> {
+    if text.len() as u64 > MAX_BYTES {
+        return Err(too_large(text.len() as u64));
+    }
+    let link = std::fs::symlink_metadata(path).map_err(|e| open_error(&e))?;
+    if link.file_type().is_symlink() {
+        return Err("シンボリックリンクは置き換えません".into());
+    }
+    let inside = match (std::fs::canonicalize(root), std::fs::canonicalize(path)) {
+        (Ok(root), Ok(path)) => path.starts_with(root),
+        _ => false,
+    };
+    if !inside {
+        return Err("探した場所の外のファイルは置き換えません".into());
+    }
+    let save_error = |e: io::Error| AppError::other(format!("保存できません: {e}"));
+    let mut file = std::fs::File::options().read(true).write(true).open(path).map_err(save_error)?;
+    let meta = file.metadata().map_err(save_error)?;
+    if !meta.is_file() {
+        return Err("普通のファイルではないので書き込めません".into());
+    }
+    let mut current = Vec::new();
+    (&mut file).take(MAX_BYTES + 1).read_to_end(&mut current).map_err(save_error)?;
+    if current != original.as_bytes() {
+        return Err(conflict());
+    }
+    use std::io::{Seek, SeekFrom};
+    file.seek(SeekFrom::Start(0))
+        .and_then(|_| file.write_all(text.as_bytes()))
+        .and_then(|()| file.set_len(text.len() as u64))
+        .map_err(save_error)?;
+    drop(file);
+    std::fs::metadata(path).map(|m| mtime_of(&m)).map_err(save_error)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn 置換は中身が同じときだけ書き_外のファイルとリンクは書かない() {
+        let dir = std::env::temp_dir().join(format!(
+            "meguri-replace-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("root")).unwrap();
+        let file = dir.join("root/a.txt");
+        std::fs::write(&file, "foo\n").unwrap();
+        // 中身が違えば書かない
+        assert_eq!(
+            replace_plain(&dir.join("root"), &file, "fooo\n", "bar\n").unwrap_err().code,
+            crate::error::ErrorCode::Conflict
+        );
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "foo\n");
+        replace_plain(&dir.join("root"), &file, "foo\n", "bar\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "bar\n");
+        // 短くしたときは後ろを切る
+        replace_plain(&dir.join("root"), &file, "bar\n", "b").unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "b");
+        // 外のファイルを指すリンクと、外のファイル
+        let outside = dir.join("outside.txt");
+        std::fs::write(&outside, "foo").unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside, dir.join("root/link.txt")).unwrap();
+            assert!(replace_plain(&dir.join("root"), &dir.join("root/link.txt"), "foo", "x").is_err());
+            std::os::unix::fs::symlink(&dir, dir.join("root/up")).unwrap();
+            assert!(replace_plain(&dir.join("root"), &dir.join("root/up/outside.txt"), "foo", "x").is_err());
+        }
+        assert!(replace_plain(&dir.join("root"), &outside, "foo", "x").is_err());
+        assert_eq!(std::fs::read_to_string(&outside).unwrap(), "foo");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     use crate::error::ErrorCode;
 
     fn temp(name: &str) -> std::path::PathBuf {

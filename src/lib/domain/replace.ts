@@ -16,8 +16,9 @@ function body(line: string): string {
 }
 
 /**
- * 全文検索で一致した行（hits）だけを置き換える。行の中身が検索したときと違えば（エージェントなどが書き換えた）、何も
- * 置き換えない。pattern は検索と同じ規則の正規表現（g 付き）。regex なら replacement の `$1` などを使え、でなければ
+ * 全文検索で一致した行（hits）だけを置き換える（only があれば、その行だけ）。行の中身が検索したときと違えば（エージェント
+ * などが書き換えた）、何も置き換えない。確かめるのは only によらず、そのファイルの一致したすべての行（ファイルごとに、
+ * 検索した後に書き換えられていないことを確かめるため）。pattern は検索と同じ規則の正規表現（g 付き）。regex なら replacement の `$1` などを使え、でなければ
  * 文字どおりに入れる。空の一致は置き換えない
  */
 export function replaceInText(
@@ -26,6 +27,7 @@ export function replaceInText(
   pattern: RegExp,
   replacement: string,
   regex: boolean,
+  only?: number,
 ): ReplaceOutcome {
   if (hits.some((h) => h.clipped)) return { kind: "clipped" };
   const lines = text.split(/(?<=\n)/);
@@ -38,6 +40,7 @@ export function replaceInText(
     if (current !== hit.text && current.replace(/\r$/, "") !== hit.text.replace(/\r$/, "")) {
       return { kind: "changed" };
     }
+    if (only !== undefined && hit.line !== only) continue;
     const ending = line.slice(current.length);
     const replaced = current.replace(new RegExp(pattern.source, pattern.flags), (...args: unknown[]) => {
       const match = String(args[0]);

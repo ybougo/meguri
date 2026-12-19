@@ -1,21 +1,27 @@
 import { tr } from "$lib/i18n/i18n.svelte";
 import { joinPath } from "$lib/domain/paths";
 import { replaceInText } from "$lib/domain/replace";
-import type { SearchFile } from "$lib/ipc/files";
+import type { FileText, SearchFile } from "$lib/ipc/files";
 
 /** 置換に使うファイルの読み書き（本物は src/lib/app/backends.ts でつなぎ、テストでは差し替える） */
 export interface ReplaceBackend {
-  read(distro: string, path: string): Promise<{ text: string; mtime: number; lossy: boolean; real: string | null }>;
-  /** expected と最終更新が違えば書かずに投げる */
-  write(distro: string, path: string, text: string, expected: number): Promise<number>;
+  read(distro: string, path: string): Promise<FileText>;
+  /**
+   * 置き換えた中身を書く。root（探した worktree）の外とシンボリックリンクは書かず、ファイルの中身が original（読んだ
+   * もの）と違えば書かずに投げる
+   */
+  write(distro: string, root: string, path: string, original: string, text: string): Promise<number>;
 }
+
+/** 置き換えるファイル。only があれば、その行だけを置き換える（確かめるのは、ファイルの一致したすべての行） */
+export type ReplaceFile = SearchFile & { only?: number };
 
 /** 置き換える場所（1 つの worktree と、その中で置き換えるファイル・行） */
 export interface ReplaceTarget {
   /** ファイルを読むディストリビューション（既定のものも名前で） */
   distro: string;
   root: string;
-  files: SearchFile[];
+  files: ReplaceFile[];
 }
 
 /** 置き換えなかったファイルと理由 */
@@ -35,7 +41,8 @@ export interface ReplaceResult {
 /**
  * 全文検索の結果を置き換える。ファイルごとに、保存していない変更があれば（unsaved）、検索した後に書き換えられていれば
  * （一致した行の中身が違う・読んでから書くまでに更新された）、長い行を切っていれば、UTF-8 として読めなければ置き換えず、
- * 理由を残す（エージェントが同時に書き換えているファイルを、古い中身で上書きしないように）。元に戻す機能はない
+ * 理由を残す（エージェントが同時に書き換えているファイルを、古い中身で上書きしないように）。保存していない変更は、
+ * 読んだ後にも確かめ直す（読んでいる間に編集を始めたときも上書きしないように）。元に戻す機能はない
  */
 export async function replaceResults(
   backend: ReplaceBackend,
@@ -60,12 +67,20 @@ export async function replaceResults(
           skip(tr("UTF-8 として読めない"));
           continue;
         }
-        const outcome = replaceInText(read.text, file.hits, pattern, replacement, regex);
+        if (read.real !== null) {
+          skip(tr("シンボリックリンク"));
+          continue;
+        }
+        const outcome = replaceInText(read.text, file.hits, pattern, replacement, regex, file.only);
         if (outcome.kind === "changed") skip(tr("検索した後に書き換えられた"));
         else if (outcome.kind === "clipped") skip(tr("長い行があり、検索したときと比べられない"));
         else if (outcome.kind === "none") skip(tr("置き換えるものがない"));
         if (outcome.kind !== "ok") continue;
-        await backend.write(target.distro, read.real ?? path, outcome.text, read.mtime);
+        if (unsaved(target.distro, path)) {
+          skip(tr("保存していない変更がある"));
+          continue;
+        }
+        await backend.write(target.distro, target.root, path, read.text, outcome.text);
         result.replaced += outcome.count;
         result.files += 1;
       } catch (e) {

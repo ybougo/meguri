@@ -106,7 +106,7 @@
      * 結果を置き換える（確かめるのも置き換えるのも呼ぶ側。groups は置き換える場所ごとのファイルと行）。終わったら探し直す
      */
     onreplace: (
-      groups: { target: SearchTarget; files: SearchFile[] }[],
+      groups: { target: SearchTarget; files: (SearchFile & { only?: number })[] }[],
       pattern: RegExp,
       replacement: string,
       regex: boolean,
@@ -128,19 +128,21 @@
    * 置き換える（all ならすべての結果、file ならそのファイル、hit ならその行）。置き換えている間と、結果が今の条件の
    * ものでない（打ち終わるのを待っている・探している）ときはしない
    */
+  /**
+   * 正規表現の | は、検索（POSIX の拡張正規表現。いちばん長い一致）と置換（JavaScript。先に書いたものの一致）で一致する
+   * 範囲が違うことがあるので、置換では使えなくする（検索で見た範囲と違う所を置き換えないように）
+   */
+  const alternation = $derived(view.regex && /(^|[^\\])\|/.test(view.text));
+
   async function replace(scope: { all: true } | { group: SearchGroup; file: SearchFile; line?: number }) {
-    if (!pattern || view.replacing || view.busy || view.searched !== wanted || !wanted) return;
+    if (!pattern || view.replacing || view.busy || view.searched !== wanted || !wanted || alternation) return;
     const picked =
       "all" in scope
         ? view.groups.filter((g) => g.result).map((g) => ({ target: g.target, files: g.result!.files }))
         : [
             {
               target: scope.group.target,
-              files: [
-                scope.line === undefined
-                  ? scope.file
-                  : { ...scope.file, hits: scope.file.hits.filter((h) => h.line === scope.line) },
-              ],
+              files: [scope.line === undefined ? scope.file : { ...scope.file, only: scope.line }],
             },
           ];
     if (picked.every((g) => g.files.length === 0)) return;
@@ -340,6 +342,9 @@
         <input
           bind:value={view.replace}
           placeholder={view.regex ? tr("置き換える文字（$1 などで組を使える）") : tr("置き換える文字")}
+          title={alternation
+            ? tr("正規表現の | を含む検索は置き換えられません（検索と置換で一致する範囲が違うことがあるため）")
+            : ""}
           spellcheck="false"
           autocomplete="off"
           onkeydown={(e) => {
@@ -352,7 +357,7 @@
         <button
           class="opt"
           title={tr("すべての結果を置き換える（Ctrl+Enter。確かめてから置き換えます）")}
-          disabled={!pattern || hitCount === 0 || view.replacing || view.busy}
+          disabled={!pattern || hitCount === 0 || view.replacing || view.busy || alternation}
           onclick={() => void replace({ all: true })}
         >
           {tr("すべて置換")}
@@ -413,7 +418,8 @@
               <button
                 class="replace-one"
                 title={tr("このファイルの結果を置き換える")}
-                disabled={view.replacing || view.busy}
+                disabled={view.replacing || view.busy || alternation}
+                onkeydown={(e) => e.stopPropagation()}
                 onclick={(e) => {
                   e.stopPropagation();
                   void replace({ group: g, file: f });
@@ -454,7 +460,8 @@
                       <button
                         class="replace-one"
                         title={tr("この行を置き換える")}
-                        disabled={view.replacing || view.busy}
+                        disabled={view.replacing || view.busy || alternation}
+                        onkeydown={(e) => e.stopPropagation()}
                         onclick={(e) => {
                           e.stopPropagation();
                           void replace({ group: g, file: f, line: h.line });
@@ -509,6 +516,7 @@
   .field.replace {
     margin-top: 4px;
   }
+  /* 隠していても Tab でフォーカスできるよう、visibility ではなく透明度で隠す */
   .replace-one {
     flex: none;
     margin-left: auto;
@@ -517,12 +525,14 @@
     background: transparent;
     color: var(--muted);
     font-size: 12px;
-    visibility: hidden;
+    opacity: 0;
   }
+  /* 行にマウスを乗せたとき・行やボタンにフォーカスがあるときに出す（Tab で行からボタンに移れるように） */
   .file:hover .replace-one,
   .hit:hover .replace-one,
-  .replace-one:focus-visible {
-    visibility: visible;
+  .file:focus-within .replace-one,
+  .hit:focus-within .replace-one {
+    opacity: 1;
   }
   .replace-one:hover {
     color: var(--accent);

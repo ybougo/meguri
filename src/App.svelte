@@ -398,6 +398,7 @@
         agentCli={prefs.agentCli}
         onagentcli={(cli) => prefs.setAgentCli(cli)}
         {searchFocus}
+        unsavedFile={(distro, path) => workspaces.hasUnsaved(distro, path)}
         {now}
       />
       <SidebarResize

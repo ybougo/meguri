@@ -32,6 +32,7 @@ pub fn run() {
             clipboard::clipboard_sequence,
             files::read_text_file,
             files::write_text_file,
+            files::replace_text_file,
             files::file_mtime,
             files::list_dir,
             files::list_files,
