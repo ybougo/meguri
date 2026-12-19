@@ -21,7 +21,7 @@ interface ReplaceGroup {
 export async function replaceSearch(
   repos: Pick<Repos, "distroName" | "notify">,
   /** 開いているどれかのワークスペースで、保存していない変更のあるファイルか（ほかのワークスペースで編集中のものも飛ばす） */
-  unsaved: (distro: string, path: string) => boolean,
+  unsaved: (distro: string, path: string) => Promise<boolean>,
   groups: ReplaceGroup[],
   pattern: RegExp,
   replacement: string,
@@ -47,10 +47,16 @@ export async function replaceSearch(
   }));
   const result = await replaceResults(replaceBackend, targets, pattern, replacement, unsaved);
   const done = tr("{0} ファイルの {1} 件を置き換えました", result.files, result.replaced);
-  if (result.skipped.length === 0) {
+  if (result.skipped.length === 0 && result.incomplete.length === 0) {
     repos.notify(done);
     return;
   }
-  const detail = result.skipped.map((s) => `${s.path}: ${s.reason}`).join("\n");
-  repos.notify(tr("{0}（{1} ファイルは飛ばしました）", done, result.skipped.length), true, detail);
+  const detail = [...result.incomplete, ...result.skipped].map((s) => `${s.path}: ${s.reason}`).join("\n");
+  const parts = [
+    result.incomplete.length > 0
+      ? tr("{0} ファイルは書き込みの途中で失敗し、中身が変わっているかもしれません", result.incomplete.length)
+      : "",
+    result.skipped.length > 0 ? tr("{0} ファイルは飛ばしました", result.skipped.length) : "",
+  ].filter(Boolean);
+  repos.notify(`${done}（${parts.join("・")}）`, true, detail);
 }

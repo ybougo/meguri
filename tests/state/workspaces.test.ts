@@ -547,6 +547,7 @@ describe("ワークスペース", () => {
     expect(workspaces.hasUnsaved("Ubuntu", "/a/link.txt")).toBe(true);
     expect(workspaces.hasUnsaved("Ubuntu", "/a/other.txt")).toBe(false);
     expect(workspaces.hasUnsaved("Debian", "/a/real.txt")).toBe(false);
+    expect(workspaces.unsavedPaths("Ubuntu")).toEqual(["/a/link.txt", "/a/real.txt"]);
   });
 
   it("worktree で動いているターミナルは、状態を取れなかったタブや裏のワークスペースのものも数える", async () => {

@@ -8,9 +8,15 @@ export interface ReplaceBackend {
   read(distro: string, path: string): Promise<FileText>;
   /**
    * 置き換えた中身を書く。root（探した worktree）の外とシンボリックリンクは書かず、ファイルの中身が original（読んだ
-   * もの）と違えば書かずに投げる
+   * もの）と違えば書かずに投げる。書き始めた後に失敗したら（中身が変わったかもしれない）、投げずに incomplete で返す
    */
-  write(distro: string, root: string, path: string, original: string, text: string): Promise<number>;
+  write(
+    distro: string,
+    root: string,
+    path: string,
+    original: string,
+    text: string,
+  ): Promise<{ incomplete: string } | null>;
 }
 
 /** 置き換えるファイル。only があれば、その行だけを置き換える（確かめるのは、ファイルの一致したすべての行） */
@@ -36,6 +42,8 @@ export interface ReplaceResult {
   /** 書き換えたファイルの数 */
   files: number;
   skipped: ReplaceSkip[];
+  /** 書き換えの途中で失敗した（中身が変わったかもしれない）ファイル */
+  incomplete: ReplaceSkip[];
 }
 
 /**
@@ -49,14 +57,14 @@ export async function replaceResults(
   targets: ReplaceTarget[],
   pattern: RegExp,
   replacement: string,
-  unsaved: (distro: string, path: string) => boolean,
+  unsaved: (distro: string, path: string) => boolean | Promise<boolean>,
 ): Promise<ReplaceResult> {
-  const result: ReplaceResult = { replaced: 0, files: 0, skipped: [] };
+  const result: ReplaceResult = { replaced: 0, files: 0, skipped: [], incomplete: [] };
   for (const target of targets) {
     for (const file of target.files) {
       const path = joinPath(target.root, file.path);
       const skip = (reason: string) => result.skipped.push({ path, reason });
-      if (unsaved(target.distro, path)) {
+      if (await unsaved(target.distro, path)) {
         skip(tr("保存していない変更がある"));
         continue;
       }
@@ -75,11 +83,16 @@ export async function replaceResults(
         else if (outcome.kind === "clipped") skip(tr("長い行があり、検索したときと比べられない"));
         else if (outcome.kind === "none") skip(tr("置き換えるものがない"));
         if (outcome.kind !== "ok") continue;
-        if (unsaved(target.distro, path)) {
+        if (await unsaved(target.distro, path)) {
           skip(tr("保存していない変更がある"));
           continue;
         }
-        await backend.write(target.distro, target.root, path, read.text, outcome.text);
+        const failed = await backend.write(target.distro, target.root, path, read.text, outcome.text);
+        // 書き始めた後に失敗したものは、飛ばしたものと分けて知らせる
+        if (failed) {
+          result.incomplete.push({ path, reason: failed.incomplete });
+          continue;
+        }
         result.replaced += outcome.count;
         result.files += 1;
       } catch (e) {

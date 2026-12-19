@@ -61,6 +61,7 @@ export interface Commands {
     result: number;
   };
   file_mtime: { args: { distro: string; path: string }; result: number | null };
+  real_path: { args: { distro: string; path: string }; result: string | null };
   list_dir: { args: { distro: string; path: string }; result: DirEntry[] };
   list_files: { args: { distro: string | null; path: string }; result: string[] };
   search_text: { args: { distro: string | null; path: string; query: SearchQuery }; result: SearchResult };
@@ -101,6 +102,7 @@ export const COMMAND_NAMES = {
   read_text_file: true,
   write_text_file: true,
   replace_text_file: true,
+  real_path: true,
   file_mtime: true,
   list_dir: true,
   list_files: true,

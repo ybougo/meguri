@@ -129,14 +129,16 @@ pub fn replace_plain(
     }
     let outside = || AppError::other("探した場所の外のファイルは置き換えません");
     let root = std::fs::canonicalize(root).map_err(|_| outside())?;
-    if !std::fs::canonicalize(path).is_ok_and(|p| p.starts_with(&root)) {
+    let canonical = std::fs::canonicalize(path).map_err(|_| outside())?;
+    if !canonical.starts_with(&root) {
         return Err(outside());
     }
     let save_error = |e: io::Error| AppError::other(format!("保存できません: {e}"));
     let mut file = std::fs::File::options().read(true).write(true).open(path).map_err(save_error)?;
-    // 開いたものの実際の場所でも確かめる（調べた後に差し替えられたときに、外のファイルに書かないように）
-    if !final_path(&file).is_some_and(|p| p.starts_with(&root)) {
-        return Err(outside());
+    // 開いたものの実際の場所が、調べたファイルと同じかも確かめる（調べた後に差し替えられたときに、外のファイルや、
+    // 中身が同じ別のファイルに書かないように）
+    if final_path(&file).as_ref() != Some(&canonical) {
+        return Err(AppError::conflict("調べた後にファイルが差し替えられました"));
     }
     let meta = file.metadata().map_err(save_error)?;
     if !meta.is_file() {
@@ -152,10 +154,11 @@ pub fn replace_plain(
         .and_then(|_| file.write_all(text.as_bytes()))
         .and_then(|()| file.set_len(text.len() as u64))
         .map_err(|e| {
-            AppError::other(format!("書き込みの途中で失敗しました（中身が変わっているかもしれません）: {e}"))
+            AppError::incomplete(format!("書き込みの途中で失敗しました（中身が変わっているかもしれません）: {e}"))
         })?;
     drop(file);
-    std::fs::metadata(path).map(|m| mtime_of(&m)).map_err(save_error)
+    // 書き終えた後に最終更新を読めなくても、書き込みは終わっているので失敗にしない
+    Ok(std::fs::metadata(path).map(|m| mtime_of(&m)).unwrap_or(0))
 }
 
 /// 開いたファイルの実際の場所（Linux では /proc/self/fd から引く）。分からなければ None
@@ -170,6 +173,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg(unix)]
     fn 置換は中身が同じときだけ書き_外のファイルとリンクは書かない() {
         let dir = std::env::temp_dir().join(format!(
             "meguri-replace-{}-{:?}",

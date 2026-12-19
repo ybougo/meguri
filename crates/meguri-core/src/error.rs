@@ -17,6 +17,8 @@ pub enum ErrorCode {
     Conflict,
     /// 確認した後に状態（ブランチ・HEAD・変更の種類）が変わったので、操作をやめた
     Stale,
+    /// 書き換えの途中で失敗した（中身が変わったかもしれない）
+    Incomplete,
     /// それ以外（文を出すだけ）
     Other,
 }
@@ -35,6 +37,10 @@ impl AppError {
 
     pub fn not_found(message: impl Into<String>) -> Self {
         Self::new(ErrorCode::NotFound, message)
+    }
+
+    pub fn incomplete(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::Incomplete, message)
     }
 
     pub fn conflict(message: impl Into<String>) -> Self {

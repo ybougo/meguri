@@ -17,6 +17,7 @@ import {
 import { openInGitKraken, repoFetch, repoOp, repoStatus } from "$lib/ipc/git";
 import { findPresetCommands } from "$lib/ipc/pty";
 import { loadSettings, saveSettings } from "$lib/ipc/settings";
+import { isAppError } from "$lib/ipc/invoke";
 import type { SettingsBackend } from "$lib/state/preferences.svelte";
 import type { PresetCommandFinder } from "$lib/state/presetCommands";
 import type { WorkspaceBackend } from "$lib/state/workspace/backend";
@@ -42,5 +43,13 @@ export const presetCommandFinder: PresetCommandFinder = findPresetCommands;
 
 export const replaceBackend: ReplaceBackend = {
   read: (distro, path) => readTextFile(distro, path),
-  write: (distro, root, path, original, text) => replaceTextFile(distro, root, path, original, text),
+  write: async (distro, root, path, original, text) => {
+    try {
+      await replaceTextFile(distro, root, path, original, text);
+      return null;
+    } catch (e) {
+      if (isAppError(e, "incomplete")) return { incomplete: String(e) };
+      throw e;
+    }
+  },
 };

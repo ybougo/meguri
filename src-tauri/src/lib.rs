@@ -33,6 +33,7 @@ pub fn run() {
             files::read_text_file,
             files::write_text_file,
             files::replace_text_file,
+            files::real_path,
             files::file_mtime,
             files::list_dir,
             files::list_files,

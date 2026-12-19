@@ -3,4 +3,4 @@
 /**
  * エラーの種類
  */
-export type ErrorCode = "not_found" | "conflict" | "stale" | "other";
+export type ErrorCode = "not_found" | "conflict" | "stale" | "incomplete" | "other";

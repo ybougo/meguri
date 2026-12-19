@@ -38,6 +38,11 @@ export function replaceTextFile(distro: string, root: string, path: string, orig
   return call("replace_text_file", { distro, root, path, original, text });
 }
 
+/** シンボリックリンクをたどった先の WSL のパス（たどれなければ null） */
+export function realPath(distro: string, path: string): Promise<string | null> {
+  return call("real_path", { distro, path });
+}
+
 export function fileMtime(distro: string, path: string): Promise<number | null> {
   return call("file_mtime", { distro, path });
 }

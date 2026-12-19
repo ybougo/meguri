@@ -259,6 +259,19 @@ export class Workspaces {
     );
   }
 
+  /** 開いているどれかのワークスペースの、保存していない変更のあるファイルのパス（distro は名前で） */
+  unsavedPaths(distro: string): string[] {
+    return this.opened.flatMap(({ repos }) =>
+      repos.panes.flatMap((p) =>
+        p.docs.flatMap((d) =>
+          d.kind === "file" && d.dirty && repos.distroName(d.repoId) === distro
+            ? [d.path, ...(d.real ? [d.real] : [])]
+            : [],
+        ),
+      ),
+    );
+  }
+
   /** 開いているどれかのワークスペースで、保存していない変更のあるファイルか（distro は名前で） */
   hasUnsaved(distro: string, path: string): boolean {
     return this.opened.some(({ repos }) =>

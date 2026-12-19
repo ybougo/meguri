@@ -116,6 +116,21 @@ pub async fn replace_text_file(
     .await
 }
 
+/// シンボリックリンクをたどった先の WSL のパス（たどれない・WSL のパスに直せなければ None）。全文検索の置換で、リンク
+/// 経由で開いて編集中のファイルを見分けるのに使う
+#[tauri::command]
+pub async fn real_path(distro: String, path: String) -> Result<Option<String>, AppError> {
+    crate::system::blocking::blocking(move || {
+        let p = local_path(&distro, &path)?;
+        Ok(std::fs::canonicalize(p)
+            .ok()
+            .and_then(|r| meguri_core::path::from_windows(&r.to_string_lossy()))
+            .filter(|l| l.distro.as_deref().is_none_or(|d| d.eq_ignore_ascii_case(&distro)))
+            .map(|l| l.path))
+    })
+    .await
+}
+
 /// ファイルの最終更新（UNIX 時刻のミリ秒）。ないときは None。たどれないリンクはリンクそのものの最終更新
 #[tauri::command]
 pub async fn file_mtime(distro: String, path: String) -> Result<Option<u64>, AppError> {

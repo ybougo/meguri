@@ -41,7 +41,7 @@
     /** 検索の入力欄にフォーカスを移す（Ctrl+Shift+F のたびに増える） */
     searchFocus: number;
     /** 開いているどれかのワークスペースで、保存していない変更のあるファイルか（全文検索の置換で飛ばす） */
-    unsavedFile: (distro: string, path: string) => boolean;
+    unsavedFile: (distro: string, path: string) => Promise<boolean>;
     /** worktree で動いているターミナルの数（裏のワークスペースのものも含める） */
     countRunning: (repo: Repo, path: string) => number;
   }

@@ -128,10 +128,10 @@
    * ものでない（打ち終わるのを待っている・探している）ときはしない
    */
   /**
-   * 正規表現の検索は置き換えられない。検索（POSIX の拡張正規表現。いちばん長い一致）と置換（JavaScript。先に書いた
-   * ものの一致）で、一致する範囲が違うことがあるため（検索で見た範囲と違う所を置き換えないように）
+   * 正規表現の検索と、大文字と小文字を区別しない英数字以外（ß など）の検索は置き換えられない。検索（git grep・grep）と
+   * 置換（JavaScript）で、一致する範囲が違うことがあるため（検索で見た範囲と違う所を置き換えないように）
    */
-  const noReplace = $derived(view.regex);
+  const noReplace = $derived(view.regex || (!view.caseSensitive && /[^ -~]/.test(view.text)));
 
   async function replace(scope: { all: true } | { group: SearchGroup; file: SearchFile; line?: number }) {
     if (!pattern || view.replacing || view.busy || view.searched !== wanted || !wanted || noReplace) return;
@@ -340,9 +340,11 @@
       <div class="field replace">
         <input
           bind:value={view.replace}
-          placeholder={view.regex ? tr("正規表現の検索は置き換えられません") : tr("置き換える文字")}
+          placeholder={noReplace ? tr("この検索は置き換えられません") : tr("置き換える文字")}
           title={noReplace
-            ? tr("正規表現の検索は置き換えられません（検索と置換で一致する範囲が違うことがあるため）")
+            ? tr(
+                "正規表現の検索と、大文字と小文字を区別しない英数字以外の検索は置き換えられません（検索と置換で一致する範囲が違うことがあるため）",
+              )
             : ""}
           spellcheck="false"
           autocomplete="off"

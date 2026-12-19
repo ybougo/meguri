@@ -4,6 +4,7 @@
   import { pickDirectory, pinDefaultDistro, wslHome, type WslHome } from "$lib/ipc/folders";
   import { gitKrakenAvailable } from "$lib/ipc/git";
   import { openUrl as openInBrowser } from "$lib/ipc/browser";
+  import { realPath } from "$lib/ipc/files";
   import { killAllPtys } from "$lib/ipc/pty";
   import { onBeforeClose } from "$lib/ipc/window";
   import { onFileDrop, type FileDrop } from "$lib/ipc/drop";
@@ -201,6 +202,19 @@
     const target = hit && repos.shownTerminal(hit.paneId) ? hit : null;
     fileDropRect = d.kind === "over" && target ? target.rect : null;
     if (d.kind === "drop" && target) void repos.dropFiles(target.paneId, d.paths, () => !dialogOpen());
+  }
+
+  /**
+   * 開いているどれかのワークスペースで、保存していない変更のあるファイルか（全文検索の置換で飛ばす）。シンボリックリンク
+   * を OS がたどって開いたファイルも見分けるよう、リンクをたどった先のパスでも比べる
+   */
+  async function unsavedFile(distro: string, path: string): Promise<boolean> {
+    const dirty = workspaces.unsavedPaths(distro);
+    if (dirty.includes(path)) return true;
+    if (dirty.length === 0) return false;
+    const target = (await realPath(distro, path).catch(() => null)) ?? path;
+    const reals = await Promise.all(dirty.map((d) => realPath(distro, d).catch(() => null)));
+    return reals.some((r) => r === target);
   }
 
   /** 全文検索の入力欄にフォーカスを移す（Ctrl+Shift+F のたびに増やす） */
@@ -418,7 +432,7 @@
         agentCli={prefs.agentCli}
         onagentcli={(cli) => prefs.setAgentCli(cli)}
         {searchFocus}
-        unsavedFile={(distro, path) => workspaces.hasUnsaved(distro, path)}
+        {unsavedFile}
         countRunning={(repo, path) => workspaces.runningTerminals(repo, path, repos)}
         {now}
       />

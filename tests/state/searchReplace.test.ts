@@ -13,11 +13,12 @@ function backend(files: Record<string, string>, real: Record<string, string> = {
       lossy: false,
       real: real[path] ?? null,
     })),
-    write: vi.fn(async (_d: string, _root: string, path: string, original: string, text: string) => {
+    write: vi.fn<ReplaceBackend["write"]>(async (_d, _root, path, original, text) => {
       // 読んだ後にほかで書き換えられていれば書かない（本物はバックエンドで中身を比べる）
       if (files[path] !== original) throw new Error("conflict");
+      if (text.includes("!!")) return { incomplete: "書き込みの途中で失敗しました" };
       files[path] = text;
-      return 2;
+      return null;
     }),
   } satisfies ReplaceBackend;
 }
@@ -94,5 +95,17 @@ describe("全文検索の置換", () => {
     );
     expect(result.files).toBe(0);
     expect(files["/r/a.ts"]).toBe("foo\n");
+  });
+
+  it("書き始めた後に失敗したファイルは、飛ばしたものと分けて数える", async () => {
+    const files = { "/r/a.ts": "foo\n" };
+    const result = await replaceResults(
+      backend(files),
+      [{ distro: "U", root: "/r", files: [{ path: "a.ts", hits: [hit(1, "foo")] }] }],
+      /foo/gu,
+      "!!",
+      () => false,
+    );
+    expect(result).toMatchObject({ files: 0, skipped: [], incomplete: [{ path: "/r/a.ts" }] });
   });
 });
