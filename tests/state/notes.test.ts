@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { noteText, WorktreeNotes } from "$lib/state/repos.svelte";
 import { sendToAgent, type AgentHost } from "$lib/state/agentRequests";
+import type { TermTab } from "$lib/state/repos.svelte";
 import { lineNote, lineSummary, type LineRef } from "$lib/domain/agent";
 
 vi.mock("$lib/i18n/i18n.svelte", () => ({
@@ -67,6 +68,7 @@ describe("worktree のメモ", () => {
       agentTargets: vi.fn(() => ({ terms: [], preferred: null })),
       pasteToTerminal: vi.fn(() => true),
       startAgent: vi.fn<AgentHost["startAgent"]>(() => true),
+      notify: vi.fn(),
     } satisfies AgentHost;
     const prefs = { agentCli: "claude" as const, setAgentCli: vi.fn() };
     const text = lineNote(ref, "直して");
@@ -118,9 +120,25 @@ describe("worktree のメモ", () => {
       agentTargets: vi.fn(() => ({ terms: [], preferred: null })),
       pasteToTerminal: vi.fn(() => false),
       startAgent: vi.fn<AgentHost["startAgent"]>(() => false),
+      notify: vi.fn(),
     } satisfies AgentHost;
     const prefs = { agentCli: "claude" as const, setAgentCli: vi.fn() };
     expect(sendToAgent(host, prefs, 1, "/r", { text: "x", summary: "x" }, "term:5")).toBe(false);
     expect(sendToAgent(host, prefs, 1, "/r", { text: "x", summary: "x" }, "new:claude")).toBe(false);
+  });
+
+  it("指示を書いたのと別のディストリビューションで動くターミナルには貼らず、新しく起動するときはそのディストリビューションで開く", () => {
+    const term = { id: 5, distro: "Debian" } as unknown as TermTab;
+    const host = {
+      agentTargets: vi.fn(() => ({ terms: [term], preferred: null })),
+      pasteToTerminal: vi.fn(() => true),
+      startAgent: vi.fn<AgentHost["startAgent"]>(() => true),
+      notify: vi.fn(),
+    } satisfies AgentHost;
+    const prefs = { agentCli: "claude" as const, setAgentCli: vi.fn() };
+    expect(sendToAgent(host, prefs, 1, "/r", { text: "x", summary: "x" }, "term:5", "Ubuntu")).toBe(false);
+    expect(host.pasteToTerminal).not.toHaveBeenCalled();
+    sendToAgent(host, prefs, 1, "/r", { text: "x", summary: "x" }, "new:codex", "Ubuntu");
+    expect(host.startAgent.mock.lastCall?.[5]).toBe("Ubuntu");
   });
 });

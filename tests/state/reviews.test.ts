@@ -68,4 +68,14 @@ describe("レビューの途中の状態", () => {
     r.unmarkViewed(1, "/r", "constructor");
     expect(r.isViewed(1, "/r", "constructor")).toBe(false);
   });
+
+  it("問い合わせている間に付け直した見終わった印は、古い答えで外さない", () => {
+    const r = new Reviews();
+    r.markViewed(1, "/r", "a.ts", 100);
+    const marked = r.viewedFiles(1, "/r");
+    r.unmarkViewed(1, "/r", "a.ts");
+    r.markViewed(1, "/r", "a.ts", 200);
+    r.refreshViewed(1, "/r", ["a.ts"], new Map([["a.ts", 150]]), marked);
+    expect(r.isViewed(1, "/r", "a.ts")).toBe(true);
+  });
 });

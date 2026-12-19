@@ -525,4 +525,10 @@ export const english = {
     "Cannot ask to clean up a worktree or branch whose name contains control characters or line breaks: {0}",
   "ディストリビューションが分からないので、片付けを頼めません":
     "Cannot ask to clean up because the distribution is unknown",
+  "依頼が長すぎて CLI を起動できません。分けて送るか、ターミナルに貼ってください":
+    "The request is too long to start the CLI. Send it in parts or paste it into a terminal",
+  "送り先のターミナルは、指示を書いたのと別のディストリビューションで動いています":
+    "The target terminal runs in a different distribution from where the instructions were written",
+  "指示をためた後にディストリビューションが変わったので、送りませんでした":
+    "Not sent because the distribution changed after the instructions were queued",
 };

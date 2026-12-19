@@ -2,7 +2,7 @@ import { tr } from "$lib/i18n/i18n.svelte";
 import type { AgentStatus } from "$lib/domain/agentStatus";
 import type { DragSource } from "$lib/state/drag.svelte";
 import { insertPane, movePane, swapPanes, type Zone } from "$lib/domain/layout";
-import { AGENT_NAMES, resumeCommand, type AgentCli, type LineRef } from "$lib/domain/agent";
+import { AGENT_NAMES, fitsCommandLine, resumeCommand, type AgentCli, type LineRef } from "$lib/domain/agent";
 import type { TermTab, Pane, TermGroup, Repo, AgentNote } from "./types";
 import { WorkspacePanes } from "./panes";
 import { newId } from "./ids";
@@ -85,7 +85,8 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
 
   /** 選んだ行への指示をためる（変更の一覧から、後でまとめて送る） */
   queueReview(repoId: number, worktree: string, ref: LineRef, comment: string) {
-    const count = this.reviews.add(repoId, worktree, ref, comment);
+    const repo = this.find(repoId);
+    const count = this.reviews.add(repoId, worktree, ref, comment, (repo && this.noteRepo(repo)?.distro) ?? null);
     this.notify(tr("指示をためました（{0} 件）。変更の一覧からまとめて送れます", count));
   }
 
@@ -402,6 +403,11 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
     if (!repo || !focused || !this.layout) return false;
     // フォルダがなければ、区画を足す前に止める
     if (this.refuseMissing(repo, path)) return false;
+    // Windows のコマンドラインに入らない長さなら、開く前に止める（開いてから起動に失敗しないように）
+    if (!fitsCommandLine(command)) {
+      this.notify(tr("依頼が長すぎて CLI を起動できません。分けて送るか、ターミナルに貼ってください"), true);
+      return false;
+    }
     const showing = this.panes.filter((p) => p.repoId === repoId && p.path === path);
     let pane =
       [focused, ...showing].find((p) => showing.includes(p) && this.termsIn(p).length > 0) ??

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { agentCliOf, resumeCommand, reviewRequest, type LineRef } from "$lib/domain/agent";
+import { agentCliOf, fitsCommandLine, resumeCommand, reviewRequest, type LineRef } from "$lib/domain/agent";
 
 vi.mock("$lib/i18n/i18n.svelte", () => ({
   tr: (s: string, ...v: unknown[]) => s.replace(/\{(\d+)\}/g, (_, i) => String(v[Number(i)])),
@@ -34,5 +34,11 @@ describe("ためた指示をまとめた依頼", () => {
     expect(resumeCommand("claude", false)).toBe("claude --continue");
     expect(resumeCommand("codex", false)).toBe("codex resume --last");
     expect(resumeCommand("copilot", false)).toBe("copilot --resume");
+  });
+
+  it("起動コマンドが Windows のコマンドラインに入るかを、引用で増える分も数えて決める", () => {
+    expect(fitsCommandLine("a".repeat(28_000))).toBe(true);
+    expect(fitsCommandLine("a".repeat(28_001))).toBe(false);
+    expect(fitsCommandLine('"'.repeat(14_001))).toBe(false);
   });
 });

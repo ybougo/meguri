@@ -1347,6 +1347,23 @@ describe("リポジトリと区画", () => {
     expectConsistent(repos);
   });
 
+  it("最初のコミットの前の worktree のファイルも、その worktree のものとして指示をためられる", async () => {
+    vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(false));
+    await repos.open({ distro: null, path: "/r" });
+    expect(repos.worktreeOf(repos.list[0].id, "/r-x/new.txt")).toBe("/r-x");
+    expect(repos.worktreeOf(repos.list[0].id, "/r/a.txt")).toBe("/r");
+    expect(repos.worktreeOf(repos.list[0].id, "/elsewhere/a.txt")).toBeNull();
+  });
+
+  it("Windows のコマンドラインに入らない長さの依頼は、ターミナルを開く前に止める", async () => {
+    await repos.open({ distro: null, path: "/r" });
+    const repo = repos.list[0];
+    const before = repos.group(repo, "/r")!.terms.length;
+    expect(repos.startAgent(repo.id, "/r", "claude", `claude '${"x".repeat(30_000)}'`)).toBe(false);
+    expect(repos.group(repo, "/r")!.terms).toHaveLength(before);
+    expect(repos.notice).toMatchObject({ error: true });
+  });
+
   it("worktree の作成を頼んだら、一覧に出るまで消さないメモを入れ、出た後に一覧から消えたらメモも消す", async () => {
     repos.defaultDistro = "Ubuntu";
     vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(null));

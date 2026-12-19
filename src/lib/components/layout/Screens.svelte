@@ -77,7 +77,7 @@
             notePath={relPath(repos.fileWorktree(d, p), d.path)}
             onagent={(text, dest, summary) =>
               sendToAgent(repos, prefs, d.repoId, repos.fileWorktree(d, p), { text, summary }, dest)}
-            onqueue={repos.find(d.repoId)?.status?.kind === "repo"
+            onqueue={repos.worktreeOf(d.repoId, d.path) !== null
               ? (ref, comment) => repos.queueReview(d.repoId, repos.fileWorktree(d, p), ref, comment)
               : undefined}
             active={rect != null}

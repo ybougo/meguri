@@ -3,6 +3,8 @@ import type { LineRef, ReviewItem } from "$lib/domain/agent";
 /** ためておいた、選んだ行への指示 */
 export interface ReviewDraft extends ReviewItem {
   id: number;
+  /** ためたときのディストリビューション（送るときに同じか確かめる）。分からなければ null */
+  distro: string | null;
 }
 
 /** worktree を見分けるキー（ワークスペースの中のリポジトリの ID と worktree のパス） */
@@ -34,9 +36,9 @@ export class Reviews {
   }
 
   /** 指示をためる。ためた数を返す */
-  add(repoId: number, worktree: string, ref: LineRef, comment: string): number {
+  add(repoId: number, worktree: string, ref: LineRef, comment: string, distro: string | null = null): number {
     const k = key(repoId, worktree);
-    const list = [...(this.drafts[k] ?? []), { id: this.nextId++, ref, comment: comment.trim() }];
+    const list = [...(this.drafts[k] ?? []), { id: this.nextId++, ref, comment: comment.trim(), distro }];
     this.drafts[k] = list;
     return list.length;
   }
@@ -116,8 +118,17 @@ export class Reviews {
    * 印を付けたファイルのうち、更新時刻が印を付けたときと変わったもの（now は今の更新時刻）と、変更の一覧から消えたもの
    * （paths にないもの）の印を外す
    */
-  refreshViewed(repoId: number, worktree: string, paths: string[], now: Map<string, number | null>) {
-    for (const [path, mtime] of this.viewedFiles(repoId, worktree)) {
+  refreshViewed(
+    repoId: number,
+    worktree: string,
+    paths: string[],
+    now: Map<string, number | null>,
+    marked: [string, number | null][] = this.viewedFiles(repoId, worktree),
+  ) {
+    const marks = this.viewed[key(repoId, worktree)] ?? {};
+    for (const [path, mtime] of marked) {
+      // 問い合わせている間に付け直した印は、古い答えで外さない
+      if (!Object.hasOwn(marks, path) || marks[path] !== mtime) continue;
       const current = now.get(path);
       if (!paths.includes(path) || (current !== undefined && current !== mtime)) {
         this.unmarkViewed(repoId, worktree, path);

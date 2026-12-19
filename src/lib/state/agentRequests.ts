@@ -4,7 +4,7 @@ import type { Preferences } from "$lib/state/preferences.svelte";
 import { termLabel, type Repos } from "$lib/state/repos.svelte";
 
 /** 指示を送るのに使う Repos のところ */
-export type AgentHost = Pick<Repos, "agentTargets" | "pasteToTerminal" | "startAgent">;
+export type AgentHost = Pick<Repos, "agentTargets" | "pasteToTerminal" | "startAgent" | "notify">;
 
 /** 指示を送るのに使う設定のところ（最後に使った CLI） */
 export type AgentPreference = Pick<Preferences, "agentCli" | "setAgentCli">;
@@ -39,12 +39,22 @@ export function sendToAgent(
   worktree: string,
   { text, summary }: { text: string; summary: string },
   dest: string,
+  /** 指示を書いたときのディストリビューション。分かれば、ほかのディストリビューションで動く CLI には渡さない */
+  distro: string | null = null,
 ): boolean {
-  if (dest.startsWith("term:")) return repos.pasteToTerminal(Number(dest.slice(5)), text);
+  if (dest.startsWith("term:")) {
+    const termId = Number(dest.slice(5));
+    const term = repos.agentTargets(repoId, worktree).terms.find((t) => t.id === termId);
+    if (distro && term?.distro && term.distro !== distro) {
+      repos.notify(tr("送り先のターミナルは、指示を書いたのと別のディストリビューションで動いています"), true);
+      return false;
+    }
+    return repos.pasteToTerminal(termId, text);
+  }
   const cli = AGENT_CLIS.find((c) => `new:${c}` === dest);
   if (!cli) return false;
   prefs.setAgentCli(cli);
   // 新しく起動して頼んだときは、worktree のメモが空なら依頼の要約を入れる
   const note = { path: worktree, text: summary, mode: "ifEmpty" } as const;
-  return repos.startAgent(repoId, worktree, cli, agentCommand(cli, text), note);
+  return repos.startAgent(repoId, worktree, cli, agentCommand(cli, text), note, distro);
 }

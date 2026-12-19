@@ -40,6 +40,18 @@ export function resumeCommand(cli: AgentCli, several: boolean): string {
   }
 }
 
+/**
+ * 起動コマンドの長さの上限（UTF-16 の数）。Windows のコマンドラインは 32,767 文字までで、wsl.exe のほかの引数と、
+ * 引数に入れるときに増える `\` の分を残す
+ */
+const MAX_COMMAND_LINE = 28_000;
+
+/** 起動コマンドが Windows のコマンドラインに入るか（`"` と `\` は引数に入れるときに倍になるものとして数える） */
+export function fitsCommandLine(command: string): boolean {
+  const extra = (command.match(/["\\]/g) ?? []).length;
+  return command.length + extra <= MAX_COMMAND_LINE;
+}
+
 /** 依頼文に並べるファイルの数（多いときは残りを数だけ書く） */
 const MAX_FILES = 20;
 

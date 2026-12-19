@@ -187,15 +187,16 @@
 
   /** 見終わった印を付けたファイルのうち、印を付けた後に変わったもの・一覧から消えたものの印を外す */
   async function refreshViewed(t: ReturnType<typeof target>, list: Change[]) {
-    const marked = reviews.viewedFiles(t.repoId, t.root).map(([path]) => path);
+    const marked = reviews.viewedFiles(t.repoId, t.root);
     if (marked.length === 0) return;
-    const now = new Map(await Promise.all(marked.map(async (p) => [p, await mtimeOf(t, p)] as const)));
+    const now = new Map(await Promise.all(marked.map(async ([p]) => [p, await mtimeOf(t, p)] as const)));
     if (!sameTarget(t)) return;
     reviews.refreshViewed(
       t.repoId,
       t.root,
       list.map((c) => c.path),
       now,
+      marked,
     );
   }
 
@@ -218,7 +219,9 @@
     if (e.key !== "F7" || e.ctrlKey || e.altKey || e.metaKey) return;
     const at = e.target instanceof Element ? e.target : null;
     // ダイアログを開いている間も使わない（後ろの差分を切り替えないように）
-    if (at?.closest(".xterm, input, textarea, select") || document.querySelector("dialog[open]")) return;
+    if (at?.closest(".xterm, input, textarea, select, [contenteditable]") || document.querySelector("dialog[open]")) {
+      return;
+    }
     const openable = (changes ?? []).filter((c) => !c.display_only && !c.submodule);
     if (openable.length === 0) return;
     e.preventDefault();

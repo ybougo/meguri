@@ -195,7 +195,23 @@ export abstract class WorkspaceBase {
    * ファイルのパスで決める。git の worktree の外なら区画の worktree
    */
   fileWorktree(d: DocTab, p: Pane): string {
-    return this.headOf(d.repoId, d.path)?.worktree ?? p.path;
+    return this.worktreeOf(d.repoId, d.path) ?? p.path;
+  }
+
+  /**
+   * ファイルのある git の worktree のパス（worktree の中に別の worktree があれば、深いほう。最初のコミットの前で HEAD が
+   * なくても見る）。リポジトリのどの worktree の中でもなければ null
+   */
+  worktreeOf(repoId: number, path: string): string | null {
+    const repo = this.find(repoId);
+    if (repo?.status?.kind !== "repo") return null;
+    let found: string | null = null;
+    for (const w of repo.status.worktrees) {
+      const base = w.path.replace(/\/+$/, "");
+      if (w.bare || !path.startsWith(base + "/")) continue;
+      if (found === null || base.length > found.length) found = base;
+    }
+    return found;
   }
 
   /** 画面に出しているファイル・差分のタブ */
