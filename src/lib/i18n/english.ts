@@ -532,8 +532,6 @@ export const english = {
     "Failed while writing (the contents may have changed): {0}",
   "状態を取り直せないので、片付けを頼みませんでした: {0}":
     "Did not ask to clean up because the status could not be refreshed: {0}",
-  "(4) 私に確認した後や、削除のコマンド・片付けのスクリプトを動かす直前にも、もう一度 (0) と同じように確かめ、locked になっていないかも確かめてください。違っていたら止めて教えてください。":
-    "(4) After asking me, and right before running any removal command or cleanup script, check again as in (0), and also check that the worktree is not locked. If anything differs, stop and tell me.",
   "(5) 終わったら、何を消したかを短く教えてください。": "(5) When done, briefly tell me what you removed.",
   この検索は置き換えられません: "This search cannot be replaced",
   "正規表現・単語単位の検索と、大文字と小文字を区別しない英数字以外の検索は置き換えられません（検索と置換で一致する範囲が違うことがあるため）":
@@ -541,4 +539,6 @@ export const english = {
   "{0} ファイルは書き込みの途中で失敗し、中身が変わっているかもしれません":
     "{0} files failed while writing and may have changed",
   "{0} ファイルは飛ばしました": "{0} files skipped",
+  "(4) 私に確認した後にも、消すコマンドを動かす直前に、消すものごとに確かめ直してください: worktree を消す前は、git worktree list --porcelain でパス・branch・HEAD が JSON の値と同じで locked でないこと。branch を消す前は、refs/heads/<branch> が JSON の head と同じコミットを指していること（worktree を消した後なので、worktree の一覧には載っていなくてよい）。違っていたら止めて教えてください。":
+    "(4) Even after asking me, check again right before each removal command, for each thing you remove: before removing the worktree, that its path, branch, and HEAD in git worktree list --porcelain match the JSON values and it is not locked; before deleting the branch, that refs/heads/<branch> points to the same commit as the JSON head (it no longer needs to appear in the worktree list after the worktree is removed). If anything differs, stop and tell me.",
 };

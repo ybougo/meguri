@@ -1352,14 +1352,19 @@ describe("リポジトリと区画", () => {
     await repos.askToCleanUp(repo.id, { ...target, branch: "x\u2028y" }, "claude");
     expect(terms()).toBe(before);
     expect(repos.notice).toMatchObject({ error: true });
-    // 状態を取り直せなかったら（前の状態のままなので）頼まない
+    // 状態を取り直せなかったら（前の状態のままなので）頼まない（前の状態は照らし合わせが通るものにしておく）
+    vi.mocked(backend.repoStatus).mockResolvedValue(status());
+    await repos.refresh(repo.id);
     vi.mocked(backend.repoStatus).mockRejectedValueOnce(new Error("timeout"));
     await repos.askToCleanUp(repo.id, target, "claude");
     expect(terms()).toBe(before);
-    // ディストリビューションが分からなければ頼まない
-    vi.mocked(backend.repoStatus).mockResolvedValue(status());
+    // ディストリビューションの名前が分からなければ頼まない（ほかの条件はそろえておく）
+    vi.mocked(backend.repoStatus).mockResolvedValue(status({ distro: "" }));
+    repos.defaultDistro = null;
     await repos.askToCleanUp(repo.id, { ...target, distro: "" }, "claude");
     expect(terms()).toBe(before);
+    repos.defaultDistro = "Ubuntu";
+    vi.mocked(backend.repoStatus).mockResolvedValue(status());
     // 別のリポジトリ（共通の .git が違う）なら頼まない
     vi.mocked(backend.repoStatus).mockResolvedValue(status());
     await repos.askToCleanUp(repo.id, { ...target, commonDir: "/other/.git" }, "claude");

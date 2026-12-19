@@ -131,7 +131,6 @@ export function cleanupPrompt(repoPath: string, worktree: string, branch: string
     tr(
       "(0) 消す前に、git worktree list --porcelain でその worktree のパスと branch と HEAD が JSON の値と完全に同じかを確かめ、違えば何も消さずに教えてください。",
     ) +
-    (branch ? tr("worktree を消したら、その branch も消してください。") : "") +
     tr(
       "(1) 消す前に、その worktree の未コミットの変更（untracked を含む）、push していないコミット、その branch の stash を調べ、ひとつでもあれば、内容を挙げて消してよいかを私に確認してください。確認せずに消さないでください。",
     ) +
@@ -142,7 +141,7 @@ export function cleanupPrompt(repoPath: string, worktree: string, branch: string
       "(3) 手順がなければ git worktree remove で worktree を消し、git branch -d で branch を消してください（-D は使わず、消せなければ理由を教えてください）。",
     ) +
     tr(
-      "(4) 私に確認した後や、削除のコマンド・片付けのスクリプトを動かす直前にも、もう一度 (0) と同じように確かめ、locked になっていないかも確かめてください。違っていたら止めて教えてください。",
+      "(4) 私に確認した後にも、消すコマンドを動かす直前に、消すものごとに確かめ直してください: worktree を消す前は、git worktree list --porcelain でパス・branch・HEAD が JSON の値と同じで locked でないこと。branch を消す前は、refs/heads/<branch> が JSON の head と同じコミットを指していること（worktree を消した後なので、worktree の一覧には載っていなくてよい）。違っていたら止めて教えてください。",
     ) +
     tr("(5) 終わったら、何を消したかを短く教えてください。")
   );
