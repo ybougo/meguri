@@ -310,26 +310,25 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
     const found = this.termById(termId);
     const resume = found?.term.resume;
     if (!found || !resume) return;
-    found.term.resume = null;
+    const command = resumeCommand(resume.cli, resume.several);
+    const name = AGENT_NAMES[resume.cli];
     const pane = this.pane(found.term.pane);
-    if (pane) {
-      this.addTerminal(pane.id, resumeCommand(resume.cli, resume.several), AGENT_NAMES[resume.cli]);
-      this.focusPane(pane.id);
-    } else {
-      this.runInTerminal(
-        found.repo.id,
-        found.group.path,
-        resumeCommand(resume.cli, resume.several),
-        AGENT_NAMES[resume.cli],
-      );
-    }
+    // 開けたときだけ案内を消す（フォルダが消えていたときなどは残す）
+    const opened = pane
+      ? this.addTerminal(pane.id, command, name)
+      : this.runInTerminal(found.repo.id, found.group.path, command, name);
+    if (!opened) return;
+    if (pane) this.focusPane(pane.id);
+    found.term.resume = null;
     this.onchange();
   }
 
   /** 「前回の会話を続ける」を出さないようにする */
   dismissResume(termId: number) {
     const found = this.termById(termId);
-    if (found) found.term.resume = null;
+    if (!found) return;
+    found.term.resume = null;
+    this.onchange();
   }
 
   /** ターミナルが表から外れた */

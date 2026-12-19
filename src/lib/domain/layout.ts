@@ -221,6 +221,8 @@ export interface SavedPane {
    * ターミナルに「前回の会話を続ける」を出すのに使う。古い設定にはない
    */
   agents?: (string | null)[];
+  /** ターミナルごとの、CLI が動いていたディストリビューション（agents と同じ順。分からなければ null）。古い設定にはない */
+  agentDistros?: (string | null)[];
   /** 開いていたファイル・差分のタブ */
   docs?: SavedDoc[];
   /** 表に出していたファイル・差分のタブ（docs の添字）。null ならターミナル */

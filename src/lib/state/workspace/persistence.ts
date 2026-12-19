@@ -14,6 +14,12 @@ import { diffDoc, fileDoc } from "./documents";
 import { WorkspaceRepoActions } from "./repoActions";
 
 /** 保存する形（設定の repos・active・layout）と、そこからの開き直し */
+
+/**
+ * 区画ごとに開き直すターミナルの数の上限（壊れた設定で、たくさんのシェルを開かないように）。前回の会話を続けて足した
+ * ターミナルの分も残るよう、余裕を持たせる
+ */
+const MAX_RESTORED_TERMS = 16;
 export abstract class WorkspacePersistence extends WorkspaceRepoActions {
   /** 保存用の形 */
   entries(): { repos: RepoEntry[]; active: number | null; layout: SavedLayout | null } {
@@ -51,6 +57,10 @@ export abstract class WorkspacePersistence extends WorkspaceRepoActions {
             agents: this.termsIn(p)
               .filter((t) => !t.exited)
               .map((t) => t.cli ?? t.resume?.cli ?? null),
+            // CLI が動いていたディストリビューション（開き直したときに違えば、案内を出さない）
+            agentDistros: this.termsIn(p)
+              .filter((t) => !t.exited)
+              .map((t) => t.distro ?? t.resume?.distro ?? null),
             docs,
             activeDoc: active >= 0 ? active : null,
           },
@@ -110,7 +120,10 @@ export abstract class WorkspacePersistence extends WorkspaceRepoActions {
         const path = this.vanished(repo, home) ? this.mainPath(repo) : home;
         const pane = this.newPane(repo.id, path);
         // worktree が消えてメインの worktree で開くときは、前の会話を続ける案内を出さない（別の場所で動いていた会話のため）
-        shows.push({ pane, saved: path === home ? { ...saved, path } : { ...saved, path, agents: [] } });
+        shows.push({
+          pane,
+          saved: path === home ? { ...saved, path } : { ...saved, path, agents: [], agentDistros: [] },
+        });
         bySavedIndex.push(pane.id);
         return { kind: "pane", id: pane.id };
       }
@@ -144,10 +157,27 @@ export abstract class WorkspacePersistence extends WorkspaceRepoActions {
       const root = during ? appendNodeRight(restoredRoot, during) : restoredRoot;
       this.layout = root;
       for (const { pane, saved: sp } of shows) this.restorePane(pane, sp, repoAt);
+      this.settleResume();
       if (created.length === 0) this.focusPane(bySavedIndex[saved?.focused ?? 0] ?? paneIds(root)[0]);
     } else if (created.length === 0) {
       const repo = repoAt(active ?? 0) ?? this.list[0];
       if (repo) this.select(repo.id);
+    }
+  }
+
+  /**
+   * 同じ worktree で同じ CLI を前回複数動かしていたかを、開き直したすべての区画をまたいで決める（区画を分けていても、
+   * それぞれが最後の会話を開いて同じ会話にならないように。案内を 1 つ閉じても、残りが開く会話を変えないよう、ここで決める）
+   */
+  private settleResume() {
+    for (const repo of this.list) {
+      for (const group of repo.groups) {
+        for (const t of group.terms) {
+          if (!t.resume) continue;
+          const cli = t.resume.cli;
+          t.resume.several = group.terms.filter((u) => u.resume?.cli === cli).length > 1;
+        }
+      }
     }
   }
 
@@ -157,7 +187,7 @@ export abstract class WorkspacePersistence extends WorkspaceRepoActions {
    */
   protected restorePane(pane: Pane, saved: SavedPane, repoAt: (index: unknown) => Repo | undefined) {
     const docs = Array.isArray(saved.docs) ? saved.docs : [];
-    const terms = typeof saved.terms === "number" ? Math.min(Math.max(0, saved.terms), 8) : 0;
+    const terms = typeof saved.terms === "number" ? Math.min(Math.max(0, saved.terms), MAX_RESTORED_TERMS) : 0;
     this.show(pane, pane.repoId, saved.path, "never");
     // 古い設定（ターミナルの数がない）や、空になってしまう区画には 1 つ開く
     const open = Math.max(terms, docs.length === 0 ? 1 : 0);
@@ -166,11 +196,13 @@ export abstract class WorkspacePersistence extends WorkspaceRepoActions {
     // 前回エージェントを動かしていたターミナルに「前回の会話を続ける」を出す（保存したときのターミナルの順で対応させる）
     const agents = Array.isArray(saved.agents) ? saved.agents : [];
     const opened = this.termsIn(pane).slice(before);
-    const clis = opened.map((_, i) => AGENT_CLIS.find((c) => c === agents[i]) ?? null);
+    const distros = Array.isArray(saved.agentDistros) ? saved.agentDistros : [];
+    const here = this.distroName(pane.repoId);
     opened.forEach((t, i) => {
-      const cli = clis[i];
-      // 同じ CLI を複数動かしていたかは、開き直したときに決める（案内を 1 つ閉じても、残りが開く会話を変えないように）
-      t.resume = cli ? { cli, several: clis.filter((c) => c === cli).length > 1 } : null;
+      const cli = AGENT_CLIS.find((c) => c === agents[i]);
+      const was = typeof distros[i] === "string" ? distros[i] : null;
+      // 前と別のディストリビューションで開くときは出さない（別の会話の履歴を開いてしまうため）
+      t.resume = cli && (!was || !here || was === here) ? { cli, several: false, distro: was } : null;
     });
     /** 保存したタブの添字ごとの、開き直したタブ（開けなかったものは undefined） */
     const restored: (DocTab | undefined)[] = [];

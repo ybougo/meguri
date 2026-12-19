@@ -1273,7 +1273,7 @@ describe("リポジトリと区画", () => {
     await reopened.restore(saved.repos, saved.active, saved.layout);
     const group = reopened.list[0].groups[0];
     const terms = [...group.terms];
-    expect(terms.map((t) => t.resume)).toEqual([
+    expect(terms.map((t) => t.resume && { cli: t.resume.cli, several: t.resume.several })).toEqual([
       null,
       { cli: "claude", several: false },
       { cli: "codex", several: true },
@@ -1398,6 +1398,47 @@ describe("リポジトリと区画", () => {
     repos.splitPane(a.id, "right");
     repos.areaSize = () => ({ w: 1006, h: 400 });
     expect(repos.previewInsert(a.id, "right")).toEqual({ x: 254.5, y: 0, w: 248.5, h: 400 });
+  });
+
+  it("前回の会話の案内は、区画をまたいで同じ CLI の数を数え、別のディストリビューション・消えた worktree では出さない", async () => {
+    vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(false));
+    await repos.open({ distro: null, path: "/r" });
+    const repo = repos.list[0];
+    repos.startAgent(repo.id, "/r", "codex", "codex 'x'");
+    const first = repos.focusedPane!;
+    repos.splitPane(first.id, "right");
+    const second = repos.focusedPane!;
+    repos.addTerminal(second.id, "codex 'y'", "Codex CLI");
+    for (const t of repos.group(repo, "/r")!.terms) repos.setTermDistro(repo.id, "/r", t.id, "Ubuntu");
+    repos.selectWorktree(repo.id, "/r-x", true);
+    repos.startAgent(repo.id, "/r-x", "claude", "claude 'z'");
+    for (const t of repos.group(repo, "/r-x")!.terms) repos.setTermDistro(repo.id, "/r-x", t.id, "Ubuntu");
+    const saved = repos.entries();
+
+    // r-x は消え、メインの worktree で開き直す
+    const backend2 = fakeBackend();
+    vi.mocked(backend2.repoStatus).mockResolvedValue(withWorktree(null));
+    const reopened = new Repos(backend2);
+    reopened.defaultDistro = "Ubuntu";
+    await reopened.restore(saved.repos, saved.active, saved.layout);
+    const main = reopened.list[0].groups.find((g) => g.path === "/r")!;
+    const codex = main.terms.filter((t) => t.resume?.cli === "codex");
+    expect(codex).toHaveLength(2);
+    expect(codex.every((t) => t.resume?.several)).toBe(true);
+    expect(main.terms.some((t) => t.resume?.cli === "claude")).toBe(false);
+
+    // 別のディストリビューションで開き直すときは出さない
+    const other = new Repos(fakeBackend());
+    other.defaultDistro = "Debian";
+    await other.restore(saved.repos, saved.active, saved.layout);
+    expect(other.list[0].groups.flatMap((g) => g.terms).some((t) => t.resume)).toBe(false);
+
+    // 開けなかったときは案内を残す
+    const term = codex[0];
+    vi.mocked(backend2.repoStatus).mockResolvedValue({ kind: "no_dir" });
+    await reopened.refresh(reopened.list[0].id);
+    reopened.resumeAgent(term.id);
+    expect(term.resume).not.toBeNull();
   });
 
   it("worktree の作成を頼んだら、一覧に出るまで消さないメモを入れ、出た後に一覧から消えたらメモも消す", async () => {
