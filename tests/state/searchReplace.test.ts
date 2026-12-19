@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { replaceResults, type ReplaceBackend } from "$lib/state/searchReplace";
+import { replaceResults, unsavedChecker, type ReplaceBackend } from "$lib/state/searchReplace";
 
 vi.mock("$lib/i18n/i18n.svelte", () => ({ tr: (s: string) => s }));
 
@@ -107,5 +107,18 @@ describe("全文検索の置換", () => {
       () => false,
     );
     expect(result).toMatchObject({ files: 0, skipped: [], incomplete: [{ path: "/r/a.ts" }] });
+  });
+
+  it("保存していない変更は、リンクをたどった先でも見分け、調べている間に編集を始めたものも見分ける", async () => {
+    let dirty = ["/r/link.txt"];
+    const real = vi.fn(async (_d: string, p: string) => (p === "/r/link.txt" ? "/r/real.txt" : p));
+    const unsaved = unsavedChecker(() => dirty, real);
+    expect(await unsaved("U", "/r/real.txt")).toBe(true);
+    expect(await unsaved("U", "/r/other.txt")).toBe(false);
+    real.mockImplementationOnce(async (_d, p) => {
+      dirty = ["/r/link.txt", "/r/other.txt"];
+      return p;
+    });
+    expect(await unsaved("U", "/r/other.txt")).toBe(true);
   });
 });

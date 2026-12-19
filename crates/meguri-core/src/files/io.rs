@@ -130,7 +130,13 @@ pub fn replace_plain(
     if rel.components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
         return Err(outside());
     }
-    let expected = std::fs::canonicalize(root).map_err(|_| outside())?.join(rel);
+    // 探した worktree の場所もリンクでないこと（検索した後に worktree の場所がリンクに差し替えられて、別の場所を指すように
+    // なっても書かないように）
+    let real_root = std::fs::canonicalize(root).map_err(|_| outside())?;
+    if !same_path(&real_root, root) {
+        return Err(outside());
+    }
+    let expected = real_root.join(rel);
     let save_error = |e: io::Error| AppError::other(format!("保存できません: {e}"));
     let mut file = std::fs::File::options().read(true).write(true).open(path).map_err(save_error)?;
     if final_path(&file).as_ref() != Some(&expected) {
@@ -145,6 +151,11 @@ pub fn replace_plain(
     if current != original.as_bytes() {
         return Err(conflict());
     }
+    // 書く直前にも、開いたファイルが同じ場所にあるか確かめる（読んでいる間に名前を変えられたものに書かないように。
+    // これより後の短い間の変化は見分けられない）
+    if final_path(&file).as_ref() != Some(&expected) {
+        return Err(AppError::conflict("読んでいる間にファイルが動かされました"));
+    }
     use std::io::{Seek, SeekFrom};
     file.seek(SeekFrom::Start(0))
         .and_then(|_| file.write_all(text.as_bytes()))
@@ -155,6 +166,21 @@ pub fn replace_plain(
     drop(file);
     // 書き終えた後に最終更新を読めなくても、書き込みは終わっているので失敗にしない
     Ok(std::fs::metadata(path).map(|m| mtime_of(&m)).unwrap_or(0))
+}
+
+/// 2 つのパスが同じ場所を同じ名前で指すか（Windows では、UNC のサーバー名やディストリビューション名の大文字と小文字の
+/// 違いを同じとみなす）
+fn same_path(a: &Path, b: &Path) -> bool {
+    let (a, b) = (plain_path(a), plain_path(b));
+    if cfg!(windows) { a.eq_ignore_ascii_case(&b) } else { a == b }
+}
+
+/// パスを比べるための形（Windows の `\\?\UNC\` や `\\?\` の前置きを外し、区切りの違いをならす）
+fn plain_path(p: &Path) -> String {
+    let s = p.to_string_lossy();
+    let s = s.strip_prefix(r"\\?\UNC\").map(|rest| format!(r"\\{rest}")).unwrap_or_else(|| s.to_string());
+    let s = s.strip_prefix(r"\\?\").map(str::to_owned).unwrap_or(s);
+    s.trim_end_matches(['/', '\\']).to_owned()
 }
 
 /// 開いたファイルの実際の場所（Linux では /proc/self/fd から引く）。分からなければ None
@@ -198,6 +224,11 @@ mod tests {
         {
             std::os::unix::fs::symlink(&outside, dir.join("root/link.txt")).unwrap();
             assert!(replace_plain(&dir.join("root"), &dir.join("root/link.txt"), "foo", "x", opened_path).is_err());
+            // 探した worktree の場所そのものがリンクなら書かない
+            std::os::unix::fs::symlink(dir.join("root"), dir.join("root-link")).unwrap();
+            assert!(
+                replace_plain(&dir.join("root-link"), &dir.join("root-link/a.txt"), "b", "x", opened_path).is_err()
+            );
             // worktree の中の別のファイルを指すリンクも書かない（名前で指したファイルそのものだけ）
             std::os::unix::fs::symlink(&file, dir.join("root/alias.txt")).unwrap();
             assert!(replace_plain(&dir.join("root"), &dir.join("root/alias.txt"), "b", "x", opened_path).is_err());

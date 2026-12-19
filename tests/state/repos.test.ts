@@ -1291,7 +1291,11 @@ describe("リポジトリと区画", () => {
     vi.useFakeTimers();
     reopened.resumeAgent(terms[1].id);
     const started = group.terms.at(-1)!;
-    expect(started).toMatchObject({ command: "claude --continue", cli: "claude", presetName: "Claude Code" });
+    expect(started).toMatchObject({
+      command: "claude --continue || exit $?",
+      cli: "claude",
+      presetName: "Claude Code",
+    });
     // 動き出したと分かるまでは、元の案内を隠して残す（押した直後に閉じても保存される）
     expect(terms[1].resume).toMatchObject({ cli: "claude", pending: true });
     const pendingSave = reopened.entries();
@@ -1307,7 +1311,7 @@ describe("リポジトリと区画", () => {
     // 1 つを閉じても、残りが開く会話は変わらない（会話を選ぶ画面）
     reopened.dismissResume(terms[2].id);
     reopened.resumeAgent(terms[3].id);
-    expect(group.terms.at(-1)?.command).toBe("codex resume");
+    expect(group.terms.at(-1)?.command).toBe("codex resume || exit $?");
     const count = group.terms.length;
     reopened.resumeAgent(terms[0].id);
     expect(group.terms).toHaveLength(count);
@@ -1320,6 +1324,16 @@ describe("リポジトリと区画", () => {
     reopened.setTermDistro(reopened.list[0].id, "/r", failed.id, "Ubuntu");
     reopened.markExited(reopened.list[0].id, "/r", failed.id);
     expect(retry.resume).toMatchObject({ cli: "codex", pending: false });
+
+    // 動き出す前に手で閉じたときも、元の案内を戻す。押している間に保存しても、会話は 1 つと数える
+    reopened.resumeAgent(retry.id);
+    const closing = group.terms.at(-1)!;
+    reopened.setTermDistro(reopened.list[0].id, "/r", closing.id, "Ubuntu");
+    const midway = reopened.entries();
+    const midwayPane = midway.layout?.root && "pane" in midway.layout.root ? midway.layout.root.pane : null;
+    expect(midwayPane?.agents?.filter((a) => a === "codex")).toHaveLength(2);
+    reopened.closeTerminal(closing.id);
+    expect(retry.resume?.pending).toBe(false);
 
     // ディストリビューションが分からないときは出さない
     const unknown = new Repos(fakeBackend());
@@ -1521,6 +1535,21 @@ describe("リポジトリと区画", () => {
     expect(kept.pane).toBe(b.id);
     expect(repos.pane(b.id)?.activeTermId).toBe(kept.id);
     expectConsistent(repos);
+  });
+
+  it("会話を選ぶ画面にするかは、同じ worktree のほかの区画のターミナルも数えて保存する", async () => {
+    await repos.open({ distro: null, path: "/r" });
+    const repo = repos.list[0];
+    const a = repos.focusedPane!;
+    repos.addTerminal(a.id, "codex 'x'", "Codex CLI");
+    repos.splitPane(a.id, "right");
+    const b = repos.focusedPane!;
+    repos.addTerminal(b.id, "codex 'y'", "Codex CLI");
+    const saved = repos.entries();
+    const root = saved.layout?.root;
+    const panes = root && "children" in root ? root.children.map((c) => ("pane" in c ? c.pane : null)) : [];
+    for (const p of panes) expect(p?.agentSeveral?.[p.agents?.indexOf("codex") ?? -1]).toBe(true);
+    expect(repo.groups[0].terms.length).toBeGreaterThan(2);
   });
 
   it("worktree の作成を頼んだら、一覧に出るまで消さないメモを入れ、出た後に一覧から消えたらメモも消す", async () => {

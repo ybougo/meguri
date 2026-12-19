@@ -60,7 +60,12 @@ export abstract class WorkspacePersistence extends WorkspaceRepoActions {
         const active = saved.findIndex((d) => d.id === p.activeDocId);
         const all = this.termsIn(p).filter((t) => !t.exited);
         const live = keptTerms(all);
-        const cliOf = (t: TermTab) => t.cli ?? t.resume?.cli ?? null;
+        // 前回の会話を続けて開き、まだ動き出したと分からないターミナルは数えない（元の案内のほうを残す）
+        const cliOf = (t: TermTab) => (t.resumeFrom !== null ? null : (t.cli ?? t.resume?.cli ?? null));
+        // 会話を選ぶ画面にするかは、同じ worktree のすべての区画のターミナルで数える（上限で残さなかったものも）
+        const repoOfPane = this.find(p.repoId);
+        const group = repoOfPane ? this.group(repoOfPane, p.path) : undefined;
+        const sameWorktree = (group?.terms ?? all).filter((t) => !t.exited);
         return {
           pane: {
             repo,
@@ -75,7 +80,7 @@ export abstract class WorkspacePersistence extends WorkspaceRepoActions {
             agentSeveral: live.map(
               (t) =>
                 (t.resume?.several ?? false) ||
-                all.filter((u) => cliOf(u) !== null && cliOf(u) === cliOf(t)).length > 1,
+                sameWorktree.filter((u) => cliOf(u) !== null && cliOf(u) === cliOf(t)).length > 1,
             ),
             docs,
             activeDoc: active >= 0 ? active : null,

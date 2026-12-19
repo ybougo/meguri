@@ -102,3 +102,28 @@ export async function replaceResults(
   }
   return result;
 }
+
+/**
+ * 保存していない変更のあるファイルかを確かめる関数を作る（全文検索の置換で飛ばす）。unsavedPaths は、開いているすべての
+ * ワークスペースの、保存していない変更のあるファイルのパス（シンボリックリンクをたどって開いたものはリンク先も）。
+ * OS がたどれるリンクで開いたファイルも見分けるよう、たどった先のパス（realPath）でも比べる。調べている間に編集を
+ * 始めたものも見分けるよう、一覧が変わっていたら調べ直す
+ */
+export function unsavedChecker(
+  unsavedPaths: (distro: string) => string[],
+  realPath: (distro: string, path: string) => Promise<string | null>,
+): (distro: string, path: string) => Promise<boolean> {
+  const check = async (distro: string, path: string): Promise<boolean> => {
+    const dirty = unsavedPaths(distro);
+    if (dirty.includes(path)) return true;
+    if (dirty.length === 0) return false;
+    const resolve = (p: string) => realPath(distro, p).catch(() => null);
+    const target = (await resolve(path)) ?? path;
+    const reals = await Promise.all(dirty.map(resolve));
+    if (reals.some((r) => r === target)) return true;
+    const now = unsavedPaths(distro);
+    if (now.includes(path)) return true;
+    return now.join("\0") === dirty.join("\0") ? false : check(distro, path);
+  };
+  return check;
+}

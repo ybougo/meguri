@@ -1,10 +1,9 @@
 import type { SearchHit } from "$lib/ipc/bindings/SearchHit";
 
 /**
- * 置き換えに使う正規表現。検索（git grep・grep の文字どおりの検索）と同じ所に一致するものだけを作る: 正規表現の検索、
- * 単語単位の検索、大文字と小文字を区別しない英数字以外の文字を含む検索は、一致する範囲が検索と違うことがあるので
- * 作らない（null）。大文字と小文字を区別しないときは、英字ごとに [aA] のように書き、Unicode の大文字小文字の対応
- * （K と Kelvin の記号など）を使わない
+ * 置き換えに使う正規表現。検索（git grep・grep の文字どおりの検索）と同じ所に一致すると言えるものだけを作る: 大文字と
+ * 小文字を区別する、文字どおりの、単語単位でない検索。それ以外は、一致する範囲が検索と違うことがある（大文字と小文字を
+ * 区別しない grep は、ſ を s と、K（Kelvin の記号）を k と同じに見るなど）ので作らない（null）
  */
 export function replacePattern(query: {
   text: string;
@@ -12,13 +11,8 @@ export function replacePattern(query: {
   whole_word: boolean;
   case_sensitive: boolean;
 }): RegExp | null {
-  if (!query.text || query.regex || query.whole_word) return null;
-  if (!query.case_sensitive && /[^ -~]/.test(query.text)) return null;
-  const source = Array.from(query.text, (c) => {
-    if (!query.case_sensitive && /[a-z]/i.test(c)) return `[${c.toLowerCase()}${c.toUpperCase()}]`;
-    return c.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&");
-  }).join("");
-  return new RegExp(source, "g");
+  if (!query.text || query.regex || query.whole_word || !query.case_sensitive) return null;
+  return new RegExp(query.text.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&"), "g");
 }
 
 /** 1 つのファイルを置き換えた結果 */
@@ -31,9 +25,15 @@ export type ReplaceOutcome =
   /** 置き換えるものがない（検索と同じ規則で探しても、一致がなかった） */
   | { kind: "none" };
 
-/** 行の終わりの改行（\n か \r\n）を除いた中身 */
-function body(line: string): string {
-  return line.replace(/\r?\n$/, "");
+/**
+ * 行の中身と行の終わり。検索の結果と同じく、改行（\n）と、その前の CR を 1 つだけ除く（CR が増えていたら、検索の
+ * 結果と違うものとして見分けるように）
+ */
+function splitLine(line: string): { body: string; ending: string } {
+  const nl = line.endsWith("\n") ? "\n" : "";
+  const rest = nl ? line.slice(0, -1) : line;
+  const cr = rest.endsWith("\r") ? "\r" : "";
+  return { body: cr ? rest.slice(0, -1) : rest, ending: cr + nl };
 }
 
 /**
@@ -56,12 +56,9 @@ export function replaceInText(
     const i = hit.line - 1;
     const line = lines[i];
     if (line === undefined) return { kind: "changed" };
-    const current = body(line);
-    if (current !== hit.text && current.replace(/\r$/, "") !== hit.text.replace(/\r$/, "")) {
-      return { kind: "changed" };
-    }
+    const { body: current, ending } = splitLine(line);
+    if (current !== hit.text) return { kind: "changed" };
     if (only !== undefined && hit.line !== only) continue;
-    const ending = line.slice(current.length);
     const replaced = current.replace(new RegExp(pattern.source, pattern.flags), (match: string) => {
       if (match.length === 0) return match;
       count++;

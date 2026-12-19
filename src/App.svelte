@@ -23,6 +23,7 @@
   import { tabMenuItems, type PaneTab } from "$lib/state/tabMenu";
   import { paneMenuItems } from "$lib/state/paneMenu";
   import { closeDoc } from "$lib/state/closing";
+  import { unsavedChecker } from "$lib/state/searchReplace";
   import { confirmRequest } from "$lib/state/confirm.svelte";
   import { drag } from "$lib/state/drag.svelte";
   import { setDiffMode } from "$lib/components/document/DiffView.svelte";
@@ -204,22 +205,8 @@
     if (d.kind === "drop" && target) void repos.dropFiles(target.paneId, d.paths, () => !dialogOpen());
   }
 
-  /**
-   * 開いているどれかのワークスペースで、保存していない変更のあるファイルか（全文検索の置換で飛ばす）。シンボリックリンク
-   * を OS がたどって開いたファイルも見分けるよう、リンクをたどった先のパスでも比べる
-   */
-  async function unsavedFile(distro: string, path: string): Promise<boolean> {
-    const dirty = workspaces.unsavedPaths(distro);
-    if (dirty.includes(path)) return true;
-    if (dirty.length === 0) return false;
-    const target = (await realPath(distro, path).catch(() => null)) ?? path;
-    const reals = await Promise.all(dirty.map((d) => realPath(distro, d).catch(() => null)));
-    if (reals.some((r) => r === target)) return true;
-    // パスを調べている間に編集を始めたものも見る（未保存の一覧が変わっていれば、調べ直す）
-    const now = workspaces.unsavedPaths(distro);
-    if (now.includes(path)) return true;
-    return now.join("\0") === dirty.join("\0") ? false : unsavedFile(distro, path);
-  }
+  /** 開いているどれかのワークスペースで、保存していない変更のあるファイルか（全文検索の置換で飛ばす） */
+  const unsavedFile = unsavedChecker((distro) => workspaces.unsavedPaths(distro), realPath);
 
   /** 全文検索の入力欄にフォーカスを移す（Ctrl+Shift+F のたびに増やす） */
   let searchFocus = $state(0);

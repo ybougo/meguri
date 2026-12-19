@@ -31,9 +31,9 @@ describe("ためた指示をまとめた依頼", () => {
     expect(agentCliOf("  copilot -i 'x'")).toBe("copilot");
     expect(agentCliOf("npm run dev")).toBeNull();
     expect(agentCliOf(null)).toBeNull();
-    expect(resumeCommand("claude", false)).toBe("claude --continue");
-    expect(resumeCommand("codex", false)).toBe("codex resume --last");
-    expect(resumeCommand("copilot", false)).toBe("copilot --resume");
+    expect(resumeCommand("claude", false)).toBe("claude --continue || exit $?");
+    expect(resumeCommand("codex", false)).toBe("codex resume --last || exit $?");
+    expect(resumeCommand("copilot", false)).toBe("copilot --resume || exit $?");
   });
 
   it("起動コマンドが Windows のコマンドラインに入るかを、引用で増える分も数えて決める", () => {

@@ -6,7 +6,7 @@ const hit = (line: number, text: string, clipped = false) => ({ line, text, clip
 describe("全文検索の置換", () => {
   it("一致した行だけを文字どおりに置き換え、ほかの行と改行はそのまま残す", () => {
     const text = "foo bar\r\nfoo\nkeep foo\n";
-    const r = replaceInText(text, [hit(1, "foo bar\r"), hit(2, "foo")], /foo/gu, "$1");
+    const r = replaceInText(text, [hit(1, "foo bar"), hit(2, "foo")], /foo/gu, "$1");
     expect(r).toEqual({ kind: "ok", text: "$1 bar\r\n$1\nkeep foo\n", count: 2 });
   });
 
@@ -27,16 +27,19 @@ describe("全文検索の置換", () => {
     expect(replaceInText("bar\n", [hit(1, "bar")], /foo/gu, "x")).toEqual({ kind: "none" });
   });
 
-  it("置き換えに使う正規表現は、検索と同じ所に一致すると言えるときだけ作る", () => {
+  it("置き換えに使う正規表現は、大文字と小文字を区別する文字どおりの、単語単位でない検索だけで作る", () => {
     const q = (text: string, over = {}) => ({ text, regex: false, whole_word: false, case_sensitive: true, ...over });
     expect(replacePattern(q("a.b"))?.test("axb")).toBe(false);
     expect(replacePattern(q("a.b"))?.test("a.b")).toBe(true);
-    // 大文字と小文字を区別しないときも、Unicode の対応（Kelvin の記号）は使わない
-    const k = replacePattern(q("k", { case_sensitive: false }))!;
-    expect("K k \u212a".replace(k, "x")).toBe("x x \u212a");
+    expect(replacePattern(q("ß"))?.test("ß")).toBe(true);
+    // 大文字と小文字を区別しない grep は ſ を s と同じに見るので、置き換えない
+    expect(replacePattern(q("s", { case_sensitive: false }))).toBeNull();
     expect(replacePattern(q("a", { regex: true }))).toBeNull();
     expect(replacePattern(q("a", { whole_word: true }))).toBeNull();
-    expect(replacePattern(q("ß", { case_sensitive: false }))).toBeNull();
-    expect(replacePattern(q("ß"))?.test("ß")).toBe(true);
+  });
+
+  it("行の終わりの CR が増えていたら、検索した後に書き換えられたものとして置き換えない", () => {
+    expect(replaceInText("foo\r\r\n", [hit(1, "foo")], /foo/gu, "x")).toEqual({ kind: "changed" });
+    expect(replaceInText("foo\r\n", [hit(1, "foo")], /foo/gu, "x")).toEqual({ kind: "ok", text: "x\r\n", count: 1 });
   });
 });

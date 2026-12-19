@@ -169,6 +169,8 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
   closeTerminal(termId: number) {
     const found = this.termById(termId);
     if (!found) return;
+    // 前回の会話を続けて開いたターミナルを、動き出す前に閉じたら、元の案内を戻す
+    this.restoreResume(found.term);
     const { group, term } = found;
     const pane = this.pane(term.pane);
     const before = pane ? this.termsIn(pane) : [];
@@ -352,6 +354,16 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
     this.onchange();
   }
 
+  /** 前回の会話を続けて開いたターミナルが、動き出す前に終わった・閉じられたので、元の案内を戻す */
+  private restoreResume(t: TermTab) {
+    const origin = t.resumeFrom !== null ? this.termById(t.resumeFrom) : undefined;
+    t.resumeFrom = null;
+    if (origin?.term.resume?.pending) {
+      origin.term.resume.pending = false;
+      this.onchange();
+    }
+  }
+
   /** 前回の会話を続けて開いたターミナルが動き出したので、元の案内を消す */
   private settleResumed(t: TermTab) {
     const origin = t.resumeFrom !== null ? this.termById(t.resumeFrom) : undefined;
@@ -387,8 +399,11 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
     // 作業場所を開けずに終わることがあるので、開いただけでは決めない）
     if (t.resumeFrom !== null) {
       const tab = t;
+      const id = tab.id;
       setTimeout(() => {
-        if (!tab.exited) this.settleResumed(tab);
+        // 閉じた・終わったターミナルでは決めない（閉じたときに案内は戻してある）
+        const still = this.termById(id)?.term;
+        if (still && !still.exited) this.settleResumed(still);
       }, RESUME_SETTLE_MS);
     }
     // 動いているディストリビューションも保存する（前回の会話を続ける案内に使う）
@@ -404,12 +419,7 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
     t.exited = true;
     t.agent = false;
     // 前回の会話を続けようとして、動き出す前に終わったら、元の案内を戻す
-    const origin = t.resumeFrom !== null ? this.termById(t.resumeFrom) : undefined;
-    t.resumeFrom = null;
-    if (origin?.term.resume?.pending) {
-      origin.term.resume.pending = false;
-      this.onchange();
-    }
+    this.restoreResume(t);
   }
 
   /**

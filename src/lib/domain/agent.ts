@@ -28,6 +28,11 @@ export function agentCliOf(command: string | null): AgentCli | null {
  * 会話を選ぶ画面を開く（どのターミナルがどの会話かは分からないため）
  */
 export function resumeCommand(cli: AgentCli, several: boolean): string {
+  // 失敗したら（CLI がない・続ける会話がないなど）シェルも閉じる（ターミナルが終わったことで、案内を戻せるように）
+  return `${resumeInvocation(cli, several)} || exit $?`;
+}
+
+function resumeInvocation(cli: AgentCli, several: boolean): string {
   // claude --continue と codex resume --last は、起動したフォルダの最後の会話を開く
   switch (cli) {
     case "claude":

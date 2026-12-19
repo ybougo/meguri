@@ -543,10 +543,7 @@ describe("ワークスペース", () => {
     first.setDocReal(doc.id, "/a/real.txt");
     first.setDocDirty(doc.id, true);
     workspaces.create();
-    expect(workspaces.hasUnsaved("Ubuntu", "/a/real.txt")).toBe(true);
-    expect(workspaces.hasUnsaved("Ubuntu", "/a/link.txt")).toBe(true);
-    expect(workspaces.hasUnsaved("Ubuntu", "/a/other.txt")).toBe(false);
-    expect(workspaces.hasUnsaved("Debian", "/a/real.txt")).toBe(false);
+    expect(workspaces.unsavedPaths("Debian")).toEqual([]);
     expect(workspaces.unsavedPaths("Ubuntu")).toEqual(["/a/link.txt", "/a/real.txt"]);
   });
 
