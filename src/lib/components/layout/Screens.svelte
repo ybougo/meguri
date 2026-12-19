@@ -28,6 +28,8 @@
   function queueTarget(d: DocTab, p: Pane): { repoId: number; worktree: string } | null {
     const inside = repos.worktreeOf(d.repoId, d.path);
     if (inside !== null) return { repoId: d.repoId, worktree: inside };
+    // 区画と別のディストリビューションのファイルはためない（区画の CLI に、別の場所のファイルの中身を渡さないように）
+    if (repos.distroName(d.repoId) !== repos.distroName(p.repoId)) return null;
     return repos.find(p.repoId)?.status?.kind === "repo" ? { repoId: p.repoId, worktree: p.path } : null;
   }
 </script>

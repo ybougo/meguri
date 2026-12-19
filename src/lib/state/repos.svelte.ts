@@ -13,6 +13,6 @@ export type { WorkspaceBackend } from "./workspace/backend";
 export type { CleanupTarget } from "./workspace/repoActions";
 export * from "./workspace/labels";
 export { WorktreeNotes, noteText, type NoteRepo } from "./workspace/notes.svelte";
-export { Reviews, type ReviewDraft } from "./workspace/reviews.svelte";
+export { Reviews, type ReviewDraft, type ViewedMark } from "./workspace/reviews.svelte";
 
 export class Repos extends WorkspacePersistence {}

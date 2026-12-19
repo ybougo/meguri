@@ -22,7 +22,9 @@
   let comment = $state("");
   /** 自分で選んだ送り先。選んでいない・その送り先がなくなったら、候補の最初に選ぶものに従う */
   let chosen = $state<string | null>(null);
-  const dest = $derived(chosen !== null && targets.options.some((o) => o.value === chosen) ? chosen : targets.initial);
+  /** 選んだ送り先（ターミナル）が閉じてなくなった。別の送り先に替えて送らないよう、選び直すまで送れなくする */
+  const lost = $derived(chosen !== null && !targets.options.some((o) => o.value === chosen));
+  const dest = $derived(chosen !== null && !lost ? chosen : targets.initial);
   /** 新しく起動するときは、依頼文を渡してすぐ動き出す（貼るときは Enter を押さない） */
   const starts = $derived(dest.startsWith("new:"));
   let input: HTMLTextAreaElement;
@@ -30,7 +32,7 @@
   onMount(() => input.focus());
 
   function send() {
-    if (comment.trim()) onsend(comment, dest);
+    if (comment.trim() && !lost) onsend(comment, dest);
   }
 
   function queue() {
@@ -64,12 +66,13 @@
       : tr("エージェントへの指示（Enter で送る・Shift+Enter で改行・Esc でやめる）")}
     spellcheck="false"
     onkeydown={onKeydown}></textarea>
-  <select value={dest} title={tr("送り先")} onchange={(e) => (chosen = e.currentTarget.value)}>
+  <select value={lost ? "" : dest} title={tr("送り先")} onchange={(e) => (chosen = e.currentTarget.value)}>
+    {#if lost}<option value="" disabled>{tr("選んだターミナルが閉じました。選び直してください")}</option>{/if}
     {#each targets.options as o (o.value)}<option value={o.value}>{o.label}</option>{/each}
   </select>
   <button
     class="send"
-    disabled={!comment.trim()}
+    disabled={!comment.trim() || lost}
     title={starts
       ? tr("新しいターミナルでエージェントを起動し、この指示を渡します")
       : tr("入力欄に貼ります（Enter は押しません）")}

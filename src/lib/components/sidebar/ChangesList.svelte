@@ -6,7 +6,7 @@
   import { filtersOffText } from "$lib/state/repos.svelte";
   import { AGENT_CLIS, type AgentCli } from "$lib/domain/agent";
   import { fileMtime, gitBranchChanges, gitChanges, type Change } from "$lib/ipc/files";
-  import type { Reviews } from "$lib/state/repos.svelte";
+  import type { Reviews, ViewedMark } from "$lib/state/repos.svelte";
   import { changeKindLabel, discardQuestion, type ChangesScope, type DiffBase } from "$lib/domain/changes";
   import { joinPath, splitPath } from "$lib/domain/paths";
   import type { MenuItem } from "$lib/domain/menu";
@@ -107,6 +107,8 @@
     const at = root;
     const sc = scope;
     const shown = target();
+    // 一覧を取る前の印（取っている間に付け直した印を、古い一覧で外さないように）
+    const markedBefore = reviews.viewedFiles(shown.repoId, shown.root);
     try {
       // HEAD との差は、届いた時点で反映する（stash・conflict の操作はこちらで決めるので、分岐点との差の
       // 応答待ちや失敗に巻き込まない）
@@ -138,7 +140,7 @@
         changes = list;
       }
       error = "";
-      await refreshViewed(shown, list);
+      await refreshViewed(shown, list, markedBefore);
     } catch (e) {
       error = String(e);
     }
@@ -186,8 +188,7 @@
   }
 
   /** 見終わった印を付けたファイルのうち、印を付けた後に変わったもの・一覧から消えたものの印を外す */
-  async function refreshViewed(t: ReturnType<typeof target>, list: Change[]) {
-    const marked = reviews.viewedFiles(t.repoId, t.root);
+  async function refreshViewed(t: ReturnType<typeof target>, list: Change[], marked: [string, ViewedMark][]) {
     if (marked.length === 0) return;
     const now = new Map(await Promise.all(marked.map(async ([p]) => [p, await mtimeOf(t, p)] as const)));
     if (!sameTarget(t)) return;
