@@ -33,6 +33,11 @@ export interface TermTab {
   lastOutput: number | null;
   /** シェルを動かしているディストリビューション（開いたときに決まる）。分からなければ null */
   distro: string | null;
+  /**
+   * 開くときに使うディストリビューション（リポジトリが既定のものを指していても、これで開く。片付けの依頼のように、状態を
+   * 取ったディストリビューションで動かしたいとき）。リポジトリのものに従うなら null
+   */
+  pinnedDistro: string | null;
   /** 動かしているエージェントの CLI（起動プリセット・依頼・「前回の会話を続ける」で起動したもの）。分からなければ null */
   cli: AgentCli | null;
   /**

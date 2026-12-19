@@ -36,6 +36,8 @@ export interface BranchMenuContext {
   oncreateworktree?: (branch: string, remote: string | null) => void;
   /** 片付けを頼む CLI（最後に選んだもの）。なければ片付けの項目を出さない */
   agentCli?: AgentCli;
+  /** worktree で動いているターミナルの数（裏のワークスペースのものも含める）。なければこのワークスペースの分だけ数える */
+  countRunning?: (path: string) => number;
 }
 
 /** worktree のブランチで作った stash（新しい順。detached HEAD なら detached で作ったもの） */
@@ -174,7 +176,7 @@ function noteItem(ctx: BranchMenuContext, path: string, label: string): MenuItem
 /** branch が既定のブランチにマージ済みか・上流が消えたか（片付けてよい印） */
 export function cleanupMarks(repo: Repo, branch: string | null): { merged: boolean; gone: boolean } {
   const b = branch && repo.status?.kind === "repo" ? repo.status.branches.find((x) => x.name === branch) : undefined;
-  return { merged: !!b?.merged, gone: !!b?.upstream_gone };
+  return { merged: !!b?.merged, gone: !!b?.remote_gone };
 }
 
 /**
@@ -184,7 +186,8 @@ export function cleanupMarks(repo: Repo, branch: string | null): { merged: boole
 export async function askCleanUp(ctx: BranchMenuContext, w: Worktree) {
   const cli = ctx.agentCli;
   if (!cli) return;
-  const running = ctx.repos.group(ctx.repo, w.path)?.terms.filter((t) => !t.exited).length ?? 0;
+  const running =
+    ctx.countRunning?.(w.path) ?? ctx.repos.group(ctx.repo, w.path)?.terms.filter((t) => !t.exited).length ?? 0;
   if (running > 0) {
     const message = tr(
       "「{0}」で動いているターミナルが {1} 個あります。閉じずに、片付けを {2} に頼みますか？\n（片付けが終わると、そのターミナルの作業場所はなくなります）",
@@ -194,12 +197,15 @@ export async function askCleanUp(ctx: BranchMenuContext, w: Worktree) {
     );
     if (!(await askConfirm(message, { ok: tr("頼む") }))) return;
   }
-  ctx.repos.askToCleanUp(ctx.repo.id, w.path, w.branch, cli);
+  ctx.repos.askToCleanUp(ctx.repo.id, { path: w.path, branch: w.branch, head: w.head }, cli);
 }
 
-/** 片付けを AI に頼む項目（メインの worktree と、フォルダのないものには出さない） */
+/**
+ * 片付けを AI に頼む項目（メインの worktree と、フォルダのないもの、locked のものには出さない。locked は消さないよう
+ * 守っている印で、外付けのドライブが外れてフォルダがなくても prunable にならないため）
+ */
 function cleanupItem(ctx: BranchMenuContext, w: Worktree): MenuItem[] {
-  if (!ctx.agentCli || w.is_main || w.bare) return [];
+  if (!ctx.agentCli || w.is_main || w.bare || w.locked) return [];
   const { merged, gone } = cleanupMarks(ctx.repo, w.branch);
   const why = merged ? tr("マージ済み") : gone ? tr("上流が消えた") : "";
   return [

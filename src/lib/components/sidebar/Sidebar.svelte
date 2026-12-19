@@ -42,8 +42,11 @@
     searchFocus: number;
     /** 開いているどれかのワークスペースで、保存していない変更のあるファイルか（全文検索の置換で飛ばす） */
     unsavedFile: (distro: string, path: string) => boolean;
+    /** worktree で動いているターミナルの数（裏のワークスペースのものも含める） */
+    countRunning: (repo: Repo, path: string) => number;
   }
-  let { repos, repo, mode, onmode, onhide, now, agentCli, onagentcli, searchFocus, unsavedFile }: Props = $props();
+  let { repos, repo, mode, onmode, onhide, now, agentCli, onagentcli, searchFocus, unsavedFile, countRunning }: Props =
+    $props();
 
   let menu = $state<MenuState | null>(null);
   /** worktree を作るダイアログ（最初に入れておく branch 名）。閉じていれば null */
@@ -199,10 +202,11 @@
       onmenu={openMenu}
       oncreateworktree={(branch, remote) => (creating = { repo, branch, remote })}
       {agentCli}
+      {countRunning}
       bind:view={branchView}
     />
   {:else}
-    <WorktreeList {repos} {repo} {now} onmenu={openMenu} menuOpen={menu !== null} {agentCli} />
+    <WorktreeList {repos} {repo} {now} onmenu={openMenu} menuOpen={menu !== null} {agentCli} {countRunning} />
   {/if}
 </aside>
 

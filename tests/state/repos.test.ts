@@ -1303,15 +1303,24 @@ describe("リポジトリと区画", () => {
   });
 
   it("worktree の片付けは、メインの worktree の新しいターミナルで CLI を起動して頼む（メインの worktree は頼まない）", async () => {
-    vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(false));
+    vi.mocked(backend.repoStatus).mockResolvedValue({ ...withWorktree(false), distro: "Ubuntu" } as RepoStatus);
     await repos.open({ distro: null, path: "/r" });
     const repo = repos.list[0];
     const before = repos.group(repo, "/r")!.terms.length;
-    repos.askToCleanUp(repo.id, "/r", "main", "claude");
+    const target = { path: "/r-x", branch: "x", head: null };
+    repos.askToCleanUp(repo.id, { path: "/r", branch: "main", head: null }, "claude");
     expect(repos.group(repo, "/r")!.terms).toHaveLength(before);
-    repos.askToCleanUp(repo.id, "/r-x", "x", "claude");
+    // 確かめている間に worktree が変わっていたら頼まない
+    repos.askToCleanUp(repo.id, { ...target, branch: "other" }, "claude");
+    expect(repos.notice).toMatchObject({ error: true });
+    // 制御文字を含む名前は頼まない
+    repos.askToCleanUp(repo.id, { ...target, branch: "x\u2028y" }, "claude");
+    expect(repos.group(repo, "/r")!.terms).toHaveLength(before);
+    repos.askToCleanUp(repo.id, target, "claude");
     const agent = repos.group(repo, "/r")!.terms.at(-1)!;
     expect(agent.presetName).toBe("Claude Code");
+    // 状態を取ったディストリビューションで開く（既定を切り替えても、別のディストリビューションで消さない）
+    expect(agent.pinnedDistro).toBe("Ubuntu");
     expect(agent.command).toContain("/r-x");
     expect(agent.command).toContain("git branch -d");
     expect(repos.notice).toMatchObject({ error: false });

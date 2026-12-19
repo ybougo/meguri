@@ -239,6 +239,26 @@ export class Workspaces {
     target.workspace.repos?.jumpToTerminal(target.term.id);
   }
 
+  /**
+   * 同じリポジトリ（ディストリビューションと共通の .git）の worktree で動いているターミナルの数（開いているすべての
+   * ワークスペースの分）
+   */
+  runningTerminals(repo: Repo, path: string, repos: Repos): number {
+    const key = repos.noteRepo(repo);
+    if (!key) return repos.group(repo, path)?.terms.filter((t) => !t.exited).length ?? 0;
+    return this.opened.reduce(
+      (n, w) =>
+        n +
+        w.repos.list
+          .filter((r) => {
+            const k = w.repos.noteRepo(r);
+            return k?.distro === key.distro && k.commonDir === key.commonDir;
+          })
+          .reduce((m, r) => m + (w.repos.group(r, path)?.terms.filter((t) => !t.exited).length ?? 0), 0),
+      0,
+    );
+  }
+
   /** 開いているどれかのワークスペースで、保存していない変更のあるファイルか（distro は名前で） */
   hasUnsaved(distro: string, path: string): boolean {
     return this.opened.some(({ repos }) =>

@@ -25,8 +25,10 @@
     menuOpen: boolean;
     /** 片付けを頼む CLI（最後に選んだもの） */
     agentCli: AgentCli;
+    /** worktree で動いているターミナルの数（裏のワークスペースのものも含める） */
+    countRunning: (repo: Repo, path: string) => number;
   }
-  let { repos, repo, now, onmenu, menuOpen, agentCli }: Props = $props();
+  let { repos, repo, now, onmenu, menuOpen, agentCli, countRunning }: Props = $props();
 
   const items = $derived(worktreeItems(repo));
 
@@ -59,7 +61,13 @@
     if (hold.key(e.key)) repos.holdWorktreeOrder(repo.id, false);
   }
 
-  const ctx: BranchMenuContext = $derived({ repos, repo, now, agentCli });
+  const ctx: BranchMenuContext = $derived({
+    repos,
+    repo,
+    now,
+    agentCli,
+    countRunning: (path: string) => countRunning(repo, path),
+  });
 
   /** worktree で動いているターミナルの数と、いちばん急ぎの状態 */
   function terminalsOf(path: string) {

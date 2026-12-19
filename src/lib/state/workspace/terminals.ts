@@ -371,8 +371,15 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
    * 依頼文を渡してエージェントを起動する（{@link runInTerminal}）。タブには CLI の名前を出す。note はシェルが開いたら書く
    * worktree のメモ。起動できたら true
    */
-  startAgent(repoId: number, path: string, cli: AgentCli, command: string, note: AgentNote | null = null): boolean {
-    return this.runInTerminal(repoId, path, command, AGENT_NAMES[cli], note);
+  startAgent(
+    repoId: number,
+    path: string,
+    cli: AgentCli,
+    command: string,
+    note: AgentNote | null = null,
+    distro: string | null = null,
+  ): boolean {
+    return this.runInTerminal(repoId, path, command, AGENT_NAMES[cli], note, distro);
   }
 
   /**
@@ -382,7 +389,14 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
    * 画面を描くまでの間、長いコマンドが見えてしまう）。タブには `name` を出す。
    * ターミナルを開けたら true（フォルダがないときなどは false。呼び出し元は、そのときに成功を知らせない）
    */
-  runInTerminal(repoId: number, path: string, command: string, name: string, note: AgentNote | null = null): boolean {
+  runInTerminal(
+    repoId: number,
+    path: string,
+    command: string,
+    name: string,
+    note: AgentNote | null = null,
+    distro: string | null = null,
+  ): boolean {
     const focused = this.focusedPane;
     const repo = this.find(repoId);
     if (!repo || !focused || !this.layout) return false;
@@ -397,7 +411,7 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
       this.insertNear(focused.id, pane);
       this.show(pane, repoId, path, "never");
     }
-    if (!this.addTerminal(pane.id, command, name)) return false;
+    if (!this.addTerminal(pane.id, command, name, distro)) return false;
     const opened = this.termsIn(pane).find((t) => t.id === pane.activeTermId);
     if (opened && note) opened.note = this.numberNote(repoId, note);
     this.focusPane(pane.id);

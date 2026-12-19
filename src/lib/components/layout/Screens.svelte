@@ -34,7 +34,7 @@
         <PaneSlot {rect} onactivate={() => repos.focusPane(t.pane)}>
           <Terminal
             cwd={g.path}
-            distro={r.distro}
+            distro={t.pinnedDistro ?? r.distro}
             active={rect != null}
             focused={rect != null && t.pane === repos.focusedPaneId}
             focusRequest={t.focusRequest}

@@ -110,6 +110,7 @@ describe("左の一覧のメニュー", () => {
       commit: w.commit,
       worktree: "/r",
       merged: false,
+      remote_gone: false,
     };
     const current = labels(branchMenuItems(ctx, b, w));
     expect(current.slice(0, 2)).toEqual(["pull（2 個取り込む）", "reset（origin/main に合わせる）"]);
@@ -235,7 +236,15 @@ describe("左の一覧のメニュー", () => {
     const r = repo(w);
     if (r.status?.kind === "repo") {
       r.status.branches = [
-        { name: "feat", upstream: null, upstream_gone: true, commit: null, worktree: "/r-x", merged: true },
+        {
+          name: "feat",
+          upstream: null,
+          upstream_gone: true,
+          commit: null,
+          worktree: "/r-x",
+          merged: true,
+          remote_gone: true,
+        },
       ];
     }
     expect(cleanupMarks(r, "feat")).toEqual({ merged: true, gone: true });
@@ -247,7 +256,9 @@ describe("左の一覧のメニュー", () => {
     const item = find(items, "片付けを AI に頼む");
     expect(item).toMatchObject({ danger: true, hint: "マージ済み · codex" });
     item.action();
-    await vi.waitFor(() => expect(repos.askToCleanUp).toHaveBeenCalledWith(1, "/r-x", "feat", "codex"));
+    await vi.waitFor(() =>
+      expect(repos.askToCleanUp).toHaveBeenCalledWith(1, { path: "/r-x", branch: "feat", head: w.head }, "codex"),
+    );
 
     // メインの worktree と、CLI が分からないときは出さない
     const main = worktree();
@@ -276,6 +287,24 @@ describe("左の一覧のメニュー", () => {
     const again = askCleanUp({ repos, repo: repo(w), now: 0, agentCli: "claude" }, w);
     answerConfirm(true);
     await again;
-    expect(repos.askToCleanUp).toHaveBeenCalledWith(1, "/r-x", "feat", "claude");
+    expect(repos.askToCleanUp).toHaveBeenCalledWith(1, { path: "/r-x", branch: "feat", head: w.head }, "claude");
+  });
+
+  it("locked の worktree には片付けの項目を出さず、裏のワークスペースのターミナルも数えて確かめる", async () => {
+    const locked = worktree({ path: "/r-x", is_main: false, branch: "feat", locked: true });
+    const repos = host();
+    const items = labels(
+      worktreeMenuItems(
+        { repos, repo: repo(locked), now: 0, agentCli: "codex" },
+        { path: "/r-x", wt: locked, missing: false },
+      ),
+    );
+    expect(items).not.toContain("片付けを AI に頼む…");
+    const w = worktree({ path: "/r-x", is_main: false, branch: "feat" });
+    const asking = askCleanUp({ repos, repo: repo(w), now: 0, agentCli: "claude", countRunning: () => 2 }, w);
+    expect(confirmRequest()?.message).toContain("2");
+    answerConfirm(false);
+    await asking;
+    expect(repos.askToCleanUp).not.toHaveBeenCalled();
   });
 });

@@ -181,12 +181,29 @@ export abstract class WorkspaceRepoActions extends WorkspaceDocuments {
    * CLI を起動し、依頼文を渡す（アプリは git を動かさない。消すと戻せないので、変更が残っていれば利用者に確かめるよう
    * 依頼文に書く）。起動できたときだけ、頼んだことを知らせる
    */
-  askToCleanUp(repoId: number, worktree: string, branch: string | null, cli: AgentCli) {
+  askToCleanUp(repoId: number, target: { path: string; branch: string | null; head: string | null }, cli: AgentCli) {
     const repo = this.find(repoId);
-    if (!repo || worktree === repo.path) return;
-    const command = agentCommand(cli, cleanupPrompt(repo.path, worktree, branch));
-    if (!this.startAgent(repoId, repo.path, cli, command)) return;
-    this.notify(tr("{0} に worktree の片付けを頼みました: {1}", cli, worktree));
+    if (!repo || repo.status?.kind !== "repo" || target.path === repo.path) return;
+    // 確かめている間に worktree が変わっていたら（作り直された・branch を切り替えた・コミットした）頼まない
+    const now = repo.status.worktrees.find((w) => w.path === target.path);
+    if (!now || now.branch !== target.branch || now.head !== target.head) {
+      this.notify(tr("確かめている間に worktree が変わったので、片付けを頼みませんでした: {0}", target.path), true);
+      return;
+    }
+    // 起動コマンドでは制御文字と行の区切りを空白にするので、そのような名前では別の worktree・branch を指してしまう
+    if (/[\p{Cc}\u2028\u2029]/u.test(`${target.path}${target.branch ?? ""}`)) {
+      this.notify(tr("制御文字や改行を含む名前の worktree・branch は、片付けを頼めません: {0}", target.path), true);
+      return;
+    }
+    // 状態を取ったディストリビューションで動かす（既定を切り替えていても、別のディストリビューションの同じパスを消さない）
+    const distro = repo.status.distro || repo.distro;
+    if (!distro) {
+      this.notify(tr("ディストリビューションが分からないので、片付けを頼めません"), true);
+      return;
+    }
+    const command = agentCommand(cli, cleanupPrompt(repo.path, target.path, target.branch));
+    if (!this.startAgent(repoId, repo.path, cli, command, null, distro)) return;
+    this.notify(tr("{0} に worktree の片付けを頼みました: {1}", cli, target.path));
   }
 
   /** worktree で git の操作をして、結果を知らせる */

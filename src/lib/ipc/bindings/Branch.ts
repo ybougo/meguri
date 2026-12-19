@@ -14,4 +14,8 @@ worktree: string | null,
 /**
  * 既定のブランチにマージ済み（既定のブランチと同じコミットを指すものは含めない）
  */
-merged: boolean, };
+merged: boolean, 
+/**
+ * 上流にしていた remote のブランチが消えた（上流が手元のブランチのときは含めない）
+ */
+remote_gone: boolean, };

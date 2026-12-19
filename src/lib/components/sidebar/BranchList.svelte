@@ -45,15 +45,34 @@
     oncreateworktree: (branch: string, remote: string | null) => void;
     /** 片付けを頼む CLI（最後に選んだもの） */
     agentCli: AgentCli;
+    /** worktree で動いているターミナルの数（裏のワークスペースのものも含める） */
+    countRunning: (repo: Repo, path: string) => number;
     /** 絞り込みと欄の開閉（bind: で渡す） */
     view: BranchListView;
   }
-  let { repos, repo, current, now, onmenu, oncreateworktree, agentCli, view = $bindable() }: Props = $props();
+  let {
+    repos,
+    repo,
+    current,
+    now,
+    onmenu,
+    oncreateworktree,
+    agentCli,
+    countRunning,
+    view = $bindable(),
+  }: Props = $props();
 
   let filterInput = $state<HTMLInputElement>();
   const REMOTE_LIMIT = 30;
 
-  const ctx: BranchMenuContext = $derived({ repos, repo, now, oncreateworktree, agentCli });
+  const ctx: BranchMenuContext = $derived({
+    repos,
+    repo,
+    now,
+    oncreateworktree,
+    agentCli,
+    countRunning: (path: string) => countRunning(repo, path),
+  });
 
   /** 手元のブランチ。今いるブランチを先頭に、ほかは新しいコミットの順 */
   const branches = $derived.by(() => {

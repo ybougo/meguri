@@ -235,7 +235,12 @@ export abstract class WorkspacePanes extends WorkspaceStatus {
    * 開かずに知らせる（ない場所を `wsl.exe --cd` に渡さないように。シェルを作るのはここだけなので、
    * ボタン・キー・起動プリセット・指示の依頼のどれから開いても同じように止まる）
    */
-  addTerminal(paneId: number | null, command: string | null = null, presetName: string | null = null): boolean {
+  addTerminal(
+    paneId: number | null,
+    command: string | null = null,
+    presetName: string | null = null,
+    pinnedDistro: string | null = null,
+  ): boolean {
     const pane = this.pane(paneId);
     const repo = pane && this.find(pane.repoId);
     if (!pane || !repo) return false;
@@ -256,6 +261,7 @@ export abstract class WorkspacePanes extends WorkspaceStatus {
       unread: false,
       lastOutput: null,
       distro: null,
+      pinnedDistro,
       cli: agentCliOf(command),
       resume: null,
       hidden: 0,

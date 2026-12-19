@@ -519,4 +519,10 @@ export const english = {
   シンボリックリンク: "is a symbolic link",
   "正規表現の | を含む検索は置き換えられません（検索と置換で一致する範囲が違うことがあるため）":
     "Searches with | in a regular expression cannot be replaced (search and replace may match different ranges)",
+  "確かめている間に worktree が変わったので、片付けを頼みませんでした: {0}":
+    "Did not ask to clean up because the worktree changed while confirming: {0}",
+  "制御文字や改行を含む名前の worktree・branch は、片付けを頼めません: {0}":
+    "Cannot ask to clean up a worktree or branch whose name contains control characters or line breaks: {0}",
+  "ディストリビューションが分からないので、片付けを頼めません":
+    "Cannot ask to clean up because the distribution is unknown",
 };
