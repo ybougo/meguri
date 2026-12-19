@@ -1288,13 +1288,22 @@ describe("リポジトリと区画", () => {
     expect(againPane?.agents).toEqual([null, "claude", "codex", "codex"]);
 
     // 開き直したシェルには打ち込まず、新しいターミナルで起動する
+    vi.useFakeTimers();
     reopened.resumeAgent(terms[1].id);
-    expect(group.terms.at(-1)).toMatchObject({
-      command: "claude --continue",
-      cli: "claude",
-      presetName: "Claude Code",
-    });
+    const started = group.terms.at(-1)!;
+    expect(started).toMatchObject({ command: "claude --continue", cli: "claude", presetName: "Claude Code" });
+    // 動き出したと分かるまでは、元の案内を隠して残す（押した直後に閉じても保存される）
+    expect(terms[1].resume).toMatchObject({ cli: "claude", pending: true });
+    const pendingSave = reopened.entries();
+    const pendingPane =
+      pendingSave.layout?.root && "pane" in pendingSave.layout.root ? pendingSave.layout.root.pane : null;
+    expect(pendingPane?.agents?.[1]).toBe("claude");
+    // シェルを開いてもすぐには決めず、しばらく終わらなければ動き出したとみなす
+    reopened.setTermDistro(reopened.list[0].id, "/r", started.id, "Ubuntu");
+    expect(terms[1].resume).not.toBeNull();
+    vi.advanceTimersByTime(15_000);
     expect(terms[1].resume).toBeNull();
+    vi.useRealTimers();
     // 1 つを閉じても、残りが開く会話は変わらない（会話を選ぶ画面）
     reopened.dismissResume(terms[2].id);
     reopened.resumeAgent(terms[3].id);
@@ -1302,15 +1311,15 @@ describe("リポジトリと区画", () => {
     const count = group.terms.length;
     reopened.resumeAgent(terms[0].id);
     expect(group.terms).toHaveLength(count);
-    // シェルを開けなかった（開く前に終わった）ら、元の案内を戻す
+    // 動き出す前に終わった（シェルを開いた後で wsl.exe が終わったときも）ら、元の案内を戻す
     const retry = terms[2];
-    reopened.dismissResume(retry.id);
     retry.resume = { cli: "codex", several: true, distro: "Ubuntu" };
     reopened.resumeAgent(retry.id);
     const failed = group.terms.at(-1)!;
-    expect(retry.resume).toBeNull();
+    expect(retry.resume?.pending).toBe(true);
+    reopened.setTermDistro(reopened.list[0].id, "/r", failed.id, "Ubuntu");
     reopened.markExited(reopened.list[0].id, "/r", failed.id);
-    expect(retry.resume).toMatchObject({ cli: "codex" });
+    expect(retry.resume).toMatchObject({ cli: "codex", pending: false });
 
     // ディストリビューションが分からないときは出さない
     const unknown = new Repos(fakeBackend());

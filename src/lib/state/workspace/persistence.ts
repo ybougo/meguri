@@ -58,18 +58,25 @@ export abstract class WorkspacePersistence extends WorkspaceRepoActions {
               };
         });
         const active = saved.findIndex((d) => d.id === p.activeDocId);
-        const live = keptTerms(this.termsIn(p).filter((t) => !t.exited));
+        const all = this.termsIn(p).filter((t) => !t.exited);
+        const live = keptTerms(all);
+        const cliOf = (t: TermTab) => t.cli ?? t.resume?.cli ?? null;
         return {
           pane: {
             repo,
             path: p.path,
             terms: live.length,
             // 「前回の会話を続ける」を押さずに閉じても、次に開き直したときにまた出す
-            agents: live.map((t) => t.cli ?? t.resume?.cli ?? null),
+            agents: live.map(cliOf),
             // CLI が動いていたディストリビューション（開き直したときに違えば、案内を出さない）
             agentDistros: live.map((t) => t.distro ?? t.resume?.distro ?? null),
             // 会話を選ぶ画面を開くか（押さずに持ち越した案内は、前に決めたものを残す）
-            agentSeveral: live.map((t) => t.resume?.several ?? false),
+            // 上限で残さなかったものも数える（残したものが、残さなかった会話を最後の会話として開かないように）
+            agentSeveral: live.map(
+              (t) =>
+                (t.resume?.several ?? false) ||
+                all.filter((u) => cliOf(u) !== null && cliOf(u) === cliOf(t)).length > 1,
+            ),
             docs,
             activeDoc: active >= 0 ? active : null,
           },

@@ -60,7 +60,7 @@
             onexit={() => repos.markExited(r.id, g.path, t.id)}
             onopen={(distro) => repos.setTermDistro(r.id, g.path, t.id, distro)}
             onhide={() => repos.markHidden(r.id, g.path, t.id)}
-            resumeLabel={t.resume && !t.exited ? AGENT_NAMES[t.resume.cli] : null}
+            resumeLabel={t.resume && !t.resume.pending && !t.exited ? AGENT_NAMES[t.resume.cli] : null}
             onresume={() => repos.resumeAgent(t.id)}
             ondismissresume={() => repos.dismissResume(t.id)}
             startupCommand={t.command}

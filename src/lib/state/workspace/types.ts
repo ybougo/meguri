@@ -17,6 +17,17 @@ export interface AgentNote {
   seq?: number;
 }
 
+/** 「前回の会話を続ける」の案内 */
+export interface ResumeOffer {
+  cli: AgentCli;
+  /** 会話を選ぶ画面を開く（前回、同じ worktree で同じ CLI を複数動かしていた） */
+  several: boolean;
+  /** CLI が動いていたディストリビューション */
+  distro: string | null;
+  /** 押して、新しいターミナルが動き出すのを待っている（案内は出さないが、動き出したと分かるまで残して保存する） */
+  pending?: boolean;
+}
+
 /** worktree の中の 1 つのターミナル */
 export interface TermTab {
   id: number;
@@ -44,9 +55,12 @@ export interface TermTab {
    * 前回この位置のターミナルで動かしていた CLI（開き直したときに「前回の会話を続ける」を出す）。several は、前回同じ
    * worktree で同じ CLI を複数動かしていた（開き直したときに決める）。出さなければ null
    */
-  resume: { cli: AgentCli; several: boolean; distro: string | null } | null;
-  /** 「前回の会話を続ける」で開いたとき、案内を出していたターミナルとその案内（シェルを開けなかったら案内を戻す） */
-  resumeFrom: { termId: number; resume: { cli: AgentCli; several: boolean; distro: string | null } } | null;
+  resume: ResumeOffer | null;
+  /**
+   * 「前回の会話を続ける」で開いたターミナルなら、案内を出していたターミナル（動き出したと分かるまで、元の案内を
+   * 残しておき、開けなかったら戻すため）
+   */
+  resumeFrom: number | null;
   /** 表から外れた回数（ファイルのドロップで、パスを直している間に一度でも外れたら貼らないために数える） */
   hidden: number;
   /**

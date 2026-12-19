@@ -7,6 +7,9 @@ import type { TermTab, Pane, TermGroup, Repo, AgentNote } from "./types";
 import { WorkspacePanes } from "./panes";
 import { newId } from "./ids";
 
+/** 前回の会話を続けて開いたターミナルが、シェルを開いてからこれだけ終わらなければ、動き出したとみなす */
+const RESUME_SETTLE_MS = 15_000;
+
 /** 見ていないときに知らせる状態（こちらが何かするのを待っている・終わった） */
 const ALERT_STATES = new Set<AgentStatus["state"]>(["blocked", "error", "done"]);
 
@@ -317,6 +320,8 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
     const before = t.status?.state;
     t.status = status;
     if (status) t.agent = true;
+    // 状態を知らせてきたら、前回の会話を続けた CLI が動き出している
+    if (status && t.resumeFrom !== null) this.settleResumed(t);
     // 入力待ち・エラー・完了に変わったら、見ていなければ知らせる（同じ状態のままなら知らせ直さない）
     if (status && ALERT_STATES.has(status.state) && status.state !== before) this.backend.alertUnseen();
   }
@@ -329,22 +334,32 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
   resumeAgent(termId: number) {
     const found = this.termById(termId);
     const resume = found?.term.resume;
-    if (!found || !resume) return;
+    if (!found || !resume || resume.pending) return;
     const command = resumeCommand(resume.cli, resume.several);
     const name = AGENT_NAMES[resume.cli];
     const pane = this.pane(found.term.pane);
-    // 開けたときだけ案内を消す（フォルダが消えていたときなどは残す）
+    // 開けたときだけ進める（フォルダが消えていたときなどは案内を残す）
     const opened = pane
       ? this.addTerminal(pane.id, command, name)
       : this.runInTerminal(found.repo.id, found.group.path, command, name);
     if (!opened) return;
     if (pane) this.focusPane(pane.id);
-    // 開いたターミナルに、案内を戻す先を覚えておく（シェルを開けなかったときに、元の案内から試し直せるように）
+    // 新しいターミナルが動き出したと分かるまで、元の案内は隠して残す（アプリを閉じても保存され、開けなければ戻す）
     const addedId = this.focusedPane?.activeTermId;
     const added = addedId != null ? this.termById(addedId)?.term : undefined;
-    if (added && added !== found.term) added.resumeFrom = { termId: found.term.id, resume };
-    found.term.resume = null;
+    if (added && added !== found.term) added.resumeFrom = found.term.id;
+    resume.pending = true;
     this.onchange();
+  }
+
+  /** 前回の会話を続けて開いたターミナルが動き出したので、元の案内を消す */
+  private settleResumed(t: TermTab) {
+    const origin = t.resumeFrom !== null ? this.termById(t.resumeFrom) : undefined;
+    t.resumeFrom = null;
+    if (origin?.term.resume?.pending) {
+      origin.term.resume = null;
+      this.onchange();
+    }
   }
 
   /** 「前回の会話を続ける」を出さないようにする */
@@ -368,7 +383,14 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
     if (!t || !repo) return;
     const changed = t.distro !== distro;
     t.distro = distro;
-    t.resumeFrom = null;
+    // 前回の会話を続けて開いたターミナルは、シェルを開いてしばらく終わらなければ動き出したとみなす（wsl.exe は開いた後で
+    // 作業場所を開けずに終わることがあるので、開いただけでは決めない）
+    if (t.resumeFrom !== null) {
+      const tab = t;
+      setTimeout(() => {
+        if (!tab.exited) this.settleResumed(tab);
+      }, RESUME_SETTLE_MS);
+    }
     // 動いているディストリビューションも保存する（前回の会話を続ける案内に使う）
     if (changed) this.onchange();
     const note = t.note;
@@ -381,12 +403,11 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
     if (!t) return;
     t.exited = true;
     t.agent = false;
-    // 前回の会話を続けようとして、シェルを開けなかった（開く前に終わった）ら、元の案内を戻す
-    const from = t.resumeFrom;
+    // 前回の会話を続けようとして、動き出す前に終わったら、元の案内を戻す
+    const origin = t.resumeFrom !== null ? this.termById(t.resumeFrom) : undefined;
     t.resumeFrom = null;
-    const origin = from && this.termById(from.termId);
-    if (origin && !origin.term.exited && !origin.term.resume) {
-      origin.term.resume = from.resume;
+    if (origin?.term.resume?.pending) {
+      origin.term.resume.pending = false;
       this.onchange();
     }
   }
