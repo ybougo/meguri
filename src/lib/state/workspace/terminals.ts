@@ -269,25 +269,23 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
   }
 
   /**
-   * ターミナルを区画の端に落としたときに、足した区画が入る場所（区画を並べる場所の左上から）。元の区画が空になって閉じる
-   * とき（ほかの区画に落とした・フォルダがない）は、閉じた後の並びで求める（ドラッグ中の枠を、落とした後の場所に出す）
+   * ターミナルを落としたときに、足した区画が入る場所（区画を並べる場所の左上から）。hovered はポインターの下の区画、
+   * target と side は実際に足す場所（{@link dropZone}）。落としたときと同じく、元の区画が空になって閉じるとき
+   * （ポインターの下と別の区画から動かした・フォルダがない）は、足してから閉じた後の並びで求める
    */
-  previewTermDrop(termId: number, target: number, side: Side): PaneRect | null {
+  previewTermDrop(termId: number, hovered: number, target: number, side: Side): PaneRect | null {
     const found = this.termById(termId);
     const from = found && this.pane(found.term.pane);
     if (!found || !this.layout) return null;
+    const added = -1;
+    let layout = insertPane(this.layout, target, side, added);
     const closes =
       from !== undefined &&
       this.termsIn(from).length === 1 &&
       from.docs.length === 0 &&
-      (from.id !== target || this.missingFolder(found.repo, from.path));
-    if (!closes || !from) return this.previewInsert(target, side);
-    // 自分の区画の端に落として、元の区画が閉じるときは、元の区画の場所にそのまま入る
-    if (from.id === target) return this.paneRects().get(target) ?? null;
-    const rest = removePane(this.layout, from.id);
-    if (!rest) return null;
-    const added = -1;
-    return this.paneRects(insertPane(rest, target, side, added)).get(added) ?? null;
+      (from.id !== hovered || this.missingFolder(found.repo, from.path));
+    if (closes && from) layout = removePane(layout, from.id) ?? layout;
+    return this.paneRects(layout).get(added) ?? null;
   }
 
   /**

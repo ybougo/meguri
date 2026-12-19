@@ -317,11 +317,14 @@ export abstract class WorkspacePanes extends WorkspaceStatus {
    * 閉じる区画のターミナルを見えたものとして扱わないように）
    */
   closePanes(paneIds: number[]) {
-    for (const id of paneIds) {
+    // 最後の 1 つの区画は閉じないので、すべてを指したときは最後のものを残す（そのターミナルは裏に回さない）
+    const closing = paneIds.filter((id) => this.pane(id));
+    if (closing.length >= this.panes.length) closing.splice(this.panes.length - 1);
+    for (const id of closing) {
       const pane = this.pane(id);
       if (pane) for (const t of this.termsIn(pane)) t.pane = null;
     }
-    for (const id of paneIds) this.closePane(id);
+    for (const id of closing) this.closePane(id);
   }
 
   /** タブを閉じて空になった区画の後始末。ほかに区画があれば閉じ、最後の 1 つなら {@link leaveVanished} */

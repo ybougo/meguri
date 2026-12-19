@@ -1489,9 +1489,24 @@ describe("リポジトリと区画", () => {
     repos.areaSize = () => ({ w: 1006, h: 400 });
     const moving = repos.termsIn(b)[0];
     // b が閉じて a だけになり、その右半分に入る
-    expect(repos.previewTermDrop(moving.id, a.id, "right")).toEqual({ x: 506, y: 0, w: 500, h: 400 });
+    expect(repos.previewTermDrop(moving.id, a.id, a.id, "right")).toEqual({ x: 506, y: 0, w: 500, h: 400 });
     // 自分の区画の端なら、分けて元の区画に新しいシェルを開く（フォルダがある）
-    expect(repos.previewTermDrop(moving.id, b.id, "bottom")).toEqual({ x: 506, y: 203, w: 500, h: 197 });
+    expect(repos.previewTermDrop(moving.id, b.id, b.id, "bottom")).toEqual({ x: 506, y: 203, w: 500, h: 197 });
+    // ポインターは a の上で、足す場所が b に替わったときは、b が閉じる（落としたときと同じ判定）
+    expect(repos.previewTermDrop(moving.id, a.id, b.id, "bottom")).toEqual({ x: 506, y: 0, w: 500, h: 400 });
+  });
+
+  it("すべての区画をまとめて閉じても、残る最後の区画のターミナルは裏に回さない", async () => {
+    await repos.open({ distro: null, path: "/r" });
+    const a = repos.focusedPane!;
+    repos.splitPane(a.id, "right");
+    const b = repos.focusedPane!;
+    const kept = repos.termsIn(b)[0];
+    repos.closePanes([a.id, b.id]);
+    expect(paneIds(repos.layout)).toEqual([b.id]);
+    expect(kept.pane).toBe(b.id);
+    expect(repos.pane(b.id)?.activeTermId).toBe(kept.id);
+    expectConsistent(repos);
   });
 
   it("worktree の作成を頼んだら、一覧に出るまで消さないメモを入れ、出た後に一覧から消えたらメモも消す", async () => {

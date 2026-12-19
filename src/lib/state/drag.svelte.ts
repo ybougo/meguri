@@ -61,7 +61,7 @@ class Drag {
    * 落とすと入る場所の枠（画面の座標）を、区画の半分ではなく別に決めるとき（区画ごと端に動かすときは、元の場所から
    * 外してから入れるので、落とした後の場所を出す）。なければ null
    */
-  previewRect: (paneId: number, zone: Zone, source: DragSource) => Rect | null = () => null;
+  previewRect: (paneId: number, zone: Zone, source: DragSource, hovered: number) => Rect | null = () => null;
   /**
    * 落とす場所（枠を出す場所）。ポインターの位置から毎回求め直すので、ポインターを止めていても、区画の状態
    * （{@link zoneFor} が読むターミナルの終了など）が変われば枠も変わる（落としたときの結果と食い違わないように）
@@ -139,7 +139,7 @@ class Drag {
     const zone = place.zone;
     const r = place.paneId === hit.paneId ? hit.rect : this.paneRect(place.paneId);
     if (!r) return null;
-    const preview = zone === "center" ? null : this.previewRect(place.paneId, zone, source);
+    const preview = zone === "center" ? null : this.previewRect(place.paneId, zone, source, hit.paneId);
     if (preview) return { paneId: hit.paneId, at, zone, rect: preview };
     const halfW = r.w / 2;
     const halfH = r.h / 2;
