@@ -1327,6 +1327,14 @@ describe("リポジトリと区画", () => {
     await repos.askToCleanUp(repo.id, { ...target, branch: "x\u2028y" }, "claude");
     expect(terms()).toBe(before);
     expect(repos.notice).toMatchObject({ error: true });
+    // 状態を取り直せなかったら（前の状態のままなので）頼まない
+    vi.mocked(backend.repoStatus).mockRejectedValueOnce(new Error("timeout"));
+    await repos.askToCleanUp(repo.id, target, "claude");
+    expect(terms()).toBe(before);
+    // ディストリビューションが分からなければ頼まない
+    vi.mocked(backend.repoStatus).mockResolvedValue(status());
+    await repos.askToCleanUp(repo.id, { ...target, distro: "" }, "claude");
+    expect(terms()).toBe(before);
     // 別のリポジトリ（共通の .git が違う）なら頼まない
     vi.mocked(backend.repoStatus).mockResolvedValue(status());
     await repos.askToCleanUp(repo.id, { ...target, commonDir: "/other/.git" }, "claude");

@@ -483,7 +483,6 @@ export const english = {
     "(2) If the repository has a script or instructions for removing worktrees (scripts in bin/ or scripts/, or notes in README, AGENTS.md, CLAUDE.md, etc.), follow them. Also clean up databases, ports, configuration files, and so on that were created for the worktree, if the instructions say so.",
   "(3) 手順がなければ git worktree remove で worktree を消し、git branch -d で branch を消してください（-D は使わず、消せなければ理由を教えてください）。":
     "(3) If there are no instructions, remove the worktree with git worktree remove and delete the branch with git branch -d (do not use -D; if it cannot be deleted, tell me why).",
-  "(4) 終わったら、何を消したかを短く教えてください。": "(4) When done, briefly tell me what you removed.",
   "{0} に worktree の片付けを頼みました: {1}": "Asked {0} to clean up the worktree: {1}",
   "「{0}」で動いているターミナルが {1} 個あります。閉じずに、片付けを {2} に頼みますか？\n（片付けが終わると、そのターミナルの作業場所はなくなります）":
     'There are {1} running terminals in "{0}". Ask {2} to clean it up without closing them?\n(Once cleaned up, those terminals no longer have a working directory)',
@@ -535,4 +534,9 @@ export const english = {
     "Regular-expression searches cannot be replaced (search and replace may match different ranges)",
   "書き込みの途中で失敗しました（中身が変わっているかもしれません）: {0}":
     "Failed while writing (the contents may have changed): {0}",
+  "状態を取り直せないので、片付けを頼みませんでした: {0}":
+    "Did not ask to clean up because the status could not be refreshed: {0}",
+  "(4) 私に確認した後や、削除のコマンド・片付けのスクリプトを動かす直前にも、もう一度 (0) と同じように確かめ、locked になっていないかも確かめてください。違っていたら止めて教えてください。":
+    "(4) After asking me, and right before running any removal command or cleanup script, check again as in (0), and also check that the worktree is not locked. If anything differs, stop and tell me.",
+  "(5) 終わったら、何を消したかを短く教えてください。": "(5) When done, briefly tell me what you removed.",
 };

@@ -141,6 +141,9 @@ export function cleanupPrompt(repoPath: string, worktree: string, branch: string
     tr(
       "(3) 手順がなければ git worktree remove で worktree を消し、git branch -d で branch を消してください（-D は使わず、消せなければ理由を教えてください）。",
     ) +
-    tr("(4) 終わったら、何を消したかを短く教えてください。")
+    tr(
+      "(4) 私に確認した後や、削除のコマンド・片付けのスクリプトを動かす直前にも、もう一度 (0) と同じように確かめ、locked になっていないかも確かめてください。違っていたら止めて教えてください。",
+    ) +
+    tr("(5) 終わったら、何を消したかを短く教えてください。")
   );
 }

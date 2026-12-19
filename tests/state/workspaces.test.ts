@@ -548,4 +548,17 @@ describe("ワークスペース", () => {
     expect(workspaces.hasUnsaved("Ubuntu", "/a/other.txt")).toBe(false);
     expect(workspaces.hasUnsaved("Debian", "/a/real.txt")).toBe(false);
   });
+
+  it("worktree で動いているターミナルは、状態を取れなかったタブや裏のワークスペースのものも数える", async () => {
+    const workspaces = newWorkspaces();
+    const first = workspaces.current;
+    await first.open({ distro: null, path: "/a" });
+    const repo = first.list[0];
+    workspaces.create();
+    const second = workspaces.current;
+    await second.open({ distro: null, path: "/a" });
+    expect(workspaces.runningTerminals(second.list[0], "/a", second)).toBe(2);
+    first.markExited(repo.id, "/a", repo.groups[0].terms[0].id);
+    expect(workspaces.runningTerminals(second.list[0], "/a", second)).toBe(1);
+  });
 });

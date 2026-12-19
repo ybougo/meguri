@@ -47,9 +47,15 @@ export function pinDefaultDistro(distro: string | null) {
   defaultDistro = distro;
 }
 
-/** distro（とターミナルを開く req.distro）が null なら、起動したときの既定の名前にする。既定を調べる wsl_home は除く */
+/**
+ * null が「分からない」を表すコマンド（既定を調べる wsl_home、落としたファイルを貼る先のディストリビューションが
+ * 分からないことを表す dropped_paths）。これらは既定の名前にしない
+ */
+const NULL_IS_UNKNOWN = new Set(["wsl_home", "dropped_paths"]);
+
+/** distro（とターミナルを開く req.distro）が null なら、起動したときの既定の名前にする（NULL_IS_UNKNOWN は除く） */
 function withDistro(command: string, args: unknown): unknown {
-  if (defaultDistro === null || command === "wsl_home" || typeof args !== "object" || args === null) return args;
+  if (defaultDistro === null || NULL_IS_UNKNOWN.has(command) || typeof args !== "object" || args === null) return args;
   const a = args as Record<string, unknown>;
   if (a.distro === null) return { ...a, distro: defaultDistro };
   const req = a.req as Record<string, unknown> | undefined;

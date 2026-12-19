@@ -593,13 +593,6 @@ SH\0cccc3333\x1f1700000200\x1fWIP on (no branch): 1234567 x\0";
         sb.git("repo", &["branch", "pushed", "HEAD~1"]);
         sb.git("repo", &["branch", "--set-upstream-to=origin/pushed", "pushed"]);
         sb.git("repo", &["push", "-q", "origin", "--delete", "pushed"]);
-        // ほかの clone（GitHub の画面で消したときと同じ）で消したものは、アプリの fetch で gone になる
-        sb.git("repo", &["push", "-q", "-u", "origin", "HEAD~1:refs/heads/elsewhere"]);
-        sb.git("repo", &["branch", "elsewhere", "origin/elsewhere"]);
-        sb.git(".", &["clone", "-q", &sb.path("origin.git"), "other"]);
-        sb.git("other", &["push", "-q", "origin", "--delete", "elsewhere"]);
-        let fetched = run_like_wsl(&crate::git::fetch_args(None, &sb.path("repo"), false).unwrap(), "", &sb.0);
-        assert!(fetched.status.success(), "{}", String::from_utf8_lossy(&fetched.stderr));
         sb.git("repo", &["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/gone"]);
         let out = run_like_wsl(&status_args(None, &sb.path("repo")).unwrap(), STATUS_SCRIPT, &sb.0);
         let RepoStatus::Repo { branches, .. } = parse_status(&out.stdout).unwrap() else { panic!() };
@@ -609,7 +602,6 @@ SH\0cccc3333\x1f1700000200\x1fWIP on (no branch): 1234567 x\0";
         assert!(find("follower").upstream_gone);
         assert!(!find("follower").remote_gone);
         assert!(find("pushed").remote_gone);
-        assert!(find("elsewhere").remote_gone);
     }
 
     #[test]

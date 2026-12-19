@@ -244,19 +244,17 @@ export class Workspaces {
    * ワークスペースの分）
    */
   runningTerminals(repo: Repo, path: string, repos: Repos): number {
-    const key = repos.noteRepo(repo);
-    if (!key) return repos.group(repo, path)?.terms.filter((t) => !t.exited).length ?? 0;
+    // 同じディストリビューションの同じパスなら同じ worktree。ターミナルが実際に動いているディストリビューションで数える
+    // （分からなければリポジトリのもの。状態を取れなかったタブのターミナルも数える）
+    const distro = repos.distroName(repo.id);
     return this.opened.reduce(
       (n, w) =>
         n +
-        w.repos.list
-          .filter((r) => w.repos.noteRepo(r)?.commonDir === key.commonDir)
-          .reduce((m, r) => {
-            const terms = w.repos.group(r, path)?.terms ?? [];
-            // ターミナルが実際に動いているディストリビューションで数える（分からなければリポジトリのもの）
-            const fallback = w.repos.noteRepo(r)?.distro;
-            return m + terms.filter((t) => !t.exited && (t.distro ?? fallback) === key.distro).length;
-          }, 0),
+        w.repos.list.reduce((m, r) => {
+          const terms = w.repos.group(r, path)?.terms ?? [];
+          const fallback = w.repos.distroName(r.id);
+          return m + terms.filter((t) => !t.exited && (t.distro ?? fallback) === distro).length;
+        }, 0),
       0,
     );
   }

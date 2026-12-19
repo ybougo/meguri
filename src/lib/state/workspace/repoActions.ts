@@ -197,11 +197,17 @@ export abstract class WorkspaceRepoActions extends WorkspaceDocuments {
     // 確かめている間の変化を見るため、状態を取り直してから照らし合わせる（作り直された worktree・切り替えた branch・
     // 足したコミット・locked にしたもの・別のディストリビューションのリポジトリを消さないように）
     await this.refresh(repoId);
+    // 取り直せなかったら（前の状態のままなので）頼まない
+    if (repo.error) {
+      this.notify(tr("状態を取り直せないので、片付けを頼みませんでした: {0}", repo.error), true);
+      return;
+    }
     const status = repo.status?.kind === "repo" ? repo.status : null;
     const now = status?.worktrees.find((w) => w.path === target.path);
     const distro = this.distroName(repoId);
     const same =
       status !== null &&
+      target.distro !== "" &&
       now !== undefined &&
       status.common_dir === target.commonDir &&
       distro === target.distro &&
