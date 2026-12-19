@@ -1259,7 +1259,7 @@ describe("リポジトリと区画", () => {
     expect(repos.pasteToTerminal(agent.id, "x")).toBe(false);
   });
 
-  it("開き直したとき、前回エージェントを動かしていたターミナルに「前回の会話を続ける」を出し、押すと続きから起動する", async () => {
+  it("開き直したとき、前回エージェントを動かしていたターミナルに「前回の会話を続ける」を出し、押すと新しいターミナルで続きから起動する", async () => {
     await repos.open({ distro: null, path: "/r" });
     const repo = repos.list[0];
     repos.startAgent(repo.id, "/r", "claude", "claude '直して'");
@@ -1271,19 +1271,35 @@ describe("リポジトリと区画", () => {
 
     const reopened = new Repos(fakeBackend());
     await reopened.restore(saved.repos, saved.active, saved.layout);
-    const terms = reopened.list[0].groups[0].terms;
-    expect(terms.map((t) => t.resume)).toEqual([null, "claude", "codex", "codex"]);
+    const group = reopened.list[0].groups[0];
+    const terms = [...group.terms];
+    expect(terms.map((t) => t.resume)).toEqual([
+      null,
+      { cli: "claude", several: false },
+      { cli: "codex", several: true },
+      { cli: "codex", several: true },
+    ]);
 
-    // 1 つだけなら最後の会話を、同じ CLI が複数なら会話を選ぶ画面を開く
+    // 押さずに閉じても、次に開き直したときにまた出す
+    const again = reopened.entries();
+    const againPane = again.layout?.root && "pane" in again.layout.root ? again.layout.root.pane : null;
+    expect(againPane?.agents).toEqual([null, "claude", "codex", "codex"]);
+
+    // 開き直したシェルには打ち込まず、新しいターミナルで起動する
     reopened.resumeAgent(terms[1].id);
-    expect(terms[1].run?.text).toBe("claude --continue");
-    expect(terms[1]).toMatchObject({ resume: null, cli: "claude", agent: true, presetName: "Claude Code" });
-    reopened.resumeAgent(terms[2].id);
-    expect(terms[2].run?.text).toBe("codex resume");
-    reopened.dismissResume(terms[3].id);
-    expect(terms[3].resume).toBeNull();
+    expect(group.terms.at(-1)).toMatchObject({
+      command: "claude --continue",
+      cli: "claude",
+      presetName: "Claude Code",
+    });
+    expect(terms[1].resume).toBeNull();
+    // 1 つを閉じても、残りが開く会話は変わらない（会話を選ぶ画面）
+    reopened.dismissResume(terms[2].id);
+    reopened.resumeAgent(terms[3].id);
+    expect(group.terms.at(-1)?.command).toBe("codex resume");
+    const count = group.terms.length;
     reopened.resumeAgent(terms[0].id);
-    expect(terms[0].run).toBeNull();
+    expect(group.terms).toHaveLength(count);
   });
 
   it("worktree の片付けは、メインの worktree の新しいターミナルで CLI を起動して頼む（メインの worktree は頼まない）", async () => {

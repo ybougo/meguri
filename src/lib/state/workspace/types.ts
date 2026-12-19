@@ -35,10 +35,11 @@ export interface TermTab {
   distro: string | null;
   /** 動かしているエージェントの CLI（起動プリセット・依頼・「前回の会話を続ける」で起動したもの）。分からなければ null */
   cli: AgentCli | null;
-  /** 前回この位置のターミナルで動かしていた CLI（開き直したときに「前回の会話を続ける」を出す）。出さなければ null */
-  resume: AgentCli | null;
-  /** シェルに打ち込んで実行するコマンド（「前回の会話を続ける」）。実行したら null に戻す */
-  run: { id: number; text: string } | null;
+  /**
+   * 前回この位置のターミナルで動かしていた CLI（開き直したときに「前回の会話を続ける」を出す）。several は、前回同じ
+   * worktree で同じ CLI を複数動かしていた（開き直したときに決める）。出さなければ null
+   */
+  resume: { cli: AgentCli; several: boolean } | null;
   /** 表から外れた回数（ファイルのドロップで、パスを直している間に一度でも外れたら貼らないために数える） */
   hidden: number;
   /**

@@ -47,9 +47,10 @@ export abstract class WorkspacePersistence extends WorkspaceRepoActions {
             repo,
             path: p.path,
             terms: this.termsIn(p).filter((t) => !t.exited).length,
+            // 「前回の会話を続ける」を押さずに閉じても、次に開き直したときにまた出す
             agents: this.termsIn(p)
               .filter((t) => !t.exited)
-              .map((t) => t.cli),
+              .map((t) => t.cli ?? t.resume?.cli ?? null),
             docs,
             activeDoc: active >= 0 ? active : null,
           },
@@ -108,7 +109,8 @@ export abstract class WorkspacePersistence extends WorkspaceRepoActions {
         const home = homeOf(repo.distro, saved.path);
         const path = this.vanished(repo, home) ? this.mainPath(repo) : home;
         const pane = this.newPane(repo.id, path);
-        shows.push({ pane, saved: { ...saved, path } });
+        // worktree が消えてメインの worktree で開くときは、前の会話を続ける案内を出さない（別の場所で動いていた会話のため）
+        shows.push({ pane, saved: path === home ? { ...saved, path } : { ...saved, path, agents: [] } });
         bySavedIndex.push(pane.id);
         return { kind: "pane", id: pane.id };
       }
@@ -164,8 +166,11 @@ export abstract class WorkspacePersistence extends WorkspaceRepoActions {
     // 前回エージェントを動かしていたターミナルに「前回の会話を続ける」を出す（保存したときのターミナルの順で対応させる）
     const agents = Array.isArray(saved.agents) ? saved.agents : [];
     const opened = this.termsIn(pane).slice(before);
+    const clis = opened.map((_, i) => AGENT_CLIS.find((c) => c === agents[i]) ?? null);
     opened.forEach((t, i) => {
-      t.resume = AGENT_CLIS.find((c) => c === agents[i]) ?? null;
+      const cli = clis[i];
+      // 同じ CLI を複数動かしていたかは、開き直したときに決める（案内を 1 つ閉じても、残りが開く会話を変えないように）
+      t.resume = cli ? { cli, several: clis.filter((c) => c === cli).length > 1 } : null;
     });
     /** 保存したタブの添字ごとの、開き直したタブ（開けなかったものは undefined） */
     const restored: (DocTab | undefined)[] = [];

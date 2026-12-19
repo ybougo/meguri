@@ -51,9 +51,6 @@
     resumeLabel?: string | null;
     onresume?: () => void;
     ondismissresume?: () => void;
-    /** シェルに打ち込んで実行するコマンド。実行したら onran を呼ぶ */
-    runRequest?: { id: number; text: string } | null;
-    onran?: () => void;
     /** プロンプトを出す前にシェルが実行するコマンド（起動プリセット・エージェントへの依頼） */
     startupCommand?: string | null;
   }
@@ -76,8 +73,6 @@
     resumeLabel = null,
     onresume,
     ondismissresume,
-    runRequest = null,
-    onran,
     startupCommand = null,
   }: Props = $props();
 
@@ -701,15 +696,6 @@
     }
     seenPending = true;
     drawSeen();
-  });
-
-  // 「前回の会話を続ける」のコマンドをシェルに打ち込んで実行する（プログラムの入力として送り、Enter も送る）
-  $effect(() => {
-    const request = runRequest;
-    const t = term;
-    if (!request || !t) return;
-    t.input(`${request.text}\r`, false);
-    onran?.();
   });
 
   // 差分からの指示を入力欄に貼る（括弧付き貼り付けに対応したプログラムには、改行を含めて 1 つの入力として渡る）

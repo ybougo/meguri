@@ -28,13 +28,15 @@ export function agentCliOf(command: string | null): AgentCli | null {
  * 会話を選ぶ画面を開く（どのターミナルがどの会話かは分からないため）
  */
 export function resumeCommand(cli: AgentCli, several: boolean): string {
+  // claude --continue と codex resume --last は、起動したフォルダの最後の会話を開く
   switch (cli) {
     case "claude":
       return several ? "claude --resume" : "claude --continue";
     case "codex":
       return several ? "codex resume" : "codex resume --last";
     case "copilot":
-      return several ? "copilot --resume" : "copilot --continue";
+      // copilot --continue はリポジトリの最後の会話を開き、worktree（branch）を区別しないので、いつも選ぶ画面を開く
+      return "copilot --resume";
   }
 }
 

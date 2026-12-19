@@ -48,11 +48,9 @@
             onexit={() => repos.markExited(r.id, g.path, t.id)}
             onopen={(distro) => repos.setTermDistro(r.id, g.path, t.id, distro)}
             onhide={() => repos.markHidden(r.id, g.path, t.id)}
-            resumeLabel={t.resume && !t.exited ? AGENT_NAMES[t.resume] : null}
+            resumeLabel={t.resume && !t.exited ? AGENT_NAMES[t.resume.cli] : null}
             onresume={() => repos.resumeAgent(t.id)}
             ondismissresume={() => repos.dismissResume(t.id)}
-            runRequest={t.run}
-            onran={() => (t.run = null)}
             startupCommand={t.command}
           />
         </PaneSlot>

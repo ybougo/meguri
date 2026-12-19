@@ -33,6 +33,6 @@ describe("ためた指示をまとめた依頼", () => {
     expect(agentCliOf(null)).toBeNull();
     expect(resumeCommand("claude", false)).toBe("claude --continue");
     expect(resumeCommand("codex", false)).toBe("codex resume --last");
-    expect(resumeCommand("copilot", true)).toBe("copilot --resume");
+    expect(resumeCommand("copilot", false)).toBe("copilot --resume");
   });
 });

@@ -301,21 +301,27 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
   }
 
   /**
-   * 前回の会話を続けてエージェントを起動する（開き直したターミナルのシェルに、続きから起動するコマンドを打ち込む）。
-   * 同じ worktree で同じ CLI を前回複数動かしていたら、どのターミナルがどの会話かは分からないので、会話を選ぶ画面を開く
+   * 前回の会話を続けてエージェントを起動する。開き直したシェルには打ち込まず（中で別のプログラムが動いていたり、
+   * コマンドを打ちかけていたりすると、その入力を確定してしまうため）、同じ区画に新しいターミナルを開いて、続きから
+   * 起動するコマンドで CLI を動かす。前回同じ worktree で同じ CLI を複数動かしていたら、会話を選ぶ画面を開く
    */
   resumeAgent(termId: number) {
     const found = this.termById(termId);
-    const cli = found?.term.resume;
-    if (!found || !cli || found.term.exited) return;
-    const several = found.group.terms.filter((t) => t.resume === cli || (t !== found.term && t.cli === cli)).length > 1;
-    const { term } = found;
-    term.run = { id: newId(), text: resumeCommand(cli, several) };
-    term.presetName = AGENT_NAMES[cli];
-    term.cli = cli;
-    term.agent = true;
-    term.resume = null;
-    this.bringTerminal(found);
+    const resume = found?.term.resume;
+    if (!found || !resume) return;
+    found.term.resume = null;
+    const pane = this.pane(found.term.pane);
+    if (pane) {
+      this.addTerminal(pane.id, resumeCommand(resume.cli, resume.several), AGENT_NAMES[resume.cli]);
+      this.focusPane(pane.id);
+    } else {
+      this.runInTerminal(
+        found.repo.id,
+        found.group.path,
+        resumeCommand(resume.cli, resume.several),
+        AGENT_NAMES[resume.cli],
+      );
+    }
     this.onchange();
   }
 

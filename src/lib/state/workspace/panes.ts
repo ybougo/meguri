@@ -17,9 +17,6 @@ import { worktreeItems } from "./labels";
 import { WorkspaceStatus } from "./status";
 import { newId } from "./ids";
 
-/** エージェントの CLI を起動するコマンド（プリセット・conflict の解決の依頼） */
-const AGENT_COMMAND = /^(claude|codex|copilot)(\s|$)/;
-
 /** 区画（VS Code のエディタグループ）の並びと、区画に出す worktree・リポジトリの選び方 */
 export abstract class WorkspacePanes extends WorkspaceStatus {
   /**
@@ -261,14 +258,13 @@ export abstract class WorkspacePanes extends WorkspaceStatus {
       distro: null,
       cli: agentCliOf(command),
       resume: null,
-      run: null,
       hidden: 0,
       note: null,
       status: null,
       pane: pane.id,
       focusRequest: 0,
       command,
-      agent: agentCliOf(command) !== null || AGENT_COMMAND.test(command ?? ""),
+      agent: agentCliOf(command) !== null,
       paste: null,
     });
     group.activeTermId = id;
