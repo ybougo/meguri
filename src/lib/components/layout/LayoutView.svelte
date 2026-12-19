@@ -65,6 +65,12 @@
     resizing = handle;
   }
 
+  // ドラッグしている間に分割が差し替わったら（大きさをそろえたなど）、古い分割に書き続けないよう終える
+  $effect(() => {
+    void node;
+    return () => stopResize?.();
+  });
+
   /** ドラッグしている境目と、その後始末 */
   let stopResize: (() => void) | null = null;
   let resizing: HTMLElement | null = null;

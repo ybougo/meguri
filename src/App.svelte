@@ -61,7 +61,16 @@
   workspaces.areaSize = () => geometry.area();
   drag.previewRect = (paneId, zone, source) => {
     const area = geometry.area();
-    const r = source.kind === "pane" && zone !== "center" ? repos.previewPaneMove(source.paneId, paneId, zone) : null;
+    // 区画ごと動かすときは元の場所から外した後の場所に、最大化しているときは（落とすと元の並びに戻るので）元の並びで
+    // 足した後の場所に出す
+    const r =
+      zone === "center"
+        ? null
+        : source.kind === "pane"
+          ? repos.previewPaneMove(source.paneId, paneId, zone)
+          : repos.maximized !== null
+            ? repos.previewInsert(paneId, zone)
+            : null;
     return r && area ? { x: area.x + r.x, y: area.y + r.y, w: r.w, h: r.h } : null;
   };
 

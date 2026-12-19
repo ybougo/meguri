@@ -1378,6 +1378,28 @@ describe("リポジトリと区画", () => {
     expect(repos.notice).toMatchObject({ error: true });
   });
 
+  it("最大化している間にほかの区画を閉じても、閉じた区画のターミナルの新しい出力の印は残す", async () => {
+    await repos.open({ distro: null, path: "/r" });
+    const a = repos.focusedPane!;
+    const hidden = repos.termsIn(a)[0];
+    repos.splitPane(a.id, "right");
+    const b = repos.focusedPane!;
+    repos.toggleMaximize(b.id);
+    repos.markOutput(repos.list[0].id, "/r", hidden.id);
+    expect(hidden.unread).toBe(true);
+    repos.closePane(a.id);
+    expect(hidden.pane).toBeNull();
+    expect(hidden.unread).toBe(true);
+  });
+
+  it("最大化しているときの枠は、元の並びで区画を足した後の場所に出す", async () => {
+    await repos.open({ distro: null, path: "/r" });
+    const a = repos.focusedPane!;
+    repos.splitPane(a.id, "right");
+    repos.areaSize = () => ({ w: 1006, h: 400 });
+    expect(repos.previewInsert(a.id, "right")).toEqual({ x: 254.5, y: 0, w: 248.5, h: 400 });
+  });
+
   it("worktree の作成を頼んだら、一覧に出るまで消さないメモを入れ、出た後に一覧から消えたらメモも消す", async () => {
     repos.defaultDistro = "Ubuntu";
     vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(null));

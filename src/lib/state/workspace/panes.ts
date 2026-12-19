@@ -148,6 +148,13 @@ export abstract class WorkspacePanes extends WorkspaceStatus {
    * 区画ごと動かすときに、落とすと区画が入る場所（区画を並べる場所の左上から）。端に落とすと、元の場所から外してから
    * 入れるので、今の区画の半分とは限らない（ドラッグ中の枠を、落とした後の場所に出すのに使う）
    */
+  /** target の区画の side 側に区画を足したときに、足した区画が入る場所（区画を並べる場所の左上から） */
+  previewInsert(target: number, side: Side): PaneRect | null {
+    if (!this.layout) return null;
+    const added = -1;
+    return this.paneRects(insertPane(this.layout, target, side, added)).get(added) ?? null;
+  }
+
   previewPaneMove(paneId: number, target: number, zone: Side): PaneRect | null {
     if (!this.layout || paneId === target) return null;
     return this.paneRects(movePane(this.layout, paneId, target, zone)).get(paneId) ?? null;
@@ -395,8 +402,9 @@ export abstract class WorkspacePanes extends WorkspaceStatus {
   protected removePane(paneId: number) {
     const pane = this.pane(paneId);
     if (!pane) return;
-    this.restoreLayout();
+    // 閉じる区画のターミナルを裏に回してから元の並びに戻す（閉じる区画のターミナルを、見えたものとして扱わないように）
     for (const t of this.termsIn(pane)) t.pane = null;
+    this.restoreLayout();
     this.panes.splice(this.panes.indexOf(pane), 1);
     this.layout = this.layout && removePane(this.layout, paneId);
     if (this.focusedPaneId === paneId) this.focusedPaneId = null;
