@@ -51,6 +51,7 @@
     };
     const end = () => {
       stopResize = null;
+      resizing = null;
       handle.removeEventListener("pointermove", move);
       handle.removeEventListener("pointerup", end);
       handle.removeEventListener("pointercancel", end);
@@ -61,14 +62,27 @@
     handle.addEventListener("pointerup", end);
     handle.addEventListener("pointercancel", end);
     stopResize = end;
+    resizing = handle;
   }
 
-  /**
-   * ドラッグしている境目の後始末。ドラッグの途中で境目が消えたとき（最大化したなど）も、マウスの操作を止めたままに
-   * しないよう、ここから終える
-   */
+  /** ドラッグしている境目と、その後始末 */
   let stopResize: (() => void) | null = null;
-  $effect(() => () => stopResize?.());
+  let resizing: HTMLElement | null = null;
+
+  /**
+   * 境目の要素が消えたとき（ドラッグの途中で最大化したなど）、その境目をドラッグしていれば終える（マウスの操作を
+   * 止めたままにしないように）。部品ごと消えなくても境目だけが消えることがあるので、境目の要素に結び付ける
+   */
+  function sash(node: HTMLElement) {
+    return {
+      destroy() {
+        if (resizing === node) {
+          resizing = null;
+          stopResize?.();
+        }
+      },
+    };
+  }
 </script>
 
 {#if node.kind === "pane"}
@@ -86,6 +100,7 @@
           role="separator"
           aria-orientation={split.dir === "row" ? "vertical" : "horizontal"}
           title={tr("ドラッグで大きさを変える・ダブルクリックでこの分割の区画を同じ大きさにそろえる")}
+          use:sash
           onpointerdown={(e) => startResize(e, split, i)}
           ondblclick={() => equalize(split)}
         ></div>

@@ -1214,7 +1214,8 @@ describe("リポジトリと区画", () => {
     const a = repos.focusedPane!;
     repos.splitPane(a.id, "right");
     const b = repos.focusedPane!;
-    repos.areaSize = () => ({ w: 1006, h: 400 });
+    // 画面の座標（左上）を返しても、区画の場所は区画を並べる場所の左上から数える
+    repos.areaSize = () => ({ x: 300, y: 40, w: 1006, h: 400 }) as { w: number; h: number };
     // 右の区画を左の区画の左端に落とすと、左半分に入る（今の左の区画の半分ではない）
     expect(repos.previewPaneMove(b.id, a.id, "left")).toEqual({ x: 0, y: 0, w: 500, h: 400 });
     expect(repos.previewPaneMove(a.id, a.id, "left")).toBeNull();
@@ -1298,6 +1299,27 @@ describe("リポジトリと区画", () => {
     expect(agent.command).toContain("/r-x");
     expect(agent.command).toContain("git branch -d");
     expect(repos.notice).toMatchObject({ error: false });
+  });
+
+  it("区画の最後のターミナルを、足す場所が別の区画に替わる所に落としたら、元の区画にシェルを開かずに閉じる", async () => {
+    vi.mocked(backend.repoStatus).mockResolvedValue(withWorktree(false));
+    await repos.open({ distro: null, path: "/r" });
+    const repo = repos.list[0];
+    const big = repos.focusedPane!;
+    repos.selectWorktree(repo.id, "/r-x", true);
+    const small = repos.focusedPane!;
+    const moving = repos.termsIn(big)[0];
+    // small に分けると狭すぎるので、足す場所は大きい big に替わる
+    repos.paneRects = () =>
+      new Map([
+        [big.id, { x: 0, y: 0, w: 1000, h: 600 }],
+        [small.id, { x: 0, y: 606, w: 200, h: 150 }],
+      ]);
+    expect(repos.dropZone(small.id, "center", { kind: "term", termId: moving.id }).paneId).toBe(big.id);
+    repos.drop(small.id, "center", { kind: "term", termId: moving.id });
+    expect(repos.pane(big.id)).toBeUndefined();
+    expect(repos.group(repo, "/r")!.terms).toHaveLength(1);
+    expectConsistent(repos);
   });
 
   it("worktree の作成を頼んだら、一覧に出るまで消さないメモを入れ、出た後に一覧から消えたらメモも消す", async () => {

@@ -256,8 +256,9 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
       const created = this.newPane(repoId, path);
       this.layout = insertPane(this.layout, paneId, zone, created.id);
       if (from) {
-        // 区画の最後のターミナルを自分の区画の端に落としたときは、元の区画に新しいシェルを開いて分割にする
-        this.moveTerm(from.term, created, paneId);
+        // 区画の最後のターミナルを自分の区画の端に落としたときは、元の区画に新しいシェルを開いて分割にする（区画を足す
+        // 場所が別の区画に替わったときは、元の区画は空になれば閉じる）
+        this.moveTerm(from.term, created, hovered);
       } else {
         this.show(created, repoId, path, "ifNone");
       }

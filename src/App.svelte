@@ -50,7 +50,14 @@
   drag.paneAt = (x, y) => geometry.paneAt(x, y);
   drag.ondrop = (paneId, zone, source) => repos.drop(paneId, zone, source);
   drag.zoneFor = (paneId, zone, source) => repos.dropZone(paneId, zone, source);
-  drag.paneRect = (paneId) => geometry.paneRect(paneId);
+  // 最大化して隠した区画（画面にない）は、元の並びでの場所に枠を出す（落とすと最大化をやめて元の並びに戻る）
+  drag.paneRect = (paneId) => {
+    const shown = geometry.paneRect(paneId);
+    if (shown) return shown;
+    const area = geometry.area();
+    const r = repos.paneRects().get(paneId);
+    return r && area ? { x: area.x + r.x, y: area.y + r.y, w: r.w, h: r.h } : null;
+  };
   workspaces.areaSize = () => geometry.area();
   drag.previewRect = (paneId, zone, source) => {
     const area = geometry.area();

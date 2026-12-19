@@ -47,11 +47,8 @@ export async function closeTerminals(repos: Pick<Closer, "closeTerminal">, terms
 }
 
 /** 区画を閉じる。保存していない変更のあるファイルがあれば確認する */
-export async function closePane(repos: Closer, p: Pane) {
-  const dirty = repos.dirtyDocs(p.id).length;
-  const message = tr("保存していない変更のあるファイルが {0} 個あります。区画を閉じますか？", dirty);
-  if (dirty > 0 && !(await confirmClose(message))) return;
-  repos.closePane(p.id);
+export function closePane(repos: Closer, p: Pane): Promise<void> {
+  return closePanes(repos, [p]);
 }
 
 /**

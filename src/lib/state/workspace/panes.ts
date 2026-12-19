@@ -144,7 +144,7 @@ export abstract class WorkspacePanes extends WorkspaceStatus {
    */
   paneRects(layout = this.layout): Map<number, PaneRect> {
     const area = this.areaSize();
-    return layout && area ? layoutRects(layout, { x: 0, y: 0, ...area }) : new Map();
+    return layout && area ? layoutRects(layout, { x: 0, y: 0, w: area.w, h: area.h }) : new Map();
   }
 
   /**
