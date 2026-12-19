@@ -192,6 +192,7 @@ export async function askCleanUp(ctx: BranchMenuContext, w: Worktree) {
     path: w.path,
     branch: w.branch,
     head: w.head,
+    detached: w.detached,
     distro: ctx.repos.distroName(ctx.repo.id),
     commonDir: ctx.repo.status.common_dir,
   };

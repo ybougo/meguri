@@ -1350,7 +1350,7 @@ describe("リポジトリと区画", () => {
     const repo = repos.list[0];
     const terms = () => repos.group(repo, "/r")!.terms.length;
     const before = terms();
-    const target = { path: "/r-x", branch: "x", head: null, distro: "Ubuntu", commonDir: "/r/.git" };
+    const target = { path: "/r-x", branch: "x", head: null, detached: false, distro: "Ubuntu", commonDir: "/r/.git" };
     await repos.askToCleanUp(repo.id, { ...target, path: "/r" }, "claude");
     expect(terms()).toBe(before);
     // 確かめている間に branch を切り替えた（取り直した状態で分かる）
@@ -1378,6 +1378,11 @@ describe("リポジトリと区画", () => {
     await repos.askToCleanUp(repo.id, { ...target, distro: "" }, "claude");
     expect(terms()).toBe(before);
     repos.defaultDistro = "Ubuntu";
+    vi.mocked(backend.repoStatus).mockResolvedValue(status());
+    // branch に付いているのに名前を読めないもの（detached ではない）は頼まない
+    vi.mocked(backend.repoStatus).mockResolvedValue(status({ worktrees: branched(null as unknown as string) }));
+    await repos.askToCleanUp(repo.id, { ...target, branch: null }, "claude");
+    expect(terms()).toBe(before);
     vi.mocked(backend.repoStatus).mockResolvedValue(status());
     // 別のリポジトリ（共通の .git が違う）なら頼まない
     vi.mocked(backend.repoStatus).mockResolvedValue(status());

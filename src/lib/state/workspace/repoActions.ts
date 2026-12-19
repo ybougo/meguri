@@ -11,6 +11,8 @@ export interface CleanupTarget {
   path: string;
   branch: string | null;
   head: string | null;
+  /** detached HEAD か（branch が null でも、名前を読めなかっただけのものと分けるため） */
+  detached: boolean;
   /** ディストリビューションの名前と共通の .git（別のリポジトリと取り違えないように） */
   distro: string;
   commonDir: string;
@@ -213,12 +215,19 @@ export abstract class WorkspaceRepoActions extends WorkspaceDocuments {
       distro === target.distro &&
       (!status.distro || status.distro === target.distro) &&
       now.branch === target.branch &&
+      now.detached === target.detached &&
       now.head === target.head &&
       !now.locked &&
       !now.prunable &&
       !now.is_main;
     if (!same) {
       this.notify(tr("確かめている間に worktree が変わったので、片付けを頼みませんでした: {0}", target.path), true);
+      return;
+    }
+    // branch に付いているのに名前を読めない（UTF-8 でない）ものは、branch の名前を渡せないので頼まない（detached と
+    // 取り違えて、branch を残したまま片付けを頼まないように）
+    if (target.branch === null && !target.detached) {
+      this.notify(tr("branch の名前を読めない worktree は、片付けを頼めません: {0}", target.path), true);
       return;
     }
     // 起動コマンドでは制御文字と行の区切りを空白にするので、そのような名前では別の worktree・branch を指してしまう

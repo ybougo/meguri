@@ -260,7 +260,7 @@ describe("左の一覧のメニュー", () => {
     await vi.waitFor(() =>
       expect(repos.askToCleanUp).toHaveBeenCalledWith(
         1,
-        { path: "/r-x", branch: "feat", head: w.head, distro: "Ubuntu", commonDir: "/r/.git" },
+        { path: "/r-x", branch: "feat", head: w.head, detached: false, distro: "Ubuntu", commonDir: "/r/.git" },
         "codex",
       ),
     );
@@ -294,7 +294,7 @@ describe("左の一覧のメニュー", () => {
     await again;
     expect(repos.askToCleanUp).toHaveBeenCalledWith(
       1,
-      { path: "/r-x", branch: "feat", head: w.head, distro: "Ubuntu", commonDir: "/r/.git" },
+      { path: "/r-x", branch: "feat", head: w.head, detached: false, distro: "Ubuntu", commonDir: "/r/.git" },
       "claude",
     );
   });

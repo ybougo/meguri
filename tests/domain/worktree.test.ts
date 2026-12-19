@@ -123,5 +123,7 @@ describe("worktree の作成", () => {
     const detached = cleanupPrompt("/r", "/r-x", null, "a".repeat(40));
     expect(detached).toContain('"branch":null');
     expect(detached).not.toContain("git branch -d");
+    // スクリプトに従うときも、branch を消すところは飛ばすよう頼む
+    expect(detached).toContain("skip any branch deletion");
   });
 });
