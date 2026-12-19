@@ -5,6 +5,16 @@ import type { GitOp, RepoStatus, Stash } from "$lib/ipc/git";
 import { paneIds } from "$lib/domain/layout";
 import { agentCommand, conflictPrompt, type AgentCli } from "$lib/domain/agent";
 import { cleanupPrompt, worktreePrompt, type WorktreeRequest } from "$lib/domain/worktree";
+
+/** 片付けを頼む worktree（確かめたときのもの。頼む前に、今の状態と照らし合わせる） */
+export interface CleanupTarget {
+  path: string;
+  branch: string | null;
+  head: string | null;
+  /** ディストリビューションの名前と共通の .git（別のリポジトリと取り違えないように） */
+  distro: string;
+  commonDir: string;
+}
 import { discardQuestion } from "$lib/domain/changes";
 import { askConfirm } from "$lib/state/confirm.svelte";
 import { errorLine } from "./labels";
@@ -181,12 +191,27 @@ export abstract class WorkspaceRepoActions extends WorkspaceDocuments {
    * CLI を起動し、依頼文を渡す（アプリは git を動かさない。消すと戻せないので、変更が残っていれば利用者に確かめるよう
    * 依頼文に書く）。起動できたときだけ、頼んだことを知らせる
    */
-  askToCleanUp(repoId: number, target: { path: string; branch: string | null; head: string | null }, cli: AgentCli) {
+  async askToCleanUp(repoId: number, target: CleanupTarget, cli: AgentCli) {
     const repo = this.find(repoId);
-    if (!repo || repo.status?.kind !== "repo" || target.path === repo.path) return;
-    // 確かめている間に worktree が変わっていたら（作り直された・branch を切り替えた・コミットした）頼まない
-    const now = repo.status.worktrees.find((w) => w.path === target.path);
-    if (!now || now.branch !== target.branch || now.head !== target.head) {
+    if (!repo || target.path === repo.path) return;
+    // 確かめている間の変化を見るため、状態を取り直してから照らし合わせる（作り直された worktree・切り替えた branch・
+    // 足したコミット・locked にしたもの・別のディストリビューションのリポジトリを消さないように）
+    await this.refresh(repoId);
+    const status = repo.status?.kind === "repo" ? repo.status : null;
+    const now = status?.worktrees.find((w) => w.path === target.path);
+    const distro = this.distroName(repoId);
+    const same =
+      status !== null &&
+      now !== undefined &&
+      status.common_dir === target.commonDir &&
+      distro === target.distro &&
+      (!status.distro || status.distro === target.distro) &&
+      now.branch === target.branch &&
+      now.head === target.head &&
+      !now.locked &&
+      !now.prunable &&
+      !now.is_main;
+    if (!same) {
       this.notify(tr("確かめている間に worktree が変わったので、片付けを頼みませんでした: {0}", target.path), true);
       return;
     }
@@ -195,14 +220,9 @@ export abstract class WorkspaceRepoActions extends WorkspaceDocuments {
       this.notify(tr("制御文字や改行を含む名前の worktree・branch は、片付けを頼めません: {0}", target.path), true);
       return;
     }
-    // 状態を取ったディストリビューションで動かす（既定を切り替えていても、別のディストリビューションの同じパスを消さない）
-    const distro = repo.status.distro || repo.distro;
-    if (!distro) {
-      this.notify(tr("ディストリビューションが分からないので、片付けを頼めません"), true);
-      return;
-    }
-    const command = agentCommand(cli, cleanupPrompt(repo.path, target.path, target.branch));
-    if (!this.startAgent(repoId, repo.path, cli, command, null, distro)) return;
+    const command = agentCommand(cli, cleanupPrompt(repo.path, target.path, target.branch, target.head));
+    // 確かめたディストリビューションを名前で指して起動する
+    if (!this.startAgent(repoId, repo.path, cli, command, null, target.distro)) return;
     this.notify(tr("{0} に worktree の片付けを頼みました: {1}", cli, target.path));
   }
 

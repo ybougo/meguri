@@ -87,7 +87,8 @@ function host(hasGitKraken = false) {
     noteOf: vi.fn<BranchMenuHost["noteOf"]>(() => ""),
     noteRepo: vi.fn<BranchMenuHost["noteRepo"]>(() => null),
     setNote: vi.fn(),
-    askToCleanUp: vi.fn(),
+    askToCleanUp: vi.fn(async () => {}),
+    distroName: vi.fn(() => "Ubuntu"),
   } satisfies BranchMenuHost;
 }
 
@@ -257,7 +258,11 @@ describe("左の一覧のメニュー", () => {
     expect(item).toMatchObject({ danger: true, hint: "マージ済み · codex" });
     item.action();
     await vi.waitFor(() =>
-      expect(repos.askToCleanUp).toHaveBeenCalledWith(1, { path: "/r-x", branch: "feat", head: w.head }, "codex"),
+      expect(repos.askToCleanUp).toHaveBeenCalledWith(
+        1,
+        { path: "/r-x", branch: "feat", head: w.head, distro: "Ubuntu", commonDir: "/r/.git" },
+        "codex",
+      ),
     );
 
     // メインの worktree と、CLI が分からないときは出さない
@@ -287,7 +292,11 @@ describe("左の一覧のメニュー", () => {
     const again = askCleanUp({ repos, repo: repo(w), now: 0, agentCli: "claude" }, w);
     answerConfirm(true);
     await again;
-    expect(repos.askToCleanUp).toHaveBeenCalledWith(1, { path: "/r-x", branch: "feat", head: w.head }, "claude");
+    expect(repos.askToCleanUp).toHaveBeenCalledWith(
+      1,
+      { path: "/r-x", branch: "feat", head: w.head, distro: "Ubuntu", commonDir: "/r/.git" },
+      "claude",
+    );
   });
 
   it("locked の worktree には片付けの項目を出さず、裏のワークスペースのターミナルも数えて確かめる", async () => {
@@ -306,5 +315,16 @@ describe("左の一覧のメニュー", () => {
     answerConfirm(false);
     await asking;
     expect(repos.askToCleanUp).not.toHaveBeenCalled();
+  });
+
+  it("linked worktree から開いた bare のリポジトリでは、開いた worktree に片付けの項目を出さない", () => {
+    const w = worktree({ path: "/r", is_main: false, branch: "feat" });
+    const items = labels(
+      worktreeMenuItems(
+        { repos: host(), repo: repo(w), now: 0, agentCli: "codex" },
+        { path: "/r", wt: w, missing: false },
+      ),
+    );
+    expect(items).not.toContain("片付けを AI に頼む…");
   });
 });

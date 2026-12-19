@@ -5,7 +5,7 @@ import type { Branch, Commit, RemoteBranch, Stash, Upstream, Worktree } from "$l
 import { closeTerminals } from "$lib/state/closing";
 import { askConfirm, askText } from "$lib/state/confirm.svelte";
 import type { AgentCli } from "$lib/domain/agent";
-import { baseName, type Repo, type Repos, type WorktreeItem } from "$lib/state/repos.svelte";
+import { baseName, type CleanupTarget, type Repo, type Repos, type WorktreeItem } from "$lib/state/repos.svelte";
 
 /** 左の一覧（branch・worktree）の右クリックメニューと、そこから動かす git の操作に使う Repos のところ */
 export type BranchMenuHost = Pick<
@@ -22,6 +22,7 @@ export type BranchMenuHost = Pick<
   | "noteRepo"
   | "setNote"
   | "askToCleanUp"
+  | "distroName"
 >;
 
 /** メニューを作るときの前提。now は相対時刻の基準 */
@@ -185,7 +186,15 @@ export function cleanupMarks(repo: Repo, branch: string | null): { merged: boole
  */
 export async function askCleanUp(ctx: BranchMenuContext, w: Worktree) {
   const cli = ctx.agentCli;
-  if (!cli) return;
+  if (!cli || ctx.repo.status?.kind !== "repo") return;
+  // 確かめる前の worktree とリポジトリ（頼む前に、今の状態と照らし合わせる）
+  const target: CleanupTarget = {
+    path: w.path,
+    branch: w.branch,
+    head: w.head,
+    distro: ctx.repos.distroName(ctx.repo.id),
+    commonDir: ctx.repo.status.common_dir,
+  };
   const running =
     ctx.countRunning?.(w.path) ?? ctx.repos.group(ctx.repo, w.path)?.terms.filter((t) => !t.exited).length ?? 0;
   if (running > 0) {
@@ -197,7 +206,7 @@ export async function askCleanUp(ctx: BranchMenuContext, w: Worktree) {
     );
     if (!(await askConfirm(message, { ok: tr("頼む") }))) return;
   }
-  ctx.repos.askToCleanUp(ctx.repo.id, { path: w.path, branch: w.branch, head: w.head }, cli);
+  void ctx.repos.askToCleanUp(ctx.repo.id, target, cli);
 }
 
 /**
@@ -205,7 +214,8 @@ export async function askCleanUp(ctx: BranchMenuContext, w: Worktree) {
  * 守っている印で、外付けのドライブが外れてフォルダがなくても prunable にならないため）
  */
 function cleanupItem(ctx: BranchMenuContext, w: Worktree): MenuItem[] {
-  if (!ctx.agentCli || w.is_main || w.bare || w.locked) return [];
+  // linked worktree から開いた bare のリポジトリでは、開いたパスがメインの代わりになる（そこで CLI を動かすので出さない）
+  if (!ctx.agentCli || w.is_main || w.bare || w.locked || w.path === ctx.repo.path) return [];
   const { merged, gone } = cleanupMarks(ctx.repo, w.branch);
   const why = merged ? tr("マージ済み") : gone ? tr("上流が消えた") : "";
   return [

@@ -250,11 +250,13 @@ export class Workspaces {
       (n, w) =>
         n +
         w.repos.list
-          .filter((r) => {
-            const k = w.repos.noteRepo(r);
-            return k?.distro === key.distro && k.commonDir === key.commonDir;
-          })
-          .reduce((m, r) => m + (w.repos.group(r, path)?.terms.filter((t) => !t.exited).length ?? 0), 0),
+          .filter((r) => w.repos.noteRepo(r)?.commonDir === key.commonDir)
+          .reduce((m, r) => {
+            const terms = w.repos.group(r, path)?.terms ?? [];
+            // ターミナルが実際に動いているディストリビューションで数える（分からなければリポジトリのもの）
+            const fallback = w.repos.noteRepo(r)?.distro;
+            return m + terms.filter((t) => !t.exited && (t.distro ?? fallback) === key.distro).length;
+          }, 0),
       0,
     );
   }

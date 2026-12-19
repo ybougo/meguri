@@ -37,6 +37,28 @@ export function toAppError(e: unknown): AppError {
 }
 
 /**
+ * 起動したときに分かった既定のディストリビューションの名前。既定のものを指す（distro が null の）呼び出しは、この名前で
+ * 呼ぶ（アプリを開いたまま WSL の既定を切り替えても、git・ターミナル・ファイルが別々のディストリビューションを指さない
+ * ように）。分からなければ null（そのときは wsl.exe の既定に任せる）
+ */
+let defaultDistro: string | null = null;
+
+export function pinDefaultDistro(distro: string | null) {
+  defaultDistro = distro;
+}
+
+/** distro（とターミナルを開く req.distro）が null なら、起動したときの既定の名前にする。既定を調べる wsl_home は除く */
+function withDistro(command: string, args: unknown): unknown {
+  if (defaultDistro === null || command === "wsl_home" || typeof args !== "object" || args === null) return args;
+  const a = args as Record<string, unknown>;
+  if (a.distro === null) return { ...a, distro: defaultDistro };
+  const req = a.req as Record<string, unknown> | undefined;
+  if (typeof req === "object" && req !== null && req.distro === null)
+    return { ...a, req: { ...req, distro: defaultDistro } };
+  return args;
+}
+
+/**
  * バックエンドのコマンドを呼ぶ。コマンド名と引数は Commands で型を決めているので、打ち間違えると型の検査で分かる
  * （Rust の Option の引数は、名前を間違えると黙って None になるため）。失敗は AppError で投げる
  */
@@ -45,7 +67,7 @@ export async function call<K extends keyof Commands>(
   ...args: Commands[K]["args"] extends Record<string, never> ? [] : [Commands[K]["args"]]
 ): Promise<Commands[K]["result"]> {
   try {
-    return await invoke<Commands[K]["result"]>(command, args[0]);
+    return await invoke<Commands[K]["result"]>(command, withDistro(command, args[0]) as Commands[K]["args"]);
   } catch (e) {
     throw toAppError(e);
   }

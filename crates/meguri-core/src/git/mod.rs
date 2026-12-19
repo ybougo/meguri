@@ -152,7 +152,9 @@ pub fn is_command_missing(code: Option<i32>) -> bool {
 /// `git fetch` の `wsl.exe` の引数。auto（定期的な自動 fetch）のときは裏で動かす git と同じ設定にし、
 /// `meguri_git_guard` を通ったときだけ通信する（通らなければ [`GIT_CONFIG_BLOCKED`]）
 pub fn fetch_args(distro: Option<&str>, path: &str, auto: bool) -> Result<Vec<String>, WslError> {
-    const FETCH: [&str; 2] = ["fetch", "--quiet"];
+    // remote で消えたブランチの remote-tracking ref も消す（上流が消えた worktree に gone の印を出すため。手元のブランチは
+    // 消さない）
+    const FETCH: [&str; 3] = ["fetch", "--quiet", "--prune"];
     if !auto {
         return git_args(distro, path, &FETCH);
     }

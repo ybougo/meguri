@@ -21,13 +21,12 @@ use serde::Serialize;
 /// - worktree ごとに `WT` パス, フラグ（d=detached b=bare p=prunable l=locked）, ブランチ, HEAD,
 ///   直前のコミット（`短いハッシュ \x1f 日時 \x1f 件名`）, 上流, `ahead\tbehind`, 上流のコミット（40 桁）,
 ///   未コミットの変更の数（untracked はファイルごとに数える。変更の一覧と同じ数になるように）
-/// - ローカルブランチごとに `BR` `名前 \x1f 上流 \x1f 差（ahead 1, behind 2 / gone）\x1f 短いハッシュ \x1f 日時
+/// - ローカルブランチごとに `BR` `名前 \x1f 上流 \x1f 差（ahead 1, behind 2 / gone）\x1f 上流の remote（手元のブランチなら
+///   `.`）\x1f 短いハッシュ \x1f 日時
 ///   \x1f 使っている worktree \x1f 件名`（新しいコミットの順）
 /// - 既定のブランチ（`origin/HEAD`、なければ `origin/main`・`origin/master`・`main`・`master` のうち、コミットを指す最初の
 ///   もの）にマージ済みの
 ///   ローカルブランチごとに `MG` 名前（既定のブランチと同じコミットを指すもの（作ったばかりのものなど）は除く）
-/// - 上流にしていた remote のブランチが消えたローカルブランチごとに `GN` 名前（上流が手元のブランチ（remote が `.`）なら
-///   出さない）
 /// - リモートのブランチごとに `RB` `refs/remotes/<remote>/<名前> \x1f 短いハッシュ \x1f 日時 \x1f 件名`
 ///   （新しいコミットの順。`origin/HEAD` のような別名は除く）
 /// - `git worktree list` が失敗したら、worktree の後に `WTFAIL`（状態の取得の失敗にする）
@@ -84,7 +83,7 @@ exec {wtfd}<&-
 # 一覧を取れなかったら、欠けた一覧と読まれないよう止める（worktree のメモを消してしまわないように）
 wait "$wtpid" || { printf 'WTFAIL\0'; exit 0; }
 git for-each-ref --sort=-committerdate refs/heads \
-  --format='%(refname)%1f%(upstream:short)%1f%(upstream:track,nobracket)%1f%(objectname:short)%1f%(committerdate:unix)%1f%(worktreepath)%1f%(subject)' \
+  --format='%(refname)%1f%(upstream:short)%1f%(upstream:track,nobracket)%1f%(upstream:remotename)%1f%(objectname:short)%1f%(committerdate:unix)%1f%(worktreepath)%1f%(subject)' \
   | while IFS= read -r l; do printf 'BR\0%s\0' "${l#refs/heads/}"; done
 mtip=
 for c in "$(git symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null)" refs/remotes/origin/main refs/remotes/origin/master refs/heads/main refs/heads/master; do
@@ -95,11 +94,6 @@ if [ -n "$mtip" ]; then
   git for-each-ref --merged="$mtip" --format='%(objectname)%1f%(refname)' refs/heads \
     | while IFS= read -r l; do [ "${l%%$'\x1f'*}" != "$mtip" ] && r=${l#*$'\x1f'} && printf 'MG\0%s\0' "${r#refs/heads/}"; done
 fi
-git for-each-ref --format='%(upstream:track)%1f%(upstream:remotename)%1f%(refname)' refs/heads \
-  | while IFS= read -r l; do
-      t=${l%%$'\x1f'*}; rest=${l#*$'\x1f'}; remote=${rest%%$'\x1f'*}; r=${rest#*$'\x1f'}
-      [ "$t" = "[gone]" ] && [ -n "$remote" ] && [ "$remote" != . ] && printf 'GN\0%s\0' "${r#refs/heads/}"
-    done
 git for-each-ref --sort=-committerdate refs/remotes \
   --format='%(symref)%1f%(refname)%1f%(objectname:short)%1f%(committerdate:unix)%1f%(subject)' \
   | while IFS= read -r l; do [ "${l%%$'\x1f'*}" = "" ] && printf 'RB\0%s\0' "${l#*$'\x1f'}"; done
@@ -296,7 +290,7 @@ pub fn parse_status(stdout: &[u8]) -> Result<RepoStatus, ParseError> {
             }
             Some(b"BR") => {
                 let row = required(&mut fields, "ブランチ")?;
-                if valid_record_fields(row, 6) {
+                if valid_record_fields(row, 7) {
                     let mut branch = parse_branch(&String::from_utf8_lossy(row))?;
                     // 形式を読めない worktree へ誤って切り替えない
                     branch.worktree = branch.worktree.filter(|p| worktrees.iter().any(|w| &w.path == p));
@@ -313,12 +307,6 @@ pub fn parse_status(stdout: &[u8]) -> Result<RepoStatus, ParseError> {
                 let name = take(&mut fields, "マージ済みのブランチ")?;
                 if let Some(b) = branches.iter_mut().find(|b| b.name == name) {
                     b.merged = true;
-                }
-            }
-            Some(b"GN") => {
-                let name = take(&mut fields, "上流が消えたブランチ")?;
-                if let Some(b) = branches.iter_mut().find(|b| b.name == name) {
-                    b.remote_gone = true;
                 }
             }
             Some(b"SH") => stashes.extend(parse_stash(&take(&mut fields, "stash")?)),
@@ -430,8 +418,8 @@ fn parse_remote_branch(line: &str) -> Result<RemoteBranch, ParseError> {
 
 /// `名前 \x1f 上流 \x1f 差 \x1f ハッシュ \x1f 日時 \x1f worktree \x1f 件名`
 fn parse_branch(line: &str) -> Result<Branch, ParseError> {
-    let parts: Vec<&str> = line.splitn(7, '\x1f').collect();
-    let [name, upstream, track, hash, time, worktree, subject] = parts[..] else {
+    let parts: Vec<&str> = line.splitn(8, '\x1f').collect();
+    let [name, upstream, track, remote, hash, time, worktree, subject] = parts[..] else {
         return Err(ParseError(format!("ブランチの行のフィールドが {} 個", parts.len())));
     };
     let gone = track == "gone";
@@ -455,7 +443,8 @@ fn parse_branch(line: &str) -> Result<Branch, ParseError> {
         commit: commit(hash, time, subject),
         worktree: non_empty(worktree.into()),
         merged: false,
-        remote_gone: false,
+        // 上流が手元のブランチ（remote が .）なら、remote で消えたのではない
+        remote_gone: gone && !remote.is_empty() && remote != ".",
     })
 }
 
@@ -472,9 +461,9 @@ mod tests {
 WT\0/r\0\0main\0aaaa\0abc1234\x1f1700000000\x1fFix: a\x1fb\0origin/main\x002\t3\0aaaabbbb\0      4\n\0\
 WT\0/r.wt/feat\0l\0feat/x\0bbbb\0def5678\x1f1700000100\x1f\xe6\x97\xa5\xe6\x9c\xac\0\0\0\x000\n\0\
 WT\0/r.wt/det\0d\0\0cccc\0\0\0\0\0\0\
-BR\0main\x1forigin/main\x1fahead 2, behind 3\x1fabc1234\x1f1700000000\x1f/r\x1fFix: a\x1fb\0\
-BR\0old\x1forigin/old\x1fgone\x1f1111111\x1f1600000000\x1f\x1f\0\
-BR\0local\x1f\x1f\x1f2222222\x1f1500000000\x1f\x1fwip\0\
+BR\0main\x1forigin/main\x1fahead 2, behind 3\x1forigin\x1fabc1234\x1f1700000000\x1f/r\x1fFix: a\x1fb\0\
+BR\0old\x1forigin/old\x1fgone\x1forigin\x1f1111111\x1f1600000000\x1f\x1f\0\
+BR\0local\x1f\x1f\x1f\x1f2222222\x1f1500000000\x1f\x1fwip\0\
 RB\0refs/remotes/origin/feat/gh\x1f5555555\x1f1700000200\x1fgh \xe3\x81\xae\0\
 SH\0aaaa1111\x1f1700000300\x1fWIP on feat/x: def5678 a: b\0\
 SH\0bbbb2222\x1f1700000250\x1fOn main: \xe3\x83\xa1\xe3\x83\xa2\0\
@@ -604,6 +593,13 @@ SH\0cccc3333\x1f1700000200\x1fWIP on (no branch): 1234567 x\0";
         sb.git("repo", &["branch", "pushed", "HEAD~1"]);
         sb.git("repo", &["branch", "--set-upstream-to=origin/pushed", "pushed"]);
         sb.git("repo", &["push", "-q", "origin", "--delete", "pushed"]);
+        // ほかの clone（GitHub の画面で消したときと同じ）で消したものは、アプリの fetch で gone になる
+        sb.git("repo", &["push", "-q", "-u", "origin", "HEAD~1:refs/heads/elsewhere"]);
+        sb.git("repo", &["branch", "elsewhere", "origin/elsewhere"]);
+        sb.git(".", &["clone", "-q", &sb.path("origin.git"), "other"]);
+        sb.git("other", &["push", "-q", "origin", "--delete", "elsewhere"]);
+        let fetched = run_like_wsl(&crate::git::fetch_args(None, &sb.path("repo"), false).unwrap(), "", &sb.0);
+        assert!(fetched.status.success(), "{}", String::from_utf8_lossy(&fetched.stderr));
         sb.git("repo", &["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/gone"]);
         let out = run_like_wsl(&status_args(None, &sb.path("repo")).unwrap(), STATUS_SCRIPT, &sb.0);
         let RepoStatus::Repo { branches, .. } = parse_status(&out.stdout).unwrap() else { panic!() };
@@ -613,6 +609,7 @@ SH\0cccc3333\x1f1700000200\x1fWIP on (no branch): 1234567 x\0";
         assert!(find("follower").upstream_gone);
         assert!(!find("follower").remote_gone);
         assert!(find("pushed").remote_gone);
+        assert!(find("elsewhere").remote_gone);
     }
 
     #[test]

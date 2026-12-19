@@ -1302,26 +1302,40 @@ describe("リポジトリと区画", () => {
     expect(group.terms).toHaveLength(count);
   });
 
-  it("worktree の片付けは、メインの worktree の新しいターミナルで CLI を起動して頼む（メインの worktree は頼まない）", async () => {
-    vi.mocked(backend.repoStatus).mockResolvedValue({ ...withWorktree(false), distro: "Ubuntu" } as RepoStatus);
+  it("worktree の片付けは、頼む前に状態を取り直して照らし合わせ、確かめたディストリビューションで CLI を起動する", async () => {
+    const status = (over: Partial<RepoStatus & { kind: "repo" }> = {}) =>
+      ({ ...withWorktree(false), distro: "Ubuntu", ...over }) as RepoStatus;
+    vi.mocked(backend.repoStatus).mockResolvedValue(status());
+    repos.defaultDistro = "Ubuntu";
     await repos.open({ distro: null, path: "/r" });
     const repo = repos.list[0];
-    const before = repos.group(repo, "/r")!.terms.length;
-    const target = { path: "/r-x", branch: "x", head: null };
-    repos.askToCleanUp(repo.id, { path: "/r", branch: "main", head: null }, "claude");
-    expect(repos.group(repo, "/r")!.terms).toHaveLength(before);
-    // 確かめている間に worktree が変わっていたら頼まない
-    repos.askToCleanUp(repo.id, { ...target, branch: "other" }, "claude");
+    const terms = () => repos.group(repo, "/r")!.terms.length;
+    const before = terms();
+    const target = { path: "/r-x", branch: "x", head: null, distro: "Ubuntu", commonDir: "/r/.git" };
+    await repos.askToCleanUp(repo.id, { ...target, path: "/r" }, "claude");
+    expect(terms()).toBe(before);
+    // 確かめている間に branch を切り替えた（取り直した状態で分かる）
+    const worktrees = (withWorktree(false) as Extract<RepoStatus, { kind: "repo" }>).worktrees;
+    const branched = (branch: string) => worktrees.map((w) => (w.path === "/r-x" ? { ...w, branch } : w));
+    vi.mocked(backend.repoStatus).mockResolvedValue(status({ worktrees: branched("y") }));
+    await repos.askToCleanUp(repo.id, target, "claude");
+    expect(terms()).toBe(before);
     expect(repos.notice).toMatchObject({ error: true });
-    // 制御文字を含む名前は頼まない
-    repos.askToCleanUp(repo.id, { ...target, branch: "x\u2028y" }, "claude");
-    expect(repos.group(repo, "/r")!.terms).toHaveLength(before);
-    repos.askToCleanUp(repo.id, target, "claude");
+    // 制御文字を含む名前は、照らし合わせが通っても頼まない
+    vi.mocked(backend.repoStatus).mockResolvedValue(status({ worktrees: branched("x\u2028y") }));
+    repos.notice = null;
+    await repos.askToCleanUp(repo.id, { ...target, branch: "x\u2028y" }, "claude");
+    expect(terms()).toBe(before);
+    expect(repos.notice).toMatchObject({ error: true });
+    // 別のリポジトリ（共通の .git が違う）なら頼まない
+    vi.mocked(backend.repoStatus).mockResolvedValue(status());
+    await repos.askToCleanUp(repo.id, { ...target, commonDir: "/other/.git" }, "claude");
+    expect(terms()).toBe(before);
+    await repos.askToCleanUp(repo.id, target, "claude");
     const agent = repos.group(repo, "/r")!.terms.at(-1)!;
     expect(agent.presetName).toBe("Claude Code");
-    // 状態を取ったディストリビューションで開く（既定を切り替えても、別のディストリビューションで消さない）
     expect(agent.pinnedDistro).toBe("Ubuntu");
-    expect(agent.command).toContain("/r-x");
+    expect(agent.command).toContain('"worktree":"/r-x"');
     expect(agent.command).toContain("git branch -d");
     expect(repos.notice).toMatchObject({ error: false });
   });

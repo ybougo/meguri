@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tr } from "$lib/i18n/i18n.svelte";
   import { onMount } from "svelte";
-  import { pickDirectory, wslHome, type WslHome } from "$lib/ipc/folders";
+  import { pickDirectory, pinDefaultDistro, wslHome, type WslHome } from "$lib/ipc/folders";
   import { gitKrakenAvailable } from "$lib/ipc/git";
   import { openUrl as openInBrowser } from "$lib/ipc/browser";
   import { killAllPtys } from "$lib/ipc/pty";
@@ -80,6 +80,8 @@
       await killAllPtys().catch(() => {});
       try {
         home = await wslHome();
+        // 既定のものを指す呼び出しは、ここで分かった名前で呼ぶ（途中で WSL の既定を切り替えても、指す先を変えない）
+        pinDefaultDistro(home.distro);
         workspaces.setDefaults(home.distro, home.home);
         void gitKrakenAvailable().then((v) => workspaces.setGitKraken(v));
       } catch (e) {
