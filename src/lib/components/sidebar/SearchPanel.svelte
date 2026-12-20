@@ -735,9 +735,9 @@
   /* 開閉の印（小さいと中黒に見えるので、ファイルの木と同じくらいの大きさにする） */
   .twisty {
     flex: none;
-    width: 14px;
+    width: 16px;
     color: var(--muted);
-    font-size: 13px;
+    font-size: 15px;
     line-height: 1;
     text-align: center;
   }
