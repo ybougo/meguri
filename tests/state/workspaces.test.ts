@@ -258,6 +258,32 @@ describe("ワークスペース", () => {
     expect(backend.repoFetch).toHaveBeenCalledTimes(1);
   });
 
+  it("順に自動 fetch している間に間隔を 0（自動では fetch しない）にしたら、残りのリポジトリは fetch しない", async () => {
+    const backend = fakeBackend();
+    backend.repoStatus = vi.fn(async (_distro: string | null, path: string): Promise<RepoStatus> => ({
+      kind: "repo",
+      common_dir: `${path}/.git`,
+      distro: "",
+      toplevel: path,
+      worktrees: [],
+      branches: [],
+      remote_branches: [],
+      default_branch: null,
+      stashes: [],
+    }));
+    const workspaces = new Workspaces(() => new Repos(backend));
+    workspaces.setDefaults("Ubuntu", "/home/me");
+    await workspaces.current.open({ distro: null, path: "/a" });
+    await workspaces.current.open({ distro: null, path: "/b" });
+    let interval = 5;
+    vi.mocked(backend.repoFetch).mockImplementation(async () => {
+      interval = 0;
+      return true;
+    });
+    await workspaces.fetchDue(() => interval);
+    expect(backend.repoFetch).toHaveBeenCalledTimes(1);
+  });
+
   it("先の fetch を待つ間に閉じたワークスペースのリポジトリは fetch しない", async () => {
     const backend = fakeBackend();
     backend.repoStatus = vi.fn(async (_distro: string | null, path: string): Promise<RepoStatus> => ({

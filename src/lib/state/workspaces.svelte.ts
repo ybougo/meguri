@@ -311,10 +311,12 @@ export class Workspaces {
    * 共通の .git が同じもの）を複数のワークスペースで開いていれば、まとめてから判定する: どれかで fetch している最中なら
    * （自動 fetch は、始めたタブのワークスペースを閉じていても、終わるまで）何もしない。いちばん新しい fetch から間隔を
    * 過ぎていれば 1 回だけ fetch する。結果は、終わった時点で同じリポジトリを開いているタブ（fetch の間に開いたものも）
-   * のうち、記録した fetch がそれより古いものに写して状態を取り直す
+   * のうち、記録した fetch がそれより古いものに写して状態を取り直す。間隔（分。0 以下なら自動では fetch しない）は
+   * 関数でも渡せ、リポジトリごとに読み直す（順に fetch している間に設定で変えたら、残りのリポジトリから効くように）
    */
-  async fetchDue(intervalMin: number) {
-    if (intervalMin <= 0) return;
+  async fetchDue(interval: number | (() => number)) {
+    const minutes = typeof interval === "function" ? interval : () => interval;
+    if (minutes() <= 0) return;
     const keys: string[] = [];
     for (const w of this.opened) {
       for (const repo of w.repos.list) {
@@ -327,6 +329,8 @@ export class Workspaces {
       const members = this.fetchMembers(key);
       if (members.length === 0 || this.fetchingKeys.has(key) || members.some((m) => m.repo.fetching)) continue;
       const latest = members.reduce((a, b) => ((b.repo.fetchedAt ?? 0) > (a.repo.fetchedAt ?? 0) ? b : a));
+      const intervalMin = minutes();
+      if (intervalMin <= 0) return;
       const due = latest.repo.fetchedAt == null || Date.now() - latest.repo.fetchedAt >= intervalMin * 60_000;
       if (due) {
         this.fetchingKeys.add(key);

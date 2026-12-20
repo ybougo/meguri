@@ -118,7 +118,7 @@
         await repos.open({ distro: null, path: home?.home ?? "~" }).catch((e) => (error = String(e)));
       }
       prefs.markLoaded();
-      await workspaces.fetchDue(prefs.fetchIntervalMin);
+      await workspaces.fetchDue(() => prefs.fetchIntervalMin);
     })();
 
     // 区画に出しているリポジトリは 10 秒ごとに取り直す（WSL のファイルは Windows 側から監視できない）
@@ -128,7 +128,7 @@
       for (const id of new Set(repos.panes.map((p) => p.repoId))) void repos.refresh(id);
     }, 10_000);
     // 自動 fetch は、裏のワークスペースで開いているリポジトリも対象にする（上流との差を古いままにしないように）
-    const fetchTimer = setInterval(() => void workspaces.fetchDue(prefs.fetchIntervalMin), 60_000);
+    const fetchTimer = setInterval(() => void workspaces.fetchDue(() => prefs.fetchIntervalMin), 60_000);
     const onFocus = () => {
       now = Date.now();
       const r = repos.active;

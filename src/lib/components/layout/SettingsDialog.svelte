@@ -90,6 +90,11 @@
         min={TERMINAL_FONT_SIZE.min}
         max={TERMINAL_FONT_SIZE.max}
         value={prefs.terminalFontSize}
+        oninput={(e) => {
+          // 打っている途中も、範囲に入る値ならその場で反映する（閉じずにアプリを終えても保存されるように）
+          const size = e.currentTarget.valueAsNumber;
+          if (size >= TERMINAL_FONT_SIZE.min && size <= TERMINAL_FONT_SIZE.max) prefs.setTerminalFontSize(size);
+        }}
         onchange={(e) => {
           prefs.setTerminalFontSize(e.currentTarget.valueAsNumber);
           e.currentTarget.value = String(prefs.terminalFontSize);
