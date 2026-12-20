@@ -22,7 +22,9 @@ describe("エージェントの起動コマンド", () => {
   });
 
   it("依頼文を渡すオプションを CLI ごとに付ける", () => {
-    expect(agentCommand("claude", "x")).toMatch(/^MEGURI_PROMPT='x'; claude "\$MEGURI_PROMPT" \|\| /);
+    expect(agentCommand("claude", "x")).toMatch(
+      /^MEGURI_PROMPT='x'; export -n MEGURI_PROMPT; claude "\$MEGURI_PROMPT" \|\| /,
+    );
     expect(agentCommand("copilot", "x")).toMatch(/; copilot -i "\$MEGURI_PROMPT" \|\| /);
     expect(agentCommand("opencode", "x")).toMatch(/; opencode --prompt "\$MEGURI_PROMPT" \|\| /);
     expect(agentCommand("agy", "x")).toMatch(/; agy -i "\$MEGURI_PROMPT" \|\| /);
@@ -42,6 +44,8 @@ describe("エージェントの起動コマンド", () => {
       );
     expect(run("PATH=/nonexistent;")).toContain(`\n${prompt}\n`);
     expect(run("agy() { return 1; };")).toBe("");
+    // set -a でも、CLI と後のシェルに依頼文を環境変数で渡さない
+    expect(run("set -a; agy() { env | grep -c ^MEGURI_PROMPT=; };")).toBe("0\n");
     // DEBUG トラップ（bash-preexec など）があっても、依頼文を出せる
     expect(run("trap 'true x y' DEBUG; PATH=/nonexistent;")).toContain(`\n${prompt}\n`);
   });
