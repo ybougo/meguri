@@ -177,7 +177,7 @@
   const blockers = $derived(
     replaceBlockers(query)
       .map((b) => (b === "case" ? tr("Aa をオンに") : b === "word" ? tr("ab をオフに") : tr(".* をオフに")))
-      .join("・"),
+      .join(tr("、")),
   );
   const hitCount = $derived(
     view.groups.reduce((n, g) => n + (g.result?.files.reduce((m, f) => m + f.hits.length, 0) ?? 0), 0),
@@ -520,7 +520,7 @@
     min-height: 0;
   }
   .query {
-    padding: 0 8px 4px 2px;
+    padding: 0 10px 4px 4px;
   }
   .inputs {
     display: flex;
@@ -633,12 +633,14 @@
     background: color-mix(in srgb, var(--accent) 18%, transparent);
     color: var(--text);
   }
+  /* 件数・検索中の行は、左を検索の欄の文字とそろえる（左の ▸ の幅と、欄の中の余白の分を空ける） */
   .head {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 2px 8px;
     margin-top: 4px;
+    padding-left: 33px;
   }
   .summary {
     flex: 1;
@@ -676,6 +678,7 @@
   }
   .note {
     margin: 4px 0 0;
+    padding-left: 33px;
     color: var(--warn);
     font-size: 11px;
   }

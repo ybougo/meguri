@@ -20,8 +20,10 @@ export interface ConfirmRequest {
   placeholder: string;
   /** 進めるボタンを押せるようになるのを待っている（確認の前に調べることがあるとき。調べ終わるまで進められない） */
   waiting: boolean;
-  /** 本文の下に一覧で出すもの（破棄するファイルなど）。空なら出さない */
+  /** 本文の下に一覧で出すもの（破棄するファイルなど。等幅の枠に並べる）。空なら出さない */
   details: string[];
+  /** 本文の下に箇条書きで出すこと（消えるもの・止まるものなど）。空なら出さない */
+  points: string[];
   /** 選ばせるもの（頼む CLI など。label は欄の名前、value は選んでいるもの）。選ばせないなら null */
   choices: { label: string; options: string[]; value: string } | null;
   resolve: (ok: boolean) => void;
@@ -40,7 +42,7 @@ export function confirmRequest(): ConfirmRequest | null {
  */
 export function askConfirm(
   message: string,
-  opts: { ok?: string; danger?: boolean; details?: string[]; ready?: Promise<unknown> } = {},
+  opts: { ok?: string; danger?: boolean; details?: string[]; points?: string[]; ready?: Promise<unknown> } = {},
 ): Promise<boolean> {
   current?.resolve(false);
   return new Promise((resolve) => {
@@ -54,6 +56,7 @@ export function askConfirm(
       placeholder: "",
       waiting: opts.ready !== undefined,
       details: opts.details ?? [],
+      points: opts.points ?? [],
       choices: null,
       resolve,
     };
@@ -91,6 +94,7 @@ export function askChoice<T extends string>(
       placeholder: "",
       waiting: false,
       details: [],
+      points: [],
       choices: { label: choices.label, options: [...choices.options], value: choices.initial },
       resolve: (ok) => {
         const value = request?.choices?.value;
@@ -124,6 +128,7 @@ export function askText(
       placeholder: "",
       waiting: false,
       details: [],
+      points: [],
       choices: null,
       resolve: (ok) => resolve(ok ? (request?.input ?? "") : null),
     };
@@ -155,6 +160,7 @@ export function askChoiceText<T extends string>(
       placeholder: text.placeholder ?? "",
       waiting: false,
       details: [],
+      points: [],
       choices: { label: choices.label, options: [...choices.options], value: choices.initial },
       resolve: (ok) => {
         const value = request?.choices?.value;

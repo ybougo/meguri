@@ -261,7 +261,7 @@ describe("左の一覧のメニュー", () => {
     const repos = host();
     const ctx = { repos, repo: repo(w), now: 0 };
     const cancelled = resetToUpstream(ctx, "/r", "main", w, w.upstream!);
-    expect(confirmRequest()?.message).toContain("push していないコミット 1 個");
+    expect(confirmRequest()?.points).toContain("push していないコミット 1 個");
     answerConfirm(false);
     await cancelled;
     expect(repos.runOp).not.toHaveBeenCalled();

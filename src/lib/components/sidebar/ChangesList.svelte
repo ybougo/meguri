@@ -283,7 +283,7 @@
       c.orig ? `${c.orig} → ` : "",
       c.path,
       changeKindLabel(c.kind),
-      c.staged ? tr("・git add 済み") : "",
+      c.staged ? tr("、git add 済み") : "",
     );
   }
 

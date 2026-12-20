@@ -14,8 +14,8 @@ export type Closer = Pick<
   "closeDoc" | "closeTerminal" | "closePane" | "closePanes" | "closeRepo" | "dirtyDocs" | "docsClosedWith"
 >;
 
-function confirmClose(message: string): Promise<boolean> {
-  return askConfirm(message, { ok: tr("閉じる"), danger: true });
+function confirmClose(message: string, points: string[] = []): Promise<boolean> {
+  return askConfirm(message, { ok: tr("閉じる"), danger: true, points });
 }
 
 /** ファイル・差分のタブを閉じる。保存していない変更があれば確認する */
@@ -87,11 +87,10 @@ export async function closeWorkspace(workspaces: WorkspaceCloser, ws: Workspace)
   const running = repos?.list.flatMap((r) => r.groups.flatMap((g) => g.terms)).filter((t) => !t.exited).length ?? 0;
   const dirty = repos?.panes.flatMap((p) => p.docs).filter((d) => d.dirty).length ?? 0;
   const name = workspaces.displayName(ws);
-  const lines = [
-    tr("ワークスペース「{0}」を閉じて、一覧から消しますか？", name),
-    running > 0 ? tr("・動いているターミナル {0} 個も止まります", running) : "",
-    dirty > 0 ? tr("・保存していない変更のあるファイルが {0} 個あります", dirty) : "",
+  const points = [
+    running > 0 ? tr("動いているターミナル {0} 個も止まります", running) : "",
+    dirty > 0 ? tr("保存していない変更のあるファイルが {0} 個あります", dirty) : "",
   ].filter(Boolean);
-  if (!(await confirmClose(lines.join("\n")))) return;
+  if (!(await confirmClose(tr("ワークスペース「{0}」を閉じて、一覧から消しますか？", name), points))) return;
   workspaces.remove(ws.id);
 }

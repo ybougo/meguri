@@ -79,12 +79,13 @@ export async function resetToUpstream(ctx: BranchMenuContext, path: string, labe
   const upstream = up.hash;
   if (!branch || !head || !upstream) return;
   const lost = [
-    dirty > 0 ? tr("・未コミットの変更（{0} 件。untracked のファイルは残ります）", dirty) : "",
-    up.ahead > 0 ? tr("・push していないコミット {0} 個", up.ahead) : "",
+    dirty > 0 ? tr("未コミットの変更（{0} 件。untracked のファイルは残ります）", dirty) : "",
+    up.ahead > 0 ? tr("push していないコミット {0} 個", up.ahead) : "",
   ].filter(Boolean);
-  const detail = lost.length > 0 ? tr("\n\n次のものが消えます:\n{0}", lost.join("\n")) : "";
-  const message = tr("「{0}」を {1} に合わせます（git reset --hard）。{2}\n\nよろしいですか？", label, up.name, detail);
-  if (!(await askConfirm(message, { ok: "reset", danger: true }))) return;
+  const message =
+    tr("「{0}」を {1} に合わせます（git reset --hard）。よろしいですか？", label, up.name) +
+    (lost.length > 0 ? tr("\n\n次のものが消えます:") : "");
+  if (!(await askConfirm(message, { ok: "reset", danger: true, points: lost }))) return;
   void ctx.repos.runOp(ctx.repo.id, path, { op: "reset_to_upstream", branch, head, upstream }, "reset");
 }
 

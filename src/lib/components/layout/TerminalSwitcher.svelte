@@ -124,8 +124,10 @@
     {/each}
   </ul>
   <p class="foot">
-    {tr("{0} 個", entries.length)}
-    {tr("・ ↑↓ で選び Enter で移る ・ Esc で閉じる")}
+    <span>{tr("{0} 個", entries.length)}</span>
+    <span><kbd>↑↓</kbd> {tr("選ぶ")}</span>
+    <span><kbd>Enter</kbd> {tr("移る")}</span>
+    <span><kbd>Esc</kbd> {tr("閉じる")}</span>
   </p>
 </PickerDialog>
 

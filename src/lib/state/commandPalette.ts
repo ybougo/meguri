@@ -133,7 +133,8 @@ export function paletteCommands(ctx: PaletteContext): PaletteCommand[] {
     commands.push({
       id: `language:${lang}`,
       group: view,
-      label: tr("表示言語: {0}", name),
+      // 読めない言語にしてしまっても探せるよう、表示言語は Language と書く
+      label: `Language: ${name}`,
       hint: getLanguage() === lang ? tr("今の設定") : undefined,
       run: () => {
         setLanguage(lang);

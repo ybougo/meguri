@@ -43,6 +43,11 @@
 >
   {#if request}
     <p id="confirm-message">{request.message}</p>
+    {#if request.points.length > 0}
+      <ul class="points">
+        {#each request.points as item, i (i)}<li>{item}</li>{/each}
+      </ul>
+    {/if}
     {#if request.details.length > 0}
       <ul class="details">
         {#each request.details as item, i (i)}<li>{item}</li>{/each}
@@ -177,6 +182,11 @@
     list-style: none;
   }
   /* 空白の数だけが違う名前も見分けられるよう、空白はそのまま出す */
+  .points {
+    margin: -12px 0 20px;
+    padding-left: 1.4em;
+    line-height: 1.65;
+  }
   .details li {
     overflow-wrap: anywhere;
     white-space: pre-wrap;

@@ -127,11 +127,23 @@
     color: var(--muted);
     font-size: 12px;
   }
+  /* 下の説明は、件数とキーの説明をまとまりごとに間を空けて並べる */
   .box :global(.foot) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 14px;
     margin: 0;
-    padding: 4px 10px 6px;
+    padding: 5px 10px 6px;
     border-top: 1px solid var(--border);
     color: var(--muted);
     font-size: 11px;
+  }
+  .box :global(.foot kbd) {
+    padding: 0 4px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--bg);
+    font: 10px var(--mono);
   }
 </style>

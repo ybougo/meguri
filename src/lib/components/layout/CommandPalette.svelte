@@ -94,7 +94,11 @@
       </li>
     {/each}
   </ul>
-  <p class="foot">{tr("↑↓ で選び Enter で動かす ・ Esc で閉じる")}</p>
+  <p class="foot">
+    <span><kbd>↑↓</kbd> {tr("選ぶ")}</span>
+    <span><kbd>Enter</kbd> {tr("動かす")}</span>
+    <span><kbd>Esc</kbd> {tr("閉じる")}</span>
+  </p>
 </PickerDialog>
 
 <style>

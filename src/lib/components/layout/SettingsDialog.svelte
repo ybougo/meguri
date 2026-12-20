@@ -31,7 +31,8 @@
 <dialog bind:this={dialog} aria-labelledby="settings-heading" {onclose}>
   <h2 id="settings-heading">{tr("設定")}</h2>
   <div class="grid">
-    <label for="settings-language">{tr("表示言語")}</label>
+    <!-- 表示言語の見出しは、どの言語を選んでいても Language にする（読めない言語にしてしまっても戻せるように） -->
+    <label for="settings-language">Language</label>
     <select
       id="settings-language"
       value={getLanguage()}

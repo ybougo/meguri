@@ -189,9 +189,11 @@
     {/each}
   </ul>
   <p class="foot">
-    {files ? tr("{0} 件", files.length) : ""}
-    {tr("・ ↑↓ で選び Enter で開く ・ Esc で閉じる ・")} <code>{tr(":行番号")}</code>
-    {tr("でその行へ")}
+    {#if files}<span>{tr("{0} 件", files.length)}</span>{/if}
+    <span><kbd>↑↓</kbd> {tr("選ぶ")}</span>
+    <span><kbd>Enter</kbd> {tr("開く")}</span>
+    <span><kbd>Esc</kbd> {tr("閉じる")}</span>
+    <span><code>{tr(":行番号")}</code> {tr("でその行へ")}</span>
   </p>
 </PickerDialog>
 
