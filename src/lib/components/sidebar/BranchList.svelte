@@ -32,7 +32,7 @@
     type BranchMenuContext,
   } from "$lib/state/branchMenu";
   import { drag } from "$lib/state/drag.svelte";
-  import { baseName, termsMark, type Repo, type Repos } from "$lib/state/repos.svelte";
+  import { baseName, opMark, termsMark, type Repo, type Repos } from "$lib/state/repos.svelte";
   import type { AgentCli } from "$lib/domain/agent";
   import StatusMark from "$lib/components/common/StatusMark.svelte";
   import NoteLine from "$lib/components/sidebar/NoteLine.svelte";
@@ -258,9 +258,9 @@
         <span class="row">
           {#if terms}<StatusMark status={terms.status} unread={terms.unread} />{/if}
           <span class="branch">{b.name}</span>
-          {#if repo.busy && b.worktree && repo.busyPath === b.worktree}<span class="tag busy">
-              {tr("{0}中…", repo.busy)}
-            </span>{/if}
+          {#if b.worktree}{@const op = opMark(repo, b.worktree)}{#if op}<span class="tag busy" class:failed={op.failed}>
+                {op.text}
+              </span>{/if}{/if}
           {#if isCurrent}<span class="tag current">current</span>{/if}
           {#if elsewhere}<span class="tag" title={elsewhere}>wt: {baseName(elsewhere)}</span>{/if}
           {#if b.merged}<span class="tag" title={tr("既定のブランチにマージ済み")}>merged</span>{/if}

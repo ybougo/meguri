@@ -8,7 +8,7 @@
   import { confirmRequest } from "$lib/state/confirm.svelte";
   import { drag } from "$lib/state/drag.svelte";
   import { HoverHold } from "$lib/state/hoverHold.svelte";
-  import { termsMark, worktreeItems, type Repo, type Repos } from "$lib/state/repos.svelte";
+  import { opMark, termsMark, worktreeItems, type Repo, type Repos } from "$lib/state/repos.svelte";
   import StatusMark from "$lib/components/common/StatusMark.svelte";
   import CommitLine from "$lib/components/sidebar/CommitLine.svelte";
   import PaneDot from "$lib/components/sidebar/PaneDot.svelte";
@@ -93,6 +93,7 @@
 <ul class="wt-list" bind:this={list}>
   {#each items as it (it.path)}
     {@const terms = terminalsOf(it.path)}
+    {@const op = opMark(repo, it.path)}
     {@const w = it.wt}
     {@const select = () => repos.selectWorktree(repo.id, it.path, true)}
     {@const menu = (e: MouseEvent | KeyboardEvent) => onmenu(e, worktreeMenuItems(ctx, it))}
@@ -112,7 +113,7 @@
         <span class="row">
           <StatusMark status={terms.status} unread={terms.unread} />
           <span class="branch" class:detached={w?.detached}>{branchLabel(it)}</span>
-          {#if repo.busy && repo.busyPath === it.path}<span class="tag busy">{tr("{0}中…", repo.busy)}</span>{/if}
+          {#if op}<span class="tag busy" class:failed={op.failed}>{op.text}</span>{/if}
           {#if w?.is_main}<span class="tag">main</span>{/if}
           {#if w?.locked}<span class="tag" title="locked">🔒</span>{/if}
           {#if w && !w.is_main}

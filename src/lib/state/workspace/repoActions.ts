@@ -20,8 +20,13 @@ export interface CleanupTarget {
 import { discardAllQuestion, discardQuestion, type DiffBase } from "$lib/domain/changes";
 import { askConfirm } from "$lib/state/confirm.svelte";
 import { errorLine } from "./labels";
+import { newId } from "./ids";
+import type { Repo } from "./types";
 import { WorkspaceDocuments } from "./documents";
 import { repoRoots } from "./status";
+
+/** 終わった操作の結果を一覧の行に出しておく時間 */
+const RESULT_MS = 5_000;
 
 /** 破棄する前に状態を調べるとき、同時に動かす WSL のコマンドの数（多くのファイルでも待たせず、wsl.exe を開きすぎない） */
 const PREPARE_LIMIT = 8;
@@ -207,6 +212,7 @@ export abstract class WorkspaceRepoActions extends WorkspaceDocuments {
       repo.busy = "";
       repo.busyPath = null;
     }
+    this.showResult(repo, worktree, label, failed === null);
     for (const pane of [...this.panes]) {
       for (const d of [...pane.docs]) {
         if (d.kind === "diff" && d.repoId === repoId && d.worktree === worktree && done.has(d.path)) {
@@ -346,8 +352,21 @@ export abstract class WorkspaceRepoActions extends WorkspaceDocuments {
       repo.busy = "";
       repo.busyPath = null;
     }
+    this.showResult(repo, path, label, ok);
     await this.refresh(repoId);
     return ok;
+  }
+
+  /**
+   * 終わった操作の結果を、一覧のその worktree の行に {@link RESULT_MS} だけ出す（すぐ終わる操作は「…中」の印が一瞬で
+   * 消えて、押したことが分からないため）
+   */
+  private showResult(repo: Repo, path: string, label: string, ok: boolean) {
+    const id = newId();
+    repo.lastOp = { id, path, label, ok };
+    setTimeout(() => {
+      if (repo.lastOp?.id === id) repo.lastOp = null;
+    }, RESULT_MS);
   }
 
   /**

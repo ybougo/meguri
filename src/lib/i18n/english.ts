@@ -210,6 +210,7 @@ export const english = {
     "Start an AI in a new terminal and ask it to review the shown changes (it does not edit files)",
   レビュー: "Review",
   設定: "Settings",
+  "✗ {0}に失敗": "✗ {0} failed",
   "自動では fetch しない": "Don't fetch automatically",
   "{0} 分ごと": "Every {0} min",
   "自動 fetch": "Auto fetch",

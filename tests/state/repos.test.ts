@@ -6,7 +6,14 @@ import { HoverHold } from "$lib/state/hoverHold.svelte";
 import { closePanes } from "$lib/state/closing";
 import { exitedOnlyPanes } from "$lib/state/paneMenu";
 import { paneIds } from "$lib/domain/layout";
-import { gitMissingText, Repos, worktreeItems, type Repo, type WorkspaceBackend } from "$lib/state/repos.svelte";
+import {
+  gitMissingText,
+  opMark,
+  Repos,
+  worktreeItems,
+  type Repo,
+  type WorkspaceBackend,
+} from "$lib/state/repos.svelte";
 
 type ReposT = Repos;
 
@@ -106,6 +113,9 @@ describe("リポジトリと区画", () => {
     expect(a.busy).toBe("");
     expect(a.busyPath).toBeNull();
     expect(repos.notice).toMatchObject({ error: false });
+    // 終わった後もしばらくは、その worktree の行に結果を出す
+    expect(opMark(a, "/a")).toEqual({ text: "✓ pull", failed: false });
+    expect(opMark(a, "/b")).toBeNull();
   });
 
   it("クリップボードの画像は、ターミナルのディストリビューションに置いた文を返し、置けなければ知らせて空にする", async () => {
