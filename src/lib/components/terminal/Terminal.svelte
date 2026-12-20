@@ -194,6 +194,8 @@
   let programSelection = "";
   /** 中のプログラムに送るキーを押した回数（画像を置いている間に入力があったかを見る） */
   let typed = 0;
+  /** 表から外れた回数（同じく、画像を置いている間に裏に回ったかを見る） */
+  let hiddenCount = 0;
   /** Ctrl+F で検索を開いた時刻。直後に届いた OSC 52 は、検索欄が空なら入れる（押したときにまだ届いていなかった分） */
   let findOpenedAt = 0;
   /** Ctrl+F の後、この時間までに届いた OSC 52 は検索欄に入れる */
@@ -418,12 +420,14 @@
      * 同じ形）。どちらもなければ Ctrl+V をそのまま送り、中のプログラムに任せる
      */
     async function paste() {
+      // 文字を読み始めてから画像を置き終えるまでに、キーを押した・一度でも表から外れたら画像のパスは貼らない（Enter で
+      // 確定した後のプロンプトや、裏のターミナルに入らないように）
+      const before = { typed, hidden: hiddenCount };
       const text = await readText();
       if (text) return t.paste(text);
-      // 画像を置く間にキーを押した・表から外れたら貼らない（Enter で確定した後のプロンプトや、裏のターミナルに入らないように）
-      const before = typed;
       const image = onpasteimage ? await onpasteimage() : null;
-      if (image && (typed !== before || !active)) onpasteskipped?.(image);
+      const changed = typed !== before.typed || hiddenCount !== before.hidden || !active;
+      if (image && changed) onpasteskipped?.(image);
       else if (image) t.paste(image);
       else if (image === null && pty) pty.write("\x16");
     }
@@ -603,6 +607,7 @@
     enableWebgl(t);
     const frame = requestAnimationFrame(refit);
     return () => {
+      hiddenCount++;
       cancelAnimationFrame(frame);
       disableWebgl();
     };
