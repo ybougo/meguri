@@ -129,7 +129,7 @@
   }
   /*
    * 下の説明は、件数とキーの説明をまとまりごとに間を空けて並べる。Segoe UI・Yu Gothic UI は行の箱の中で上寄りに
-   * 描かれるので、行の高さを文字の大きさにそろえてから 2px 下げ、キーの枠と真ん中をそろえる
+   * 描かれるので、行の高さを文字の大きさにそろえてから 2px 下げる（キーの枠も一緒に下げ、枠の中の文字は 1px 下げる）
    */
   .box :global(.foot) {
     display: flex;
@@ -156,8 +156,7 @@
     align-items: center;
     box-sizing: border-box;
     height: 18px;
-    margin-top: -2px;
-    padding: 2px 5px 0;
+    padding: 1px 5px 0;
     border: 1px solid var(--border);
     border-radius: 4px;
     background: var(--bg);
