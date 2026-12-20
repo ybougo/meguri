@@ -411,8 +411,6 @@ export const english = {
   最後に出力があってからの時間: "Time since the last output",
   "{0} 個": "{0} terminals",
   "・ ↑↓ で選び Enter で移る ・ Esc で閉じる": "· ↑↓ to select, Enter to go, Esc to close",
-  ここまで見た: "Last seen",
-  裏にある間に出た出力の始まりへ移る: "Jump to the output that arrived while this terminal was hidden",
   "conflict の解決（{0} 件）": "Resolve conflicts ({0} files)",
   "メモ: {0}（右クリックで書き直す）": "Note: {0} (right-click to edit)",
   "メモ: {0}": "Note: {0}",

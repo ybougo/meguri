@@ -35,6 +35,29 @@ export function rankTerminals<T extends TerminalEntry>(entries: readonly T[], qu
 }
 
 /**
+ * 並べたものを、プロジェクト（ワークスペースのリポジトリ）ごとにまとめる。まとまりは、いちばん急ぎ（並べた順でいちばん
+ * 前）のターミナルがあるものから並べ、まとまりの中は並べた順のまま（どのプロジェクトで何が待っているかを見やすく
+ * するため）。key はまとめる単位、title はまとまりの見出し
+ */
+export function groupTerminals<T>(
+  ranked: readonly T[],
+  keyOf: (entry: T) => string,
+  titleOf: (entry: T) => string,
+): { key: string; title: string; entries: T[] }[] {
+  const groups = new Map<string, { key: string; title: string; entries: T[] }>();
+  for (const e of ranked) {
+    const key = keyOf(e);
+    let g = groups.get(key);
+    if (!g) {
+      g = { key, title: titleOf(e), entries: [] };
+      groups.set(key, g);
+    }
+    g.entries.push(e);
+  }
+  return [...groups.values()];
+}
+
+/**
  * 並びが変わった後に選んでおくもの。選んでいたものが残っていればそのまま（行の番号ではなく ID で覚える。並びが
  * 入れ替わったときに、Enter で見ていたのと別のものに移らないように）、なければ先頭
  */

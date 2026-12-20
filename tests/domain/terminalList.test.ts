@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { keepSelection, outputAge, rankTerminals, type TerminalEntry } from "$lib/domain/terminalList";
+import { groupTerminals, keepSelection, outputAge, rankTerminals, type TerminalEntry } from "$lib/domain/terminalList";
 
 vi.mock("$lib/i18n/i18n.svelte", () => ({
   tr: (s: string, ...v: unknown[]) => s.replace(/\{(\d+)\}/g, (_, i) => String(v[Number(i)])),
@@ -54,5 +54,25 @@ describe("ターミナルの一覧", () => {
     expect(keepSelection([2, 3, 1], 3)).toBe(3);
     expect(keepSelection([2, 1], 3)).toBe(2);
     expect(keepSelection([], 3)).toBeNull();
+  });
+
+  it("プロジェクトごとにまとめ、いちばん急ぎのターミナルがあるものから並べる", () => {
+    const ranked = [
+      { id: 1, repo: "b" },
+      { id: 2, repo: "a" },
+      { id: 3, repo: "b" },
+      { id: 4, repo: "c" },
+      { id: 5, repo: "a" },
+    ];
+    const groups = groupTerminals(
+      ranked,
+      (e) => e.repo,
+      (e) => e.repo.toUpperCase(),
+    );
+    expect(groups.map((g) => [g.title, g.entries.map((e) => e.id)])).toEqual([
+      ["B", [1, 3]],
+      ["A", [2, 5]],
+      ["C", [4]],
+    ]);
   });
 });

@@ -233,6 +233,17 @@ export class Workspaces {
     return `${where}${baseName(repo.path)} › ${worktreeLabel(repo, group.path)} › ${termLabel(term)}`;
   }
 
+  /** ターミナルの一覧でまとめるプロジェクトの見出し（ほかのワークスペースのものなら、その名前も付ける） */
+  terminalProject({ workspace, repo }: WorkspaceTerminal): string {
+    const where = workspace.id === this.currentId ? "" : `${this.displayName(workspace)} › `;
+    return `${where}${baseName(repo.path)}`;
+  }
+
+  /** ターミナルの一覧のまとまりの中の名前（worktree とタブ） */
+  terminalPlace({ repo, group, term }: WorkspaceTerminal): string {
+    return `${worktreeLabel(repo, group.path)} › ${termLabel(term)}`;
+  }
+
   /** ターミナルに移る（ほかのワークスペースのものなら、そこに切り替える） */
   jumpToTerminal(target: WorkspaceTerminal) {
     void this.switchTo(target.workspace.id);

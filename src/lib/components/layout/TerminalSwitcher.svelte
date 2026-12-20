@@ -4,7 +4,7 @@
   import PickerDialog from "$lib/components/common/PickerDialog.svelte";
   import StatusMark from "$lib/components/common/StatusMark.svelte";
   import { statusLabel } from "$lib/domain/agentStatus";
-  import { keepSelection, outputAge, rankTerminals } from "$lib/domain/terminalList";
+  import { groupTerminals, keepSelection, outputAge, rankTerminals } from "$lib/domain/terminalList";
   import type { WorkspaceTerminal, Workspaces } from "$lib/state/workspaces.svelte";
 
   interface Props {
@@ -38,7 +38,16 @@
       exited: t.term.exited,
     })),
   );
-  const results = $derived(rankTerminals(entries, query));
+  /** プロジェクト（ワークスペースのリポジトリ）ごとのまとまり。まとまりは、いちばん急ぎのターミナルがあるものから */
+  const groups = $derived(
+    groupTerminals(
+      rankTerminals(entries, query),
+      (r) => `${r.target.workspace.id}:${r.target.repo.id}`,
+      (r) => workspaces.terminalProject(r.target),
+    ),
+  );
+  /** 画面に出す順（↑↓ で移る順） */
+  const results = $derived(groups.flatMap((g) => g.entries));
   const index = $derived(results.findIndex((r) => r.target.term.id === chosen));
 
   $effect(() => {
@@ -92,23 +101,26 @@
         {entries.length === 0 ? tr("開いているターミナルはありません") : tr("一致するターミナルはありません")}
       </li>
     {/if}
-    {#each results as r, i (r.target.term.id)}
-      <li>
-        <button
-          class:sel={i === index}
-          class:exited={r.exited}
-          onclick={() => pick(r.target)}
-          tabindex="-1"
-          onpointermove={() => (chosen = r.target.term.id)}
-        >
-          <span class="mark"><StatusMark status={r.status} unread={r.target.term.unread} /></span>
-          <span class="name">{r.label}</span>
-          <span class="state">
-            {r.exited ? tr("終了") : r.status && r.status.state !== "idle" ? statusLabel(r.status) : ""}
-          </span>
-          <span class="age" title={tr("最後に出力があってからの時間")}>{outputAge(r.lastOutput, now)}</span>
-        </button>
-      </li>
+    {#each groups as g (g.key)}
+      <li class="group" title={g.title}>{g.title}</li>
+      {#each g.entries as r (r.target.term.id)}
+        <li>
+          <button
+            class:sel={r.target.term.id === chosen}
+            class:exited={r.exited}
+            onclick={() => pick(r.target)}
+            tabindex="-1"
+            onpointermove={() => (chosen = r.target.term.id)}
+          >
+            <span class="mark"><StatusMark status={r.status} unread={r.target.term.unread} /></span>
+            <span class="name" title={r.label}>{workspaces.terminalPlace(r.target)}</span>
+            <span class="state">
+              {r.exited ? tr("終了") : r.status && r.status.state !== "idle" ? statusLabel(r.status) : ""}
+            </span>
+            <span class="age" title={tr("最後に出力があってからの時間")}>{outputAge(r.lastOutput, now)}</span>
+          </button>
+        </li>
+      {/each}
     {/each}
   </ul>
   <p class="foot">
@@ -118,6 +130,27 @@
 </PickerDialog>
 
 <style>
+  /*
+   * プロジェクトの見出し（押せない）。↑↓ で下へ移っても、選んだ行がどのプロジェクトのものか分かるよう、一覧の上端に
+   * 貼り付ける
+   */
+  .group {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--panel);
+    padding: 8px 10px 2px;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* ↑↓ でスクロールしたときに、貼り付けた見出しの下に選んだ行が隠れないように */
+  li button {
+    scroll-margin-top: 28px;
+  }
   /* 行の文字の色は PickerDialog が決めるので、中の名前に付ける */
   .exited .name {
     color: var(--muted);

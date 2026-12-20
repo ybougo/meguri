@@ -4,7 +4,7 @@
   import { SearchAddon } from "@xterm/addon-search";
   import { WebLinksAddon } from "@xterm/addon-web-links";
   import { WebglAddon } from "@xterm/addon-webgl";
-  import { Terminal, type IDecoration, type IMarker } from "@xterm/xterm";
+  import { Terminal } from "@xterm/xterm";
   import "@xterm/xterm/css/xterm.css";
   import { onMount, untrack } from "svelte";
   import { parseReport, StatusRecords, type AgentStatus } from "$lib/domain/agentStatus";
@@ -485,13 +485,7 @@
       { distro, cwd, cols: t.cols, rows: t.rows, startupCommand },
       (data) => {
         outputs.record(active);
-        // 受け取ったときに裏にあったかを、書き込みごとに解析の順で覚える（改行がどちらで受け取ったものかを分けるため）。
-        // 裏で受け取った分を解析し終えたら、表に戻ったときの「ここまで見た」の線の判定を終える
-        pendingWrites.push(!active);
-        t.write(data, () => {
-          pendingWrites.shift();
-          if (!pendingWrites.includes(true)) drawSeen();
-        });
+        t.write(data);
       },
       (code) => {
         t.write(tr("\r\n\u001b[2m[シェルが終了しました（終了コード {0}）]\u001b[0m\r\n", code ?? tr("不明")));
@@ -551,18 +545,6 @@
       return false;
     });
     // OSC 133;A（シェルのプロンプトの始まり）。シェルが送る場合だけ。ほかの処理にも渡す
-    // 「ここまで見た」の線が画面より上に出ていったら、そこへ移るボタンを出す
-    const onSeenScroll = t.onScroll(updateSeenAbove);
-    // 裏で受け取った出力の改行を数える（解析は表に戻った後になることもある）
-    const onSeenLineFeed = t.onLineFeed(() => {
-      // 解析している書き込みが裏で受け取ったもので、通常の画面のときだけ数える（代替画面の改行は、通常の画面を進めない）
-      if (pendingWrites[0] && t.buffer.active.type === "normal") hiddenLineFeeds += 1;
-    });
-    const onSeenWrite = t.onWriteParsed(updateSeenAbove);
-    const onSeenBuffer = t.buffer.onBufferChange(() => {
-      drawSeen();
-      updateSeenAbove();
-    });
     const onPrompt = t.parser.registerOscHandler(133, (data) => {
       if (data.startsWith("A") && records.dropTransient()) emitStatus();
       return false;
@@ -583,11 +565,6 @@
       onTitle.dispose();
       onProgramStatus.dispose();
       onPrompt.dispose();
-      onSeenScroll.dispose();
-      onSeenLineFeed.dispose();
-      onSeenWrite.dispose();
-      onSeenBuffer.dispose();
-      clearSeen();
       onClipboard.dispose();
       onFindResults.dispose();
       searcher = null;
@@ -606,96 +583,6 @@
       cancelAnimationFrame(frame);
       disableWebgl();
     };
-  });
-
-  /**
-   * 「ここまで見た」の印。裏に回ったときに、最後に表に出していたカーソルの行（折り返す前の行の先頭）に印を付けておき、
-   * 裏にある間に改行が届いていれば（出力が次の行へ進んでいれば）、表に戻ったときにその行の上端に区切りの線を引く
-   * （その行から下が、見ていない間に出たもの）。改行で判定するので、タイトルの変更だけ・区画の大きさの変更だけでは
-   * 引かない。スクロールバックから外れたら印は消える（xterm.js が印を捨てる）。代替画面（画面全体を描き直す
-   * プログラム）では、行の位置に意味がないので付けない
-   */
-  let seenMarker: IMarker | null = null;
-  let seenDecoration: IDecoration | null = null;
-  /** 裏で受け取った出力に含まれていた改行の数（表に戻った後に解析したものも数える） */
-  let hiddenLineFeeds = 0;
-  /** まだ解析し終えていない書き込みごとの、受け取ったときに裏にあったか（解析の順） */
-  const pendingWrites: boolean[] = [];
-  /** 表に戻ったので、裏で受け取った出力を解析し終えたら線を引くかを決める */
-  let seenPending = false;
-  /** 区切りの線が画面より上にある（そこへ移るボタンを出す） */
-  let seenAbove = $state(false);
-
-  function clearSeen() {
-    seenDecoration?.dispose();
-    seenDecoration = null;
-    seenMarker?.dispose();
-    seenMarker = null;
-    seenAbove = false;
-  }
-
-  function updateSeenAbove() {
-    const t = term;
-    const marker = seenMarker;
-    seenAbove =
-      !!t &&
-      !!seenDecoration &&
-      !!marker &&
-      !marker.isDisposed &&
-      t.buffer.active.type === "normal" &&
-      marker.line < t.buffer.active.viewportY;
-  }
-
-  /** 区切りの線の行を画面の上端に出す（その行から下が、見ていない間に出た分） */
-  function scrollToSeen() {
-    const t = term;
-    if (t && seenMarker && !seenMarker.isDisposed) t.scrollToLine(seenMarker.line);
-    t?.focus();
-  }
-
-  /**
-   * カーソルのある行の、折り返す前の行の先頭に印を付ける（折り返しの途中の行に付けると、区画を広げて折り返しが
-   * なくなったときに xterm.js が印を捨てるため）
-   */
-  function markCursorLine(t: Terminal): IMarker | null {
-    const buf = t.buffer.active;
-    const cursor = buf.baseY + buf.cursorY;
-    let start = cursor;
-    while (start > 0 && buf.getLine(start)?.isWrapped) start--;
-    return t.registerMarker(start - cursor) ?? null;
-  }
-
-  /** 区切りの線を引くかを決める（表に戻った後、裏で受け取った出力を解析し終えた時点で 1 回だけ） */
-  function drawSeen() {
-    const t = term;
-    const marker = seenMarker;
-    if (!t || !seenPending || pendingWrites.includes(true)) return;
-    // 代替画面を出している間は決めずに待ち、通常の画面に戻ったときに決める（裏で進んだ通常の画面の位置を示すため）
-    if (t.buffer.active.type !== "normal") return;
-    seenPending = false;
-    if (!marker || marker.isDisposed || hiddenLineFeeds === 0) return;
-    const decoration = t.registerDecoration({ marker, width: t.cols, layer: "top" });
-    if (!decoration) return;
-    decoration.onRender((el) => el.classList.add("seen-line"));
-    seenDecoration = decoration;
-    marker.onDispose(() => {
-      if (seenMarker === marker) clearSeen();
-    });
-    updateSeenAbove();
-  }
-
-  $effect(() => {
-    const t = term;
-    if (!t) return;
-    if (!active) {
-      clearSeen();
-      seenPending = false;
-      hiddenLineFeeds = 0;
-      if (t.buffer.active.type === "normal") seenMarker = markCursorLine(t);
-      return;
-    }
-    seenPending = true;
-    drawSeen();
   });
 
   // 差分からの指示を入力欄に貼る（括弧付き貼り付けに対応したプログラムには、改行を含めて 1 つの入力として渡る）
@@ -758,11 +645,6 @@
       </button>
     </div>
   {/if}
-  {#if seenAbove}
-    <button class="seen-jump" title={tr("裏にある間に出た出力の始まりへ移る")} onclick={scrollToSeen}>
-      ↑ {tr("ここまで見た")}
-    </button>
-  {/if}
   {#if finding}
     <FindBar
       seed={finding.seed}
@@ -786,12 +668,6 @@
   .host {
     width: 100%;
     height: 100%;
-  }
-  /* 「ここまで見た」の線（xterm.js の decoration の要素。印の行の上端に引く） */
-  .host :global(.seen-line) {
-    box-sizing: border-box;
-    border-top: 2px dashed #7fdcf5;
-    pointer-events: none;
   }
   .resume {
     position: absolute;
@@ -817,22 +693,6 @@
     color: #7fdcf5;
   }
   .resume button:hover {
-    background: #28465e;
-  }
-  .seen-jump {
-    position: absolute;
-    top: 8px;
-    left: 50%;
-    z-index: 5;
-    padding: 2px 10px;
-    border: 1px solid #28465e;
-    border-radius: 12px;
-    background: #1e2630;
-    color: #dfe6ee;
-    font-size: 12px;
-    transform: translateX(-50%);
-  }
-  .seen-jump:hover {
     background: #28465e;
   }
   .hidden {
