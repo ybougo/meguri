@@ -44,8 +44,8 @@
     onmenu: (e: MouseEvent | KeyboardEvent, items: MenuItem[]) => void;
     /** git の操作をしている（stash・pop を押せない） */
     busy: boolean;
-    /** この worktree でしている git の操作（見出しに出す）。なければ空 */
-    busyLabel: string;
+    /** この worktree でしている・終わったばかりの git の操作の印（見出しに出す）。なければ null */
+    op: { text: string; failed: boolean } | null;
     /** 変更を stash する（git stash -u）。git でなければ null。終わったら一覧を取り直す */
     onstash: (() => Promise<boolean>) | null;
     /** この worktree のブランチの stash のうち、いちばん新しいものを pop する。なければ null */
@@ -78,7 +78,7 @@
     onreveal,
     onmenu,
     busy,
-    busyLabel,
+    op,
     onstash,
     onpop,
     popTitle,
@@ -427,8 +427,8 @@
         Branch
       </button>
     </div>
-    {#if busyLabel}
-      <span class="hint busy" title={tr("{0}中…", busyLabel)}>{tr("{0}中…", busyLabel)}</span>
+    {#if op}
+      <span class="hint busy" class:failed={op.failed} title={op.text}>{op.text}</span>
     {:else if scope === "head"}
       <span class="hint">{tr("HEAD との差（untracked を含む）")}</span>
     {:else if base}
@@ -621,6 +621,9 @@
     flex: 0 1 auto;
     min-width: 6em;
     color: var(--accent);
+  }
+  .hint.busy.failed {
+    color: var(--danger);
   }
   .scope {
     display: flex;

@@ -116,6 +116,11 @@ describe("リポジトリと区画", () => {
     // 終わった後もしばらくは、その worktree の行に結果を出す
     expect(opMark(a, "/a")).toEqual({ text: "✓ pull", failed: false });
     expect(opMark(a, "/b")).toBeNull();
+    // 別の worktree の操作が続けて終わっても、先の結果は残す
+    vi.mocked(backend.repoOp).mockRejectedValueOnce(new Error("no"));
+    await repos.runOp(a.id, "/a-x", { op: "pull" }, "pull");
+    expect(opMark(a, "/a")).toEqual({ text: "✓ pull", failed: false });
+    expect(opMark(a, "/a-x")?.failed).toBe(true);
   });
 
   it("クリップボードの画像は、ターミナルのディストリビューションに置いた文を返し、置けなければ知らせて空にする", async () => {

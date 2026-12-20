@@ -363,9 +363,10 @@ export abstract class WorkspaceRepoActions extends WorkspaceDocuments {
    */
   private showResult(repo: Repo, path: string, label: string, ok: boolean) {
     const id = newId();
-    repo.lastOp = { id, path, label, ok };
+    // worktree ごとに持つ（別の worktree の操作が続けて終わっても、先の結果を消さない）
+    repo.results = [...repo.results.filter((r) => r.path !== path), { id, path, label, ok }];
     setTimeout(() => {
-      if (repo.lastOp?.id === id) repo.lastOp = null;
+      repo.results = repo.results.filter((r) => r.id !== id);
     }, RESULT_MS);
   }
 

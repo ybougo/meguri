@@ -183,8 +183,8 @@ export interface Repo {
   busy: string;
   /** 実行中の操作をしている worktree のパス（一覧のその行に印を出す）。なければ null */
   busyPath: string | null;
-  /** 終わったばかりの操作（一覧のその worktree の行に、しばらく結果の印を出す）。なければ null */
-  lastOp: { id: number; path: string; label: string; ok: boolean } | null;
+  /** 終わったばかりの操作（worktree ごとに最後の 1 件。一覧のその worktree の行に、しばらく結果の印を出す） */
+  results: { id: number; path: string; label: string; ok: boolean }[];
   /** 選んでいる worktree のパス */
   selected: string;
   groups: TermGroup[];

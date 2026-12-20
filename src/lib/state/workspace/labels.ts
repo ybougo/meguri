@@ -61,8 +61,8 @@ function byRecentCommit(worktrees: Worktree[]): Worktree[] {
  */
 export function opMark(repo: Repo, path: string): { text: string; failed: boolean } | null {
   if (repo.busy && repo.busyPath === path) return { text: tr("{0}中…", repo.busy), failed: false };
-  const last = repo.lastOp;
-  if (!last || last.path !== path) return null;
+  const last = repo.results.find((r) => r.path === path);
+  if (!last) return null;
   return last.ok ? { text: `✓ ${last.label}`, failed: false } : { text: tr("✗ {0}に失敗", last.label), failed: true };
 }
 

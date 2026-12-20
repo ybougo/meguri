@@ -286,7 +286,7 @@ export abstract class WorkspaceBase {
       worktreeOrder: null,
       busy: "",
       busyPath: null,
-      lastOp: null,
+      results: [],
       selected,
       groups: [],
     };

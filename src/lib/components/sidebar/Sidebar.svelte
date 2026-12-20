@@ -12,6 +12,7 @@
     baseName,
     currentWorktree,
     gitMissingText,
+    opMark,
     worktreeLabel,
     type Repo,
     type Repos,
@@ -182,7 +183,7 @@
       ondiscard={(list, all) => repos.discardAll(repo.id, repo.selected, list, all)}
       filtersOff={current?.filters_off ?? false}
       busy={!!repo.busy}
-      busyLabel={repo.busyPath === repo.selected ? repo.busy : ""}
+      op={opMark(repo, repo.selected)}
       {agentCli}
       {onagentcli}
       onreveal={(path) => repos.reveal(repo.id, path, true)}
