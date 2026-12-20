@@ -2,6 +2,7 @@ import { tr } from "$lib/i18n/i18n.svelte";
 import type { RepoStatus } from "$lib/ipc/git";
 import { coalesce } from "$lib/state/poll.svelte";
 import type { Repo } from "./types";
+import { baseName } from "./labels";
 import { WorkspaceBase } from "./base.svelte";
 
 /**
@@ -107,10 +108,11 @@ export abstract class WorkspaceStatus extends WorkspaceBase {
       if (auto) repo.autoFetchBlocked = !fetched;
       repo.fetchError = "";
       // 手で押した fetch は、終わったことを知らせる（自動 fetch は知らせない）
-      if (!auto) this.notify(tr("fetch しました"));
+      // 知らせはほかのリポジトリを出しているときにも出るので、どのリポジトリかを添える
+      if (!auto) this.notify(tr("{0} を fetch しました", baseName(repo.path)));
     } catch (e) {
       repo.fetchError = String(e);
-      if (!auto) this.notifyError(tr("fetch に失敗"), e);
+      if (!auto) this.notifyError(tr("{0} の fetch に失敗", baseName(repo.path)), e);
     } finally {
       repo.fetching = false;
     }

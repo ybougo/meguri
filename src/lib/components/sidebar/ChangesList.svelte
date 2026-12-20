@@ -428,7 +428,7 @@
       </button>
     </div>
     {#if busyLabel}
-      <span class="hint busy">{tr("{0}中…", busyLabel)}</span>
+      <span class="hint busy" title={tr("{0}中…", busyLabel)}>{tr("{0}中…", busyLabel)}</span>
     {:else if scope === "head"}
       <span class="hint">{tr("HEAD との差（untracked を含む）")}</span>
     {:else if base}
@@ -616,9 +616,10 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* 動いている操作は、ボタンが押せない理由なので縮めない */
+  /* 動いている操作は、ボタンが押せない理由なので消えるほどには縮めない（入らなければ省き、全文はマウスを乗せて出す） */
   .hint.busy {
-    flex: none;
+    flex: 0 1 auto;
+    min-width: 6em;
     color: var(--accent);
   }
   .scope {
