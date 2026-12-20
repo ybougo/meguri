@@ -112,6 +112,21 @@ body {
 
 #app {
   height: 100%;
+  /*
+   * 画面の文字は既定では選べない（ボタンや一覧を押したり Ctrl+A を押したりしたときに、あちこちが選ばれて青くならない
+   * ように）。選べるのは、入力欄・エディタと差分、写して調べることがある確認の本文とエラーの文だけ（ターミナルは
+   * xterm.js が自分で選ぶ）
+   */
+  user-select: none;
+}
+#app input,
+#app textarea,
+#app [contenteditable],
+#app .cm-editor,
+#app dialog p,
+#app dialog .details,
+#app .error {
+  user-select: text;
 }
 
 /* ターミナルとエディタはマスに揃えて並べるので、字詰めをしない */
