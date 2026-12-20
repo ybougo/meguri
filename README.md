@@ -4,6 +4,8 @@
 
 Meguri (巡り) is an agentic development environment (ADE) for Windows: a desktop app for moving between Git repositories, branches, and worktrees while coding agents work in each of them. Open repositories as tabs, browse their branches and worktrees in the sidebar, and work in WSL terminals. Run Claude Code, Codex CLI, GitHub Copilot CLI, or any other tool in those terminals.
 
+<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/cca21f2c-16ab-4c3d-87f2-7274bdaced36" />
+
 ## Features
 
 - **Repository tabs.** Open WSL folders such as `\\wsl.localhost\…`. Worktrees from the same repository are grouped in one tab.
