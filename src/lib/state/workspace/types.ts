@@ -181,6 +181,8 @@ export interface Repo {
   worktreeOrder: string[] | null;
   /** 実行中の操作（pull など）。なければ空 */
   busy: string;
+  /** 実行中の操作をしている worktree のパス（一覧のその行に印を出す）。なければ null */
+  busyPath: string | null;
   /** 選んでいる worktree のパス */
   selected: string;
   groups: TermGroup[];

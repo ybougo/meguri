@@ -187,6 +187,7 @@ export abstract class WorkspaceRepoActions extends WorkspaceDocuments {
     const snapshots = await prepared;
     if (this.find(repoId) !== repo || repo.busy) return null;
     repo.busy = label;
+    repo.busyPath = worktree;
     const done = new Set<string>();
     let failed: { path: string; error: unknown } | null = null;
     let failures = 0;
@@ -204,6 +205,7 @@ export abstract class WorkspaceRepoActions extends WorkspaceDocuments {
       }
     } finally {
       repo.busy = "";
+      repo.busyPath = null;
     }
     for (const pane of [...this.panes]) {
       for (const d of [...pane.docs]) {
@@ -332,6 +334,7 @@ export abstract class WorkspaceRepoActions extends WorkspaceDocuments {
     const repo = this.find(repoId);
     if (!repo || repo.busy) return false;
     repo.busy = label;
+    repo.busyPath = path;
     let ok = false;
     try {
       const out = await this.backend.repoOp(repo.distro, path, op);
@@ -341,6 +344,7 @@ export abstract class WorkspaceRepoActions extends WorkspaceDocuments {
       this.notifyError(tr("{0}に失敗", label), e);
     } finally {
       repo.busy = "";
+      repo.busyPath = null;
     }
     await this.refresh(repoId);
     return ok;

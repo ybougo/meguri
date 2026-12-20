@@ -93,6 +93,20 @@ describe("リポジトリと区画", () => {
     return { a, b };
   }
 
+  it("git の操作をしている間は、その操作と worktree を覚え、終わったら消して結果を知らせる", async () => {
+    const { a } = await openTwo();
+    let finish: (out: string) => void = () => {};
+    vi.mocked(backend.repoOp).mockImplementation(() => new Promise((resolve) => (finish = resolve)));
+    const done = repos.runOp(a.id, "/a", { op: "pull" }, "pull");
+    expect(a.busy).toBe("pull");
+    expect(a.busyPath).toBe("/a");
+    finish("");
+    await done;
+    expect(a.busy).toBe("");
+    expect(a.busyPath).toBeNull();
+    expect(repos.notice).toMatchObject({ error: false });
+  });
+
   it("フォルダを開くたびに右に区画を足し、それぞれにターミナルを開く", async () => {
     const { a, b } = await openTwo();
     expect(repos.panes.map((p) => p.repoId)).toEqual([a.id, b.id]);

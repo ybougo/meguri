@@ -258,6 +258,9 @@
         <span class="row">
           {#if terms}<StatusMark status={terms.status} unread={terms.unread} />{/if}
           <span class="branch">{b.name}</span>
+          {#if repo.busy && b.worktree && repo.busyPath === b.worktree}<span class="tag busy">
+              {tr("{0}中…", repo.busy)}
+            </span>{/if}
           {#if isCurrent}<span class="tag current">current</span>{/if}
           {#if elsewhere}<span class="tag" title={elsewhere}>wt: {baseName(elsewhere)}</span>{/if}
           {#if b.merged}<span class="tag" title={tr("既定のブランチにマージ済み")}>merged</span>{/if}

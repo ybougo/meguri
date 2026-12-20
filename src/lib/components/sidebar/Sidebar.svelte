@@ -182,6 +182,7 @@
       ondiscard={(list, all) => repos.discardAll(repo.id, repo.selected, list, all)}
       filtersOff={current?.filters_off ?? false}
       busy={!!repo.busy}
+      busyLabel={repo.busyPath === repo.selected ? repo.busy : ""}
       {agentCli}
       {onagentcli}
       onreveal={(path) => repos.reveal(repo.id, path, true)}

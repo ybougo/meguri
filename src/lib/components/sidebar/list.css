@@ -82,6 +82,12 @@
   color: var(--muted);
   font-size: 11px;
 }
+/* その worktree で動いている git の操作（pull など）。動かさずに色で目立たせる */
+.wt-list .tag.busy {
+  flex: none;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+}
 .wt-list .dirty {
   flex: none;
   color: var(--warn);

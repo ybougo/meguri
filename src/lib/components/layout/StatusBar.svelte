@@ -67,12 +67,15 @@
 
   <span class="spacer"></span>
 
+  <!-- 操作の結果の知らせと、動いている操作は地の色を変えて目立たせる（動かす印は使わない） -->
   {#if repos.notice}
-    <span class="item notice" class:error={repos.notice.error} title={repos.notice.detail}>{repos.notice.text}</span>
+    <span class="item notice" class:error={repos.notice.error} title={repos.notice.detail}>
+      {repos.notice.error ? "" : "✓ "}{repos.notice.text}
+    </span>
   {/if}
-  {#if repo?.busy}<span class="item">{tr("{0}中…", repo.busy)}</span>{/if}
+  {#if repo?.busy}<span class="item busy">{tr("{0}中…", repo.busy)}</span>{/if}
   {#if repo?.fetching}
-    <span class="item">{tr("fetch 中…")}</span>
+    <span class="item busy">{tr("fetch 中…")}</span>
   {:else if repo?.autoFetchBlocked}
     <span class="item muted" title={autoFetchBlockedText()}>{tr("自動 fetch なし")}</span>
   {:else if repo?.fetchedAt}
@@ -169,7 +172,9 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .notice {
+  .notice,
+  .busy {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
     color: var(--text);
   }
   .notice.error {

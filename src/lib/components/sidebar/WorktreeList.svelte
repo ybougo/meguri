@@ -112,6 +112,7 @@
         <span class="row">
           <StatusMark status={terms.status} unread={terms.unread} />
           <span class="branch" class:detached={w?.detached}>{branchLabel(it)}</span>
+          {#if repo.busy && repo.busyPath === it.path}<span class="tag busy">{tr("{0}中…", repo.busy)}</span>{/if}
           {#if w?.is_main}<span class="tag">main</span>{/if}
           {#if w?.locked}<span class="tag" title="locked">🔒</span>{/if}
           {#if w && !w.is_main}

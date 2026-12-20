@@ -71,6 +71,7 @@ function repo(w: Worktree, over: Partial<Repo> = {}): Repo {
     fetching: false,
     worktreeOrder: null,
     busy: "",
+    busyPath: null,
     selected: "/r",
     groups: [],
     ...over,

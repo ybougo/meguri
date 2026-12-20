@@ -44,6 +44,8 @@
     onmenu: (e: MouseEvent | KeyboardEvent, items: MenuItem[]) => void;
     /** git の操作をしている（stash・pop を押せない） */
     busy: boolean;
+    /** この worktree でしている git の操作（見出しに出す）。なければ空 */
+    busyLabel: string;
     /** 変更を stash する（git stash -u）。git でなければ null。終わったら一覧を取り直す */
     onstash: (() => Promise<boolean>) | null;
     /** この worktree のブランチの stash のうち、いちばん新しいものを pop する。なければ null */
@@ -76,6 +78,7 @@
     onreveal,
     onmenu,
     busy,
+    busyLabel,
     onstash,
     onpop,
     popTitle,
@@ -424,7 +427,9 @@
         Branch
       </button>
     </div>
-    {#if scope === "head"}
+    {#if busyLabel}
+      <span class="hint busy">{tr("{0}中…", busyLabel)}</span>
+    {:else if scope === "head"}
       <span class="hint">{tr("HEAD との差（untracked を含む）")}</span>
     {:else if base}
       <span class="hint" title={base.rev}>{tr("{0} との分岐点 {1} から", base.label, base.rev.slice(0, 7))}</span>
@@ -610,6 +615,9 @@
     font-size: 11px;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .hint.busy {
+    color: var(--accent);
   }
   .scope {
     display: flex;
