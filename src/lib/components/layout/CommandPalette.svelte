@@ -1,11 +1,11 @@
 <script lang="ts">
   import { tr } from "$lib/i18n/i18n.svelte";
-  import { tick, untrack } from "svelte";
+  import { tick } from "svelte";
   import PickerDialog from "$lib/components/common/PickerDialog.svelte";
   import { filterCommands, type PaletteCommand } from "$lib/domain/commands";
 
   interface Props {
-    /** 一覧を作る（開いたときに 1 度だけ） */
+    /** 一覧を作る（開いている間、使っている状態が変わるたびに作り直す） */
     commands: () => PaletteCommand[];
     /** 閉じる（選んだときは、動かす前に閉じる） */
     onclose: () => void;
@@ -13,7 +13,9 @@
   let { commands, onclose }: Props = $props();
 
   let query = $state("");
-  const all = untrack(() => commands());
+  // 開いている間も状態に合わせて作り直す（エージェントが branch を切り替えた・変更を足したなどを、出している項目と
+  // 確認の文に反映する。開いたときのまま動かすと、確かめていない状態で操作してしまうため）
+  const all = $derived(commands());
   const results = $derived(filterCommands(all, query));
   /** 選んでいる行の id（語を変えたら、押せる最初の行を選び直す） */
   let chosen = $state<string | null>(null);
@@ -23,10 +25,7 @@
     if (!results.some((c) => c.id === chosen)) chosen = results.find((c) => !c.disabled)?.id ?? null;
   });
 
-  /**
-   * 選んだコマンドを動かす（右クリックメニューと同じく、開いたときの項目のまま。壊す操作は、確かめたときの状態を
-   * 渡してバックエンドが照らし合わせる）。確認やダイアログを出すものがあるので、一覧を閉じてから動かす
-   */
+  /** 選んだコマンド（今出している項目）を動かす。確認やダイアログを出すものがあるので、一覧を閉じてから動かす */
   function run(id: string | null) {
     const picked = all.find((c) => c.id === id);
     if (!picked || picked.disabled) return;
