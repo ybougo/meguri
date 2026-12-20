@@ -109,9 +109,10 @@ pub fn plan_drop(paths: &[String], distro: Option<&str>) -> Vec<DropPlan> {
 
 /// ドライブのパスを `wslpath -u` で WSL のパスに直すスクリプト（`bash -c` に渡し、引数に Windows のパスを並べる）。
 /// パスごとに、直せたら `OK` と WSL のパス、直せなければ（マウントしていないドライブなど）`NG` と空を NUL 区切りで出す。
+/// `wslpath` が見つからなければ、すべて `UNK` と空を出す（直せないのか分からないので、マウントしていないとは言わない）。
 /// `wslpath` が失敗したら（途中まで出力していても）`NG` にする。出力の終わりに付ける改行は 1 つだけ除く（`$(...)` は
 /// 末尾の改行をすべて除くので、`x` を足して守る。パスの中の改行は残し、貼る前の検査で止める）
-pub const WSLPATH_SCRIPT: &str = r#"for p; do if q=$(wslpath -u "$p" 2>/dev/null; r=$?; printf x; exit $r) && q=${q%x} && q=${q%$'\n'} && [ -n "$q" ] && [ "${q:0:1}" = / ]; then printf 'OK\0%s\0' "$q"; else printf 'NG\0\0'; fi; done"#;
+pub const WSLPATH_SCRIPT: &str = r#"if ! command -v wslpath >/dev/null 2>&1; then for p; do printf 'UNK\0\0'; done; exit 0; fi; for p; do if q=$(wslpath -u "$p" 2>/dev/null; r=$?; printf x; exit $r) && q=${q%x} && q=${q%$'\n'} && [ -n "$q" ] && [ "${q:0:1}" = / ]; then printf 'OK\0%s\0' "$q"; else printf 'NG\0\0'; fi; done"#;
 
 /// 1 回の `wsl.exe` に渡すパスの長さの合計の上限（Windows のコマンドラインは 32,767 文字まで。スクリプトなどの分を残す）
 const WSLPATH_BATCH_CHARS: usize = 24_000;
@@ -146,9 +147,10 @@ pub fn parse_wslpath(stdout: &[u8]) -> Vec<DriveResult> {
     fields
         .chunks(2)
         .filter(|pair| pair.len() == 2)
-        .map(|pair| match (pair[0] == b"OK").then(|| String::from_utf8(pair[1].to_vec()).ok()).flatten() {
-            Some(path) => DriveResult::Converted(path),
-            None => DriveResult::NotMounted,
+        .map(|pair| match pair[0] {
+            b"OK" => String::from_utf8(pair[1].to_vec()).map_or(DriveResult::NotMounted, DriveResult::Converted),
+            b"NG" => DriveResult::NotMounted,
+            _ => DriveResult::Unknown,
         })
         .collect()
 }
@@ -292,6 +294,15 @@ mod tests {
                 DriveResult::NotMounted
             ]
         );
+    }
+
+    #[test]
+    fn wslpath_が見つからなければ_マウントしていないとは言わない() {
+        let out = std::process::Command::new("bash")
+            .args(["-c", &format!("command() {{ return 1; }}; {WSLPATH_SCRIPT}"), "meguri", r"C:\x", r"G:\y"])
+            .output()
+            .unwrap();
+        assert_eq!(parse_wslpath(&out.stdout), [DriveResult::Unknown, DriveResult::Unknown]);
     }
 
     #[test]
