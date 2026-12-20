@@ -675,8 +675,10 @@
   .clis button:first-child {
     border-radius: 5px 0 0 5px;
   }
-  .clis button:last-child {
+  .clis button + button {
     border-left: none;
+  }
+  .clis button:last-child {
     border-radius: 0 5px 5px 0;
   }
   .clis button.on {

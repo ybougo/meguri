@@ -194,10 +194,11 @@
     min-width: 0;
     padding: 3px 10px;
   }
+  /* 選んだものは色だけで示す（太字にすると文字の幅が変わり、ボタンの大きさが変わって見えるため） */
   .choices button.on {
     border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 14%, var(--panel));
     color: var(--accent);
-    font-weight: 600;
   }
   footer {
     display: flex;
