@@ -23,6 +23,14 @@ export function agentCliOf(command: string | null): AgentCli | null {
 }
 
 /**
+ * 状態の知らせ（OSC 7501）で名乗った名前が、どの CLI か（手で起動した CLI も分かるように）。名乗るのを確かめたのは
+ * Claude Code（claude-code）と Codex CLI（codex）で、Copilot CLI は知らせを送らない。どれでもなければ null
+ */
+export function agentCliOfApp(app: string | null): AgentCli | null {
+  return app === "claude-code" ? "claude" : app === "codex" ? "codex" : null;
+}
+
+/**
  * 前回の会話を続けて CLI を起動するコマンド（CLI の版で変わるので、作るときに --help で確かめたもの。claude 2.1.352・
  * codex 0.179.0・copilot 1.0.126）。several なら同じ worktree で同じ CLI を複数動かしていたので、最後の会話ではなく、
  * 会話を選ぶ画面を開く（どのターミナルがどの会話かは分からないため）

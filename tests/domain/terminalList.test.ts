@@ -18,11 +18,11 @@ describe("ターミナルの一覧", () => {
     const list = [
       entry("idle-old", { lastOutput: 1 }),
       entry("exited", { exited: true, lastOutput: 100 }),
-      entry("working", { status: { state: "working", kind: null }, lastOutput: 5 }),
-      entry("idle-new", { status: { state: "idle", kind: null }, lastOutput: 50 }),
-      entry("blocked", { status: { state: "blocked", kind: "permission" }, lastOutput: 2 }),
-      entry("done", { status: { state: "done", kind: null } }),
-      entry("error", { status: { state: "error", kind: null } }),
+      entry("working", { status: { state: "working", kind: null, app: null }, lastOutput: 5 }),
+      entry("idle-new", { status: { state: "idle", kind: null, app: null }, lastOutput: 50 }),
+      entry("blocked", { status: { state: "blocked", kind: "permission", app: null }, lastOutput: 2 }),
+      entry("done", { status: { state: "done", kind: null, app: null } }),
+      entry("error", { status: { state: "error", kind: null, app: null } }),
     ];
     expect(rankTerminals(list, "").map((e) => e.text)).toEqual([
       "blocked",

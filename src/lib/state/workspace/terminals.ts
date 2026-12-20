@@ -2,7 +2,14 @@ import { tr } from "$lib/i18n/i18n.svelte";
 import type { AgentStatus } from "$lib/domain/agentStatus";
 import type { DragSource } from "$lib/state/drag.svelte";
 import { insertPane, movePane, removePane, swapPanes, type PaneRect, type Side, type Zone } from "$lib/domain/layout";
-import { AGENT_NAMES, fitsCommandLine, resumeCommand, type AgentCli, type LineRef } from "$lib/domain/agent";
+import {
+  AGENT_NAMES,
+  agentCliOfApp,
+  fitsCommandLine,
+  resumeCommand,
+  type AgentCli,
+  type LineRef,
+} from "$lib/domain/agent";
 import type { TermTab, Pane, TermGroup, Repo, AgentNote } from "./types";
 import { WorkspacePanes } from "./panes";
 import { newId } from "./ids";
@@ -322,6 +329,9 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
     const before = t.status?.state;
     t.status = status;
     if (status) t.agent = true;
+    // 名乗った CLI を覚える（手で起動した CLI でも、前回の会話を続けられるように。同じシェルで別の CLI に替えたら替える）
+    const cli = agentCliOfApp(status?.app ?? null);
+    if (cli) t.cli = cli;
     // 状態を知らせてきたら、前回の会話を続けた CLI が動き出している
     if (status && t.resumeFrom !== null) this.settleResumed(t);
     // 入力待ち・エラー・完了に変わったら、見ていなければ知らせる（同じ状態のままなら知らせ直さない）

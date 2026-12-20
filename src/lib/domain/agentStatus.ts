@@ -4,7 +4,7 @@ import { tr } from "$lib/i18n/i18n.svelte";
  *
  * 報告は `ESC ] 7501 ; state=working:app=claude-code ST` の形で、`state` は idle・working・done・blocked・error・clear。
  * 問い合わせ `ESC ] 7501 ; ? ST` に同じ形で `?` を返すと、対応している端末とみなして報告を送ってくる CLI がある
- * （Claude Code。Codex は問い合わせなしで送る）。使うのは state・id・kind だけで、ほかのキーは無視する。
+ * （Claude Code。Codex は問い合わせなしで送る）。使うのは state・id・kind・app だけで、ほかのキーは無視する。
  * 送ってこない CLI では何も出さない（「新しい出力」の印だけになる）。
  */
 
@@ -14,6 +14,8 @@ export interface AgentStatus {
   state: AgentState;
   /** blocked のときに待っているもの（permission・question・auth）。分からなければ null */
   kind: string | null;
+  /** 知らせてきたプログラムの名前（app。claude-code・codex など）。最後に名乗った名前で、名乗らなければ null */
+  app: string | null;
 }
 
 interface Report {
@@ -21,6 +23,7 @@ interface Report {
   /** 空なら最上位の記録 */
   id: string;
   kind: string | null;
+  app: string | null;
 }
 
 const STATES = new Set(["idle", "working", "done", "blocked", "error", "clear"]);
@@ -38,7 +41,12 @@ export function parseReport(data: string): Report | null {
   }
   const state = pairs.get("state");
   if (!state || !STATES.has(state)) return null;
-  return { state: state as Report["state"], id: pairs.get("id") ?? "", kind: pairs.get("kind") || null };
+  return {
+    state: state as Report["state"],
+    id: pairs.get("id") ?? "",
+    kind: pairs.get("kind") || null,
+    app: pairs.get("app") || null,
+  };
 }
 
 /**
@@ -49,9 +57,11 @@ const MAX_RECORDS = 64;
 
 /** ターミナル 1 つ分の記録。1 つのプログラムが id で複数の記録（起動時の確認など）を持てる */
 export class StatusRecords {
-  private records = new Map<string, AgentStatus>();
+  private records = new Map<string, Omit<AgentStatus, "app">>();
+  private app: string | null = null;
 
   apply(r: Report) {
+    if (r.app) this.app = r.app;
     if (r.state !== "clear") {
       // 入れ直して新しい順の末尾に移す（上限を超えたときに、最近の記録を残す）
       this.records.delete(r.id);
@@ -81,10 +91,11 @@ export class StatusRecords {
 
   /** いちばん急ぎの状態 */
   summary(): AgentStatus | null {
-    return mostUrgent(this.records.values());
+    const best = mostUrgent(this.records.values());
+    return best && { ...best, app: this.app };
   }
 
-  private removeWhere(pred: (s: AgentStatus) => boolean): boolean {
+  private removeWhere(pred: (s: Omit<AgentStatus, "app">) => boolean): boolean {
     let changed = false;
     for (const [id, s] of this.records) {
       if (pred(s)) {
@@ -96,8 +107,8 @@ export class StatusRecords {
   }
 }
 
-export function mostUrgent(list: Iterable<AgentStatus | null>): AgentStatus | null {
-  let best: AgentStatus | null = null;
+export function mostUrgent<S extends Pick<AgentStatus, "state">>(list: Iterable<S | null>): S | null {
+  let best: S | null = null;
   for (const s of list) {
     if (s && (!best || PRIORITY.indexOf(s.state) < PRIORITY.indexOf(best.state))) best = s;
   }

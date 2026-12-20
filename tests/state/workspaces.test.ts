@@ -380,7 +380,7 @@ describe("ワークスペース", () => {
     await first.open({ distro: null, path: "/a" });
     const repo = first.list[0];
     const term = repo.groups[0].terms[0];
-    first.setStatus(repo.id, repo.groups[0].path, term.id, { state: "blocked", kind: "permission" });
+    first.setStatus(repo.id, repo.groups[0].path, term.id, { state: "blocked", kind: "permission", app: null });
 
     workspaces.create();
     const blocked = workspaces.blockedTerminals;

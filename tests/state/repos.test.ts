@@ -1259,6 +1259,28 @@ describe("リポジトリと区画", () => {
     expect(repos.pasteToTerminal(agent.id, "x")).toBe(false);
   });
 
+  it("シェルで打って動かした CLI も、状態の知らせで名乗れば保存し、開き直したときに続きを出す", async () => {
+    await repos.open({ distro: null, path: "/r" });
+    const repo = repos.list[0];
+    const shell = repo.groups[0].terms[0];
+    repos.setTermDistro(repo.id, "/r", shell.id, "Ubuntu");
+    // 名乗らない知らせでは決めない
+    repos.setStatus(repo.id, "/r", shell.id, { state: "idle", kind: null, app: null });
+    expect(shell.cli).toBeNull();
+    repos.setStatus(repo.id, "/r", shell.id, { state: "idle", kind: null, app: "claude-code" });
+    // 同じシェルで別の CLI に替えたら替える
+    repos.setStatus(repo.id, "/r", shell.id, { state: "working", kind: null, app: "codex" });
+    // CLI を終えて知らせが消えても、最後に動かしていた CLI は残す
+    repos.setStatus(repo.id, "/r", shell.id, null);
+    expect(shell.cli).toBe("codex");
+    const saved = repos.entries();
+
+    const reopened = new Repos(fakeBackend());
+    reopened.defaultDistro = "Ubuntu";
+    await reopened.restore(saved.repos, saved.active, saved.layout);
+    expect(reopened.list[0].groups[0].terms[0].resume).toMatchObject({ cli: "codex", several: false });
+  });
+
   it("開き直したとき、前回エージェントを動かしていたターミナルに「前回の会話を続ける」を出し、押すと新しいターミナルで続きから起動する", async () => {
     await repos.open({ distro: null, path: "/r" });
     const repo = repos.list[0];
@@ -1694,7 +1716,7 @@ describe("リポジトリと区画", () => {
     const waiting = repos.termsIn(pane)[0];
     repos.selectWorktree(repo.id, "/r");
     expect(repos.termsIn(pane)).toEqual([main]);
-    repos.setStatus(repo.id, "/r-x", waiting.id, { state: "blocked", kind: null });
+    repos.setStatus(repo.id, "/r-x", waiting.id, { state: "blocked", kind: null, app: null });
 
     repos.jumpToBlockedTerminal(waiting.id);
     expect(repos.panes).toEqual([pane]);
