@@ -1,7 +1,6 @@
 <script lang="ts">
   import "$lib/components/common/tabs.css";
-  import { getLanguage, setLanguage, tr } from "$lib/i18n/i18n.svelte";
-  import { getTheme, setTheme, themeLabel, THEMES, type Theme } from "$lib/state/theme.svelte";
+  import { tr } from "$lib/i18n/i18n.svelte";
   import { baseName, gitMissingText, termsMark, type Repos } from "$lib/state/repos.svelte";
   import type { Workspaces } from "$lib/state/workspaces.svelte";
   import type { Preferences } from "$lib/state/preferences.svelte";
@@ -44,8 +43,6 @@
   }
 
   const workspaceItems = $derived(workspaceMenuItems(workspaces));
-
-  const THEME_ICONS: Record<Theme, string> = { system: "◐", light: "☀", dark: "☾" };
 
   /** 中クリックで閉じる */
   function onAuxClick(e: MouseEvent, close: () => void) {
@@ -126,39 +123,15 @@
       <span class="label">{workspaces.displayName(workspaces.currentWorkspace)}</span>
       <span class="caret">▾</span>
     </button>
-    <div class="theme" role="radiogroup" aria-label={tr("画面の明るさ")}>
-      {#each THEMES as t (t)}
-        <button
-          role="radio"
-          aria-checked={getTheme() === t}
-          class:on={getTheme() === t}
-          title={themeLabel(t)}
-          disabled={!prefs.loaded}
-          onclick={() => {
-            setTheme(t);
-            prefs.scheduleSave(true);
-          }}
-        >
-          {THEME_ICONS[t]}
-        </button>
-      {/each}
-    </div>
-    <select
-      class="language"
-      aria-label={tr("表示言語")}
-      title={tr("表示言語")}
-      value={getLanguage()}
-      disabled={!prefs.loaded}
-      onchange={(e) => {
-        setLanguage(e.currentTarget.value === "en" ? "en" : "ja");
-        prefs.scheduleSave(true);
-      }}
-    >
-      <option value="ja" lang="ja">日本語</option>
-      <option value="en" lang="en">English</option>
-    </select>
     <button class="settings" title={tr("設定")} aria-label={tr("設定")} disabled={!prefs.loaded} onclick={onsettings}>
-      ⚙
+      <!-- 歯車（文字の ⚙ はフォントによって小さく・ずれて出るので SVG で描く） -->
+      <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+        <path
+          fill="currentColor"
+          fill-rule="evenodd"
+          d="M10.3 2h3.4l.5 2.6a7.6 7.6 0 0 1 1.9 1.1l2.5-.9 1.7 2.9-2 1.7a7.7 7.7 0 0 1 0 2.2l2 1.7-1.7 2.9-2.5-.9a7.6 7.6 0 0 1-1.9 1.1l-.5 2.6h-3.4l-.5-2.6a7.6 7.6 0 0 1-1.9-1.1l-2.5.9-1.7-2.9 2-1.7a7.7 7.7 0 0 1 0-2.2l-2-1.7 1.7-2.9 2.5.9a7.6 7.6 0 0 1 1.9-1.1ZM12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8Z"
+        />
+      </svg>
     </button>
   </div>
 </header>
@@ -190,7 +163,7 @@
     max-width: 50%;
     padding: 4px 6px 0 0;
   }
-  /* ワークスペースの切り替え（右上。明るさの切り替えの左） */
+  /* ワークスペースの切り替え（右上。設定のボタンの左） */
   .workspace {
     display: flex;
     flex: 0 1 auto;
@@ -199,7 +172,7 @@
     gap: 5px;
     min-width: 0;
     max-width: 200px;
-    /* 隣の明るさの切り替え（24px）と同じ高さにそろえる */
+    /* 隣の設定のボタン（24px）と同じ高さにそろえる */
     box-sizing: border-box;
     height: 24px;
     margin: 0 6px 3px 0;
@@ -246,61 +219,25 @@
     white-space: nowrap;
   }
   /* 明るさの切り替え（言語の選択の左） */
-  .theme {
-    display: flex;
-    flex: none;
-    align-self: center;
-    gap: 1px;
-    margin: 0 6px 3px 0;
-    padding: 2px;
-    border-radius: 7px;
-    background: var(--sidebar-hover);
-  }
-  .theme button {
-    width: 24px;
-    height: 20px;
-    padding: 0;
-    border: none;
-    border-radius: 7px;
-    background: transparent;
-    color: var(--muted);
-    font-size: 12px;
-    line-height: 20px;
-  }
-  .theme button:hover:not(:disabled) {
-    background: transparent;
-    color: var(--text);
-  }
-  .theme button.on {
-    background: var(--panel);
-    color: var(--accent);
-    box-shadow: 0 1px 2px var(--shadow);
-  }
-  .language {
-    flex: none;
-    align-self: center;
-    margin: 0 2px 3px 0;
-    padding: 1px 4px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--panel);
-    color: var(--text);
-    font: 12px var(--font);
-  }
+  /* 設定（右上の端。ワークスペースの切り替えと同じ高さ） */
   .settings {
+    display: grid;
     flex: none;
     align-self: center;
-    width: 24px;
-    height: 22px;
-    margin: 0 4px 3px 0;
+    place-items: center;
+    box-sizing: border-box;
+    width: 26px;
+    height: 24px;
+    margin: 0 0 3px;
     padding: 0;
-    border: none;
+    border: 1px solid transparent;
+    border-radius: 6px;
     background: transparent;
     color: var(--muted);
-    font-size: 14px;
   }
   .settings:hover:not(:disabled) {
-    background: transparent;
+    border-color: var(--border);
+    background: var(--panel);
     color: var(--text);
   }
 </style>
