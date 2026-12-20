@@ -56,6 +56,11 @@
             pasteRequest={t.paste}
             onpasted={() => (t.paste = null)}
             onpasteimage={() => repos.clipboardImage(t.id)}
+            onpasteskipped={(text) =>
+              repos.notify(
+                tr("画像を置いている間にキーを押した・ターミナルを切り替えたので、パスを貼りませんでした: {0}", text),
+                true,
+              )}
             ontitle={(title) => repos.setTitle(r.id, g.path, t.id, title)}
             onoutput={(at, hidden) => repos.markOutput(r.id, g.path, t.id, at, hidden)}
             onlink={(uri) => void repos.copy(uri, tr("リンク"))}

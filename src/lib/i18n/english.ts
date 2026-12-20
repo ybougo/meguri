@@ -185,6 +185,8 @@ export const english = {
   "fetch に失敗:": "Fetch failed:",
   "{0} を fetch しました": "Fetched {0}",
   クリップボードの画像を貼れません: "Cannot paste the clipboard image",
+  "画像を置いている間にキーを押した・ターミナルを切り替えたので、パスを貼りませんでした: {0}":
+    "A key was pressed or the terminal changed while the image was being saved, so its path was not pasted: {0}",
   "{0} の fetch に失敗": "Fetch failed for {0}",
   "ブランチ名で絞り込み・Enter で切り替え": "Filter branches. Press Enter to switch.",
   "消す（Esc）": "Clear (Esc)",

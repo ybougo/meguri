@@ -32,6 +32,8 @@
      * 置けなかったら空の文）
      */
     onpasteimage?: () => Promise<string | null>;
+    /** 画像のパスを、置き終えるまでの間にキーを押した・表から外れたので貼らなかった（text は貼るはずだった文） */
+    onpasteskipped?: (text: string) => void;
     /** 入力欄に貼る文。貼ったら onpasted を呼ぶ */
     pasteRequest?: { id: number; text: string } | null;
     onpasted?: () => void;
@@ -68,6 +70,7 @@
     pasteRequest = null,
     onpasted,
     onpasteimage,
+    onpasteskipped,
     ontitle,
     onoutput,
     onlink,
@@ -186,6 +189,8 @@
    * クリップボードには書かない
    */
   let programSelection = "";
+  /** 中のプログラムに送るキーを押した回数（画像を置いている間に入力があったかを見る） */
+  let typed = 0;
   /** Ctrl+F で検索を開いた時刻。直後に届いた OSC 52 は、検索欄が空なら入れる（押したときにまだ届いていなかった分） */
   let findOpenedAt = 0;
   /** Ctrl+F の後、この時間までに届いた OSC 52 は検索欄に入れる */
@@ -412,8 +417,11 @@
     async function paste() {
       const text = await readText();
       if (text) return t.paste(text);
+      // 画像を置く間にキーを押した・表から外れたら貼らない（Enter で確定した後のプロンプトや、裏のターミナルに入らないように）
+      const before = typed;
       const image = onpasteimage ? await onpasteimage() : null;
-      if (image) t.paste(image);
+      if (image && (typed !== before || !active)) onpasteskipped?.(image);
+      else if (image) t.paste(image);
       else if (image === null && pty) pty.write("\x16");
     }
 
@@ -447,6 +455,7 @@
       // 中のプログラムに送るキーを打ったら、前に選んだ文字は捨てる（Ctrl などを押しただけでは捨てない。Ctrl+F の前に届く）。
       // Ctrl+C（選んでいないとき）はプログラムにコピーさせるキーなので、クリップボードと比べる元は残す
       if (e.type === "keydown" && !MODIFIER_KEYS.has(e.key)) {
+        typed++;
         programSelection = "";
         if (!(e.ctrlKey && e.key.toLowerCase() === "c")) clipboardBefore = null;
       }

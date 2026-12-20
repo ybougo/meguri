@@ -12,7 +12,8 @@ pub const KEEP_DAYS: u32 = 7;
 
 /// 標準入力の PNG を `$1/$2` に書き、書いたパスを出す。フォルダは自分だけが読めるようにし、ほかの利用者が作った
 /// ものやシンボリックリンクには書かない（/tmp は共有なので）。同じ名前のファイルがあれば上書きせずに失敗する。
-/// 置くたびに、`$3` 日より古い画像を消す
+/// 書きかけ（`.part`）に書き終えてから名前を付け、途中で失敗したら（空き容量が尽きたなど）書きかけを消す。
+/// 置くたびに、`$3` 日より古い画像（残った書きかけも）を消す
 const SCRIPT: &str = r#"set -eu
 d=$1
 f=$1/$2
@@ -23,9 +24,12 @@ if [ -L "$d" ] || [ ! -d "$d" ] || [ ! -O "$d" ]; then
   exit 3
 fi
 chmod 700 "$d"
-find "$d" -maxdepth 1 -type f -name 'paste-*.png' -mtime +"$(($3 - 1))" -exec rm -f {} + 2>/dev/null || true
+find "$d" -maxdepth 1 -type f -name 'paste-*' -mtime +"$(($3 - 1))" -exec rm -f {} + 2>/dev/null || true
+part=$f.part
+trap 'rm -f "$part"' EXIT
 set -C
-cat >"$f"
+cat >"$part"
+ln "$part" "$f"
 printf '%s\n' "$f"
 "#;
 
@@ -85,9 +89,10 @@ mod tests {
         assert_eq!(std::fs::read(dir.join("paste-3.png")).unwrap(), b"\x89PNG");
         assert!(!old.exists());
         assert!(kept.exists());
-        // 同じ名前があれば上書きしない
+        // 同じ名前があれば上書きしない。書きかけは残さない
         assert!(!run(dir_s, "paste-3.png", b"x").status.success());
         assert_eq!(std::fs::read(dir.join("paste-3.png")).unwrap(), b"\x89PNG");
+        assert!(!dir.join("paste-3.png.part").exists());
 
         // シンボリックリンクのフォルダには書かない
         let link = tmp.join("link");
