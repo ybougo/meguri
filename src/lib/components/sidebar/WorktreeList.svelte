@@ -129,6 +129,24 @@
                 gone
               </span>{/if}
           {/if}
+        </span>
+        <NoteLine text={repos.noteOf(repo, it.path)} />
+        <!-- 2 行目の右端に、変更の数・上流との差・ターミナルの数を出す（1 行目に置くと、名前が長いときに数が増えると
+             折り返して、行の高さが変わるため） -->
+        <span class="line2">
+          <span class="line2-main">
+            {#if it.missing}
+              <span class="sub">{tr("一覧から消えました（ターミナルは開いたまま）")}</span>
+            {:else if w?.prunable}
+              <span class="sub">{tr("作業ツリーが見つかりません")}</span>
+            {:else if w?.commit}
+              <CommitLine commit={w.commit} {now} oncopy={(text, what) => repos.copy(text, what)} />
+            {:else if w}
+              <span class="sub">{tr("コミットがありません")}</span>
+            {:else}
+              <span class="sub path">{it.path}</span>
+            {/if}
+          </span>
           <span class="meta">
             {#if w && w.dirty > 0}<span class="dirty" title={tr("未コミットの変更（untracked を含む）")}>
                 {tr("変更")}
@@ -141,24 +159,26 @@
             {#if it.path !== repo.selected && repos.isShown(repo.id, it.path)}<PaneDot />{/if}
           </span>
         </span>
-        <NoteLine text={repos.noteOf(repo, it.path)} />
-        {#if it.missing}
-          <span class="sub">{tr("一覧から消えました（ターミナルは開いたまま）")}</span>
-        {:else if w?.prunable}
-          <span class="sub">{tr("作業ツリーが見つかりません")}</span>
-        {:else if w?.commit}
-          <CommitLine commit={w.commit} {now} oncopy={(text, what) => repos.copy(text, what)} />
-        {:else if w}
-          <span class="sub">{tr("コミットがありません")}</span>
-        {:else}
-          <span class="sub path">{it.path}</span>
-        {/if}
       </div>
     </li>
   {/each}
 </ul>
 
 <style>
+  .line2 {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .line2-main {
+    flex: 1;
+    min-width: 0;
+  }
+  .line2 .meta {
+    flex: none;
+    flex-wrap: nowrap;
+  }
   .tag.cleanup {
     color: var(--muted);
     border-style: dashed;
