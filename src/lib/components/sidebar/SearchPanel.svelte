@@ -732,11 +732,14 @@
     background: var(--panel);
     box-shadow: inset 2px 0 0 var(--accent);
   }
+  /* 開閉の印（小さいと中黒に見えるので、ファイルの木と同じくらいの大きさにする） */
   .twisty {
     flex: none;
-    width: 10px;
+    width: 14px;
     color: var(--muted);
-    font-size: 10px;
+    font-size: 13px;
+    line-height: 1;
+    text-align: center;
   }
   /* 狭い幅でも右端の数と置換のボタンが収まるよう、名前は残りの幅に合わせて省く */
   .name {

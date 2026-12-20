@@ -127,23 +127,41 @@
     color: var(--muted);
     font-size: 12px;
   }
-  /* 下の説明は、件数とキーの説明をまとまりごとに間を空けて並べる */
+  /*
+   * 下の説明は、件数とキーの説明をまとまりごとに間を空けて並べる。Segoe UI・Yu Gothic UI は行の箱の中で上寄りに
+   * 描かれるので、行の高さを文字の大きさにそろえてから 1px 下げ、キーの枠と真ん中をそろえる
+   */
   .box :global(.foot) {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 2px 14px;
+    gap: 4px 14px;
     margin: 0;
-    padding: 5px 10px 6px;
+    padding: 6px 10px 7px;
     border-top: 1px solid var(--border);
     color: var(--muted);
     font-size: 11px;
+    line-height: 1;
   }
-  .box :global(.foot kbd) {
-    padding: 0 4px;
+  .box :global(.foot > span) {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 18px;
+    padding-top: 1px;
+  }
+  .box :global(.foot kbd),
+  .box :global(.foot code) {
+    display: inline-flex;
+    align-items: center;
+    box-sizing: border-box;
+    height: 18px;
+    margin-top: -1px;
+    padding: 1px 5px 0;
     border: 1px solid var(--border);
     border-radius: 4px;
     background: var(--bg);
-    font: 10px var(--mono);
+    font: 11px var(--mono);
+    line-height: 1;
   }
 </style>
