@@ -50,6 +50,7 @@ function repo(w: Worktree, over: Partial<Repo> = {}): Repo {
     worktrees: [w],
     branches: [],
     remote_branches: [],
+    default_branch: null,
     stashes: [
       { hash: "c".repeat(40), time: 0, branch: "main", subject: "WIP on main: x" },
       { hash: "d".repeat(40), time: 0, branch: "feat", subject: "WIP on feat: y" },

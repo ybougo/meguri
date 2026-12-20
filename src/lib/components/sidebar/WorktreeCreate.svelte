@@ -3,7 +3,13 @@
   import { onMount, untrack } from "svelte";
   import { AGENT_CLIS, AGENT_NAMES, type AgentCli } from "$lib/domain/agent";
   import {
+    baseChoices,
+    baseError,
+    baseOptions,
     branchNameError,
+    breaksCommand,
+    requestError,
+    trimInput,
     branchSource,
     defaultWorktreePath,
     normalizeWorktreePath,
@@ -29,16 +35,19 @@
   let branchInput: HTMLInputElement;
   let branch = $state(untrack(() => initialBranch));
   /**
-   * 新しい branch の元。既定は選んでいる worktree の branch。detached ならそのコミット（CLI はメインの worktree で
-   * 動かすので、HEAD と書くとメインの worktree の HEAD になってしまう）
+   * 作成元をすぐ選べるもの（既定のブランチと、選んでいる worktree の branch。どちらも完全な ref 名で入れる）。
+   * 作成元の既定は選んでいる worktree の branch。detached ならそのコミット（CLI はメインの worktree で動かすので、
+   * HEAD と書くとメインの worktree の HEAD になってしまう）
    */
-  let base = $state(
-    untrack(() => {
-      const w = currentWorktree(repo);
-      return w?.branch ?? w?.head ?? "HEAD";
-    }),
+  const quickBases = untrack(() =>
+    baseChoices(repo.status?.kind === "repo" ? repo.status.default_branch : null, currentWorktree(repo)),
   );
-  let path = $state(untrack(() => defaultWorktreePath(repo.path, initialBranch)));
+  let base = $state(quickBases.find((b) => b.kind === "current")?.value ?? quickBases[0]?.value ?? "HEAD");
+  /** ほかの worktree の場所（作る場所の既定を、その置き場所に合わせる） */
+  const others = untrack(() =>
+    repo.status?.kind === "repo" ? repo.status.worktrees.filter((w) => !w.is_main && !w.bare).map((w) => w.path) : [],
+  );
+  let path = $state(untrack(() => defaultWorktreePath(repo.path, initialBranch, others)));
   /** 作る場所を打ち直した（それまでは branch 名に合わせて変える） */
   let pathEdited = $state(false);
   let cli = $state<AgentCli>(untrack(() => agentCli));
@@ -53,14 +62,9 @@
       ...(status?.remote_branches.map((rb) => rb.branch) ?? []),
     ]),
   ]);
-  /** 作成元の候補: 手元の branch と remote の branch（コミットは候補に出さず、入力欄に直接書く） */
-  const baseOptions = $derived([
-    ...new Set([
-      ...(status?.branches.map((b) => b.name) ?? []),
-      ...(status?.remote_branches.map((rb) => rb.name) ?? []),
-    ]),
-  ]);
-  const source = $derived(branchSource(repo.status, branch.trim(), base.trim(), initialRemote));
+  /** 作成元の候補: 手元の branch と remote の branch（完全な ref 名で入る。コミットは候補に出さず、入力欄に直接書く） */
+  const bases = $derived(baseOptions(repo.status));
+  const source = $derived(branchSource(repo.status, trimInput(branch), trimInput(base), initialRemote));
 
   onMount(() => {
     dialog.showModal();
@@ -69,19 +73,20 @@
   });
 
   function onBranchInput() {
-    if (!pathEdited) path = defaultWorktreePath(repo.path, branch);
+    if (!pathEdited) path = defaultWorktreePath(repo.path, branch, others);
   }
 
   function submit(e: SubmitEvent) {
     e.preventDefault();
-    const name = branch.trim();
+    const name = trimInput(branch);
     const where = normalizeWorktreePath(path);
     const problem =
+      (breaksCommand(branch) ? tr("branch 名に使えない文字や形が含まれています。") : null) ??
       branchNameError(name) ??
       (typeof source === "string" ? source : null) ??
-      (typeof source !== "string" && source.kind === "new" && !base.trim()
-        ? tr("作成元（branch またはコミット）を入力してください。")
-        : null) ??
+      (typeof source !== "string" && source.kind === "new" ? baseError(base) : null) ??
+      // 前後の空白や続いた / をそろえる前の入力でも確かめる（末尾の区切りを除いてから確かめると見逃すため）
+      (breaksCommand(path) ? tr("作る場所に \\ や制御文字は使えません。") : null) ??
       worktreePathError(where) ??
       (status?.worktrees.some((w) => normalizeWorktreePath(w.path) === where)
         ? tr("そこにはもう worktree があります。")
@@ -90,7 +95,13 @@
       error = problem ?? "";
       return;
     }
-    onsubmit({ repoPath: repo.path, path: where, branch: name, source, note }, cli);
+    const request = { repoPath: repo.path, path: where, branch: name, source, note };
+    const unsafe = requestError(request);
+    if (unsafe) {
+      error = unsafe;
+      return;
+    }
+    onsubmit(request, cli);
     dialog.close();
   }
 </script>
@@ -137,8 +148,21 @@
           {tr("作成元（branch またはコミット）")}
           <input bind:value={base} list="worktree-bases" spellcheck="false" />
           <datalist id="worktree-bases">
-            {#each baseOptions as name (name)}<option value={name}></option>{/each}
+            {#each bases as b (b.value)}<option value={b.value} label={b.label}></option>{/each}
           </datalist>
+          <span class="quick">
+            {#each quickBases as b (b.value)}
+              <button
+                type="button"
+                class:on={trimInput(base) === b.value}
+                aria-pressed={trimInput(base) === b.value}
+                title={`${b.kind === "default" ? tr("既定のブランチ") : tr("選んでいる worktree の branch")}: ${b.value}`}
+                onclick={() => (base = b.value)}
+              >
+                {b.label}
+              </button>
+            {/each}
+          </span>
         </label>
       {/if}
       <label>
@@ -166,6 +190,25 @@
 </dialog>
 
 <style>
+  .quick {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .quick button {
+    max-width: 100%;
+    overflow: hidden;
+    padding: 1px 8px;
+    border-radius: 10px;
+    font-family: var(--mono);
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .quick button.on {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
   dialog {
     width: min(560px, calc(100% - 32px));
     max-height: calc(100% - 32px);

@@ -31,6 +31,12 @@ branches: Array<Branch>,
  */
 remote_branches: Array<RemoteBranch>, 
 /**
+ * 既定のブランチ（`origin/HEAD` の指す先、なければ `origin/main`・`origin/master`・`main`・`master` のうち
+ * コミットを指す最初のもの）の完全な ref 名（`refs/remotes/origin/main`・`refs/heads/main`。同じ名前の tag や
+ * 手元の branch と取り違えないように）。なければ null
+ */
+default_branch: string | null, 
+/**
  * stash（新しい順。すべての worktree で共有している）
  */
 stashes: Array<Stash>, };

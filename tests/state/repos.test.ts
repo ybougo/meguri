@@ -52,6 +52,7 @@ function repoAt(root: string): RepoStatus {
     ],
     branches: [],
     remote_branches: [],
+    default_branch: null,
     stashes: [],
   };
 }
@@ -501,6 +502,7 @@ describe("リポジトリと区画", () => {
       ],
       branches: [],
       remote_branches: [],
+      default_branch: null,
       stashes: [],
     });
     await repos.open({ distro: null, path: "/r/.git" });

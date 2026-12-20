@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { RepoStatus } from "$lib/ipc/git";
 import {
+  baseChoices,
+  baseError,
+  baseOptions,
+  trimInput,
+  requestError,
   cleanupPrompt,
   branchNameError,
   branchSource,
@@ -41,6 +46,7 @@ const status: RepoStatus = {
     { name: "origin/feat/y", remote: "origin", branch: "feat/y", commit: null },
     { name: "fork/feat/y", remote: "fork", branch: "feat/y", commit: null },
   ],
+  default_branch: "refs/remotes/origin/main",
   stashes: [],
 };
 
@@ -49,6 +55,17 @@ describe("worktree の作成", () => {
     expect(defaultWorktreePath("/r/app", "feat/x")).toBe("/r/app-feat-x");
     expect(defaultWorktreePath("/r/app/", " fix ")).toBe("/r/app-fix");
     expect(defaultWorktreePath("/r/app", "")).toBe("/r/app");
+  });
+
+  it("ほかの worktree があれば、いちばん多くが置かれているフォルダに合わせる", () => {
+    const dedicated = ["/r/app.worktrees/a", "/r/app.worktrees/b/", "/tmp/x"];
+    expect(defaultWorktreePath("/r/app", "feat/x", dedicated)).toBe("/r/app.worktrees/feat-x");
+    // リポジトリの隣に置いていれば、隣に `<リポジトリ名>-<branch 名>`
+    expect(defaultWorktreePath("/r/app", "feat/x", ["/r/app-a", "/r/app-b", "/w/c"])).toBe("/r/app-feat-x");
+    // 同じ数なら先に出てきたもの
+    expect(defaultWorktreePath("/r/app", "fix", ["/w/a", "/r/app-b"])).toBe("/w/fix");
+    // ルートの直下も数える
+    expect(defaultWorktreePath("/r/app", "fix", ["/app-a", "/app-b", "/w/c"])).toBe("/fix");
   });
 
   it("git が受け付けない branch 名と、絶対パスでない場所は止める", () => {
@@ -78,6 +95,67 @@ describe("worktree の作成", () => {
     expect(worktreePathError("/r/a\\b")).not.toBeNull();
     expect(worktreePathError("/r/x/../app")).not.toBeNull();
     expect(worktreePathError("/r/..app")).toBeNull();
+    // 行・段落の区切りは起動コマンドで空白にされるので止める
+    expect(worktreePathError("/r/a\u2028b")).not.toBeNull();
+    expect(baseError("main")).toBeNull();
+    expect(baseError("")).not.toBeNull();
+    expect(baseError("ma\u2029in")).not.toBeNull();
+    expect(baseError("ma\tin")).not.toBeNull();
+    // 前後の空白を除く前に確かめる（末尾の区切りを除いてから確かめると見逃す）
+    expect(baseError("main\u2028")).not.toBeNull();
+    expect(baseError("  ")).not.toBeNull();
+  });
+
+  it("作成元をすぐ選べるものは、完全な ref 名で入れ、短い名前で見せる", () => {
+    const w = (over: Record<string, unknown>) => ({ branch: "feat/x", head: "abcdef1234", ...over }) as never;
+    expect(baseChoices("refs/remotes/origin/main", w({}))).toEqual([
+      { value: "refs/remotes/origin/main", label: "origin/main", kind: "default" },
+      { value: "refs/heads/feat/x", label: "feat/x", kind: "current" },
+    ]);
+    // 同じものは 1 つに。detached ならコミット
+    expect(baseChoices("refs/heads/main", w({ branch: "main" }))).toHaveLength(1);
+    expect(baseChoices(null, w({ branch: null }))).toEqual([
+      { value: "abcdef1234", label: "abcdef1", kind: "current" },
+    ]);
+    // 短い名前が同じになるときは、どちらかを添える
+    const same = baseChoices("refs/remotes/origin/main", w({ branch: "origin/main" }));
+    expect(same.map((c) => c.value)).toEqual(["refs/remotes/origin/main", "refs/heads/origin/main"]);
+    expect(new Set(same.map((c) => c.label)).size).toBe(2);
+  });
+
+  it("作成元の入力欄の候補も完全な ref 名で入れ、選んだ値は変えずに依頼文まで届く", () => {
+    expect(baseOptions(status)).toContainEqual({ value: "refs/heads/main", label: "main" });
+    expect(baseOptions(status)).toContainEqual({ value: "refs/remotes/fork/feat/y", label: "fork/feat/y" });
+    // ノーブレークスペースは名前に使えるので残す（打ち間違いの空白とタブだけ除く）
+    const chosen = "refs/heads/main\u00a0";
+    expect(trimInput(` ${chosen}\t`)).toBe(chosen);
+    const source = branchSource(status, "feat/z", trimInput(chosen));
+    expect(source).toEqual({ kind: "new", base: chosen });
+    const prompt = worktreePrompt({
+      repoPath: "/r/app",
+      path: "/w/z",
+      branch: "feat/z",
+      source: source as never,
+      note: "",
+    });
+    expect(agentCommand("claude", prompt)).toContain(`"base":"${chosen}"`);
+  });
+
+  it("依頼文に入れる値のどれかが起動コマンドで変わってしまうなら頼まず、そうでなければ JSON がそのまま届く", () => {
+    const req = {
+      repoPath: "/r/app",
+      path: "/r/app-x",
+      branch: "x",
+      source: { kind: "track", remote: "origin/x" },
+      note: "",
+    } as const;
+    expect(requestError(req)).toBeNull();
+    expect(agentCommand("claude", worktreePrompt(req))).toContain(
+      JSON.stringify({ repository: "/r/app", worktree: "/r/app-x", branch: "x", remote: "origin/x" }),
+    );
+    expect(requestError({ ...req, source: { kind: "track", remote: "or\u2029igin/x" } })).not.toBeNull();
+    expect(requestError({ ...req, repoPath: "/r/a\u2028pp" })).not.toBeNull();
+    expect(requestError({ ...req, source: { kind: "new", base: "refs/heads/m\u0007" } })).not.toBeNull();
   });
 
   it("作る場所は、末尾や続いた / をそろえてから既存の worktree と比べる", () => {
@@ -106,9 +184,19 @@ describe("worktree の作成", () => {
       source: { kind: "new", base: "main" },
       note: "DB は app_feat_z にする",
     });
-    expect(prompt).toContain("/r/app-feat-z");
-    expect(prompt).toContain("feat/z");
-    expect(prompt).toContain("main");
+    // 名前は JSON の値として渡す（文が入っていても指示として読ませない）
+    expect(prompt).toContain(
+      JSON.stringify({ repository: "/r/app", worktree: "/r/app-feat-z", branch: "feat/z", base: "main" }),
+    );
+    const tracked = worktreePrompt({
+      repoPath: "/r/app",
+      path: "/w/x",
+      branch: "x",
+      source: { kind: "track", remote: "origin/x" },
+      note: "",
+    });
+    expect(tracked).toContain('"remote":"origin/x"');
+    expect(tracked).not.toContain('"base"');
     expect(prompt).toContain("DB は app_feat_z にする");
     const command = agentCommand("claude", prompt);
     expect(command.startsWith("claude '")).toBe(true);

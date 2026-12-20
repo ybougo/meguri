@@ -29,6 +29,7 @@ use serde::Serialize;
 ///   ローカルブランチごとに `MG` 名前（既定のブランチと同じコミットを指すものと、作ってから動かしていない（reflog が
 ///   作ったときの 1 行だけの）ものは除く。作った後に fetch で既定のブランチが進むと、作ったばかりでもマージ済みに
 ///   見えるため。reflog を残していなければ除かない）
+/// - 既定のブランチがあれば `DB` 参照の名前（`refs/remotes/origin/main` など）
 /// - リモートのブランチごとに `RB` `refs/remotes/<remote>/<名前> \x1f 短いハッシュ \x1f 日時 \x1f 件名`
 ///   （新しいコミットの順。`origin/HEAD` のような別名は除く）
 /// - `git worktree list` が失敗したら、worktree の後に `WTFAIL`（状態の取得の失敗にする）
@@ -93,6 +94,7 @@ for c in "$(git symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null)" refs
   mtip=
 done
 if [ -n "$mtip" ]; then
+  printf 'DB\0%s\0' "$c"
   git for-each-ref --merged="$mtip" --format='%(objectname)%1f%(refname)' refs/heads \
     | while IFS= read -r l; do
         [ "${l%%$'\x1f'*}" = "$mtip" ] && continue
@@ -142,6 +144,10 @@ pub enum RepoStatus {
         branches: Vec<Branch>,
         /// リモートのブランチ（新しいコミットの順）
         remote_branches: Vec<RemoteBranch>,
+        /// 既定のブランチ（`origin/HEAD` の指す先、なければ `origin/main`・`origin/master`・`main`・`master` のうち
+        /// コミットを指す最初のもの）の完全な ref 名（`refs/remotes/origin/main`・`refs/heads/main`。同じ名前の tag や
+        /// 手元の branch と取り違えないように）。なければ null
+        default_branch: Option<String>,
         /// stash（新しい順。すべての worktree で共有している）
         stashes: Vec<Stash>,
     },
@@ -263,6 +269,7 @@ pub fn parse_status(stdout: &[u8]) -> Result<RepoStatus, ParseError> {
     let mut worktrees = Vec::new();
     let mut branches = Vec::new();
     let mut remote_branches = Vec::new();
+    let mut default_branch = None;
     let mut stashes = Vec::new();
     let mut seen_worktrees = 0;
     loop {
@@ -311,6 +318,21 @@ pub fn parse_status(stdout: &[u8]) -> Result<RepoStatus, ParseError> {
                     remote_branches.push(parse_remote_branch(&String::from_utf8_lossy(row))?);
                 }
             }
+            Some(b"DB") => {
+                // UTF-8 として読めないもの・制御文字や行・段落の区切りを含むものは使わない（依頼文の起動コマンドで
+                // 空白にされ、別の名前が届くため）
+                let name = std::str::from_utf8(required(&mut fields, "既定のブランチ")?)
+                    .ok()
+                    .filter(|n| !n.chars().any(|c| c.is_control() || c == '\u{2028}' || c == '\u{2029}'))
+                    .unwrap_or_default();
+                default_branch = Some(name)
+                    .filter(|n| {
+                        n.strip_prefix("refs/remotes/")
+                            .or_else(|| n.strip_prefix("refs/heads/"))
+                            .is_some_and(|r| !r.is_empty())
+                    })
+                    .map(str::to_string);
+            }
             Some(b"MG") => {
                 let name = take(&mut fields, "マージ済みのブランチ")?;
                 if let Some(b) = branches.iter_mut().find(|b| b.name == name) {
@@ -323,7 +345,7 @@ pub fn parse_status(stdout: &[u8]) -> Result<RepoStatus, ParseError> {
             Some(_) => return Err(ParseError("状態のフィールドの種類が分かりません".into())),
         }
     }
-    Ok(RepoStatus::Repo { common_dir, toplevel, distro, worktrees, branches, remote_branches, stashes })
+    Ok(RepoStatus::Repo { common_dir, toplevel, distro, worktrees, branches, remote_branches, default_branch, stashes })
 }
 
 /// git を入れるコマンド。`os` は `/etc/os-release` の `ID` と `ID_LIKE` を空白でつないだもの（`ubuntu debian` など）。
@@ -472,15 +494,25 @@ WT\0/r.wt/det\0d\0\0cccc\0\0\0\0\0\0\
 BR\0main\x1forigin/main\x1fahead 2, behind 3\x1forigin\x1fabc1234\x1f1700000000\x1f/r\x1fFix: a\x1fb\0\
 BR\0old\x1forigin/old\x1fgone\x1forigin\x1f1111111\x1f1600000000\x1f\x1f\0\
 BR\0local\x1f\x1f\x1f\x1f2222222\x1f1500000000\x1f\x1fwip\0\
+DB\0refs/remotes/origin/main\0\
 RB\0refs/remotes/origin/feat/gh\x1f5555555\x1f1700000200\x1fgh \xe3\x81\xae\0\
 SH\0aaaa1111\x1f1700000300\x1fWIP on feat/x: def5678 a: b\0\
 SH\0bbbb2222\x1f1700000250\x1fOn main: \xe3\x83\xa1\xe3\x83\xa2\0\
 SH\0cccc3333\x1f1700000200\x1fWIP on (no branch): 1234567 x\0";
-        let RepoStatus::Repo { common_dir, toplevel, distro, worktrees, branches, remote_branches, stashes } =
-            parse_status(out).unwrap()
+        let RepoStatus::Repo {
+            common_dir,
+            toplevel,
+            distro,
+            worktrees,
+            branches,
+            remote_branches,
+            default_branch,
+            stashes,
+        } = parse_status(out).unwrap()
         else {
             panic!()
         };
+        assert_eq!(default_branch.as_deref(), Some("refs/remotes/origin/main"));
         assert_eq!(
             stashes[0],
             Stash {
@@ -610,33 +642,42 @@ SH\0cccc3333\x1f1700000200\x1fWIP on (no branch): 1234567 x\0";
         sb.git("repo", &["push", "-q", "origin", "--delete", "pushed"]);
         sb.git("repo", &["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/gone"]);
         let out = run_like_wsl(&status_args(None, &sb.path("repo")).unwrap(), STATUS_SCRIPT, &sb.0);
-        let RepoStatus::Repo { branches, .. } = parse_status(&out.stdout).unwrap() else { panic!() };
+        let RepoStatus::Repo { branches, default_branch, .. } = parse_status(&out.stdout).unwrap() else { panic!() };
         let find = |n: &str| branches.iter().find(|b| b.name == n).unwrap_or_else(|| panic!("{n}: {branches:?}"));
         assert!(find("topic").merged);
         assert!(find("follower").merged);
         assert!(find("follower").upstream_gone);
         assert!(!find("follower").remote_gone);
         assert!(find("pushed").remote_gone);
+        // origin/HEAD が消えたブランチを指していれば、次の候補（origin/main がないので main）
+        assert_eq!(default_branch.as_deref(), Some("refs/heads/main"));
     }
 
     #[test]
     fn 作ってから動かしていないブランチは_既定のブランチが進んでもマージ済みとしない() {
         let sb = Sandbox::new("fresh");
-        std::fs::create_dir_all(sb.0.join("repo")).unwrap();
-        sb.git("repo", &["init", "-q", "-b", "main"]);
-        sb.git("repo", &["commit", "-q", "--allow-empty", "-m", "a"]);
-        sb.git("repo", &["branch", "fresh"]);
-        sb.git("repo", &["branch", "nolog"]);
-        sb.git("repo", &["branch", "moved"]);
-        sb.git("repo", &["commit", "-q", "--allow-empty", "-m", "b"]);
-        sb.git("repo", &["branch", "-f", "moved", "HEAD"]);
-        sb.git("repo", &["commit", "-q", "--allow-empty", "-m", "c"]);
+        // 共通の .git のパスに空白を含め、/ を含む branch 名で、linked worktree から調べる（reflog のパスの組み立て）
+        let repo = "repo 空白";
+        std::fs::create_dir_all(sb.0.join(repo)).unwrap();
+        sb.git(repo, &["init", "-q", "-b", "main"]);
+        sb.git(repo, &["commit", "-q", "--allow-empty", "-m", "a"]);
+        sb.git(repo, &["branch", "feat/fresh"]);
+        sb.git(repo, &["branch", "nolog"]);
+        sb.git(repo, &["branch", "feat/moved"]);
+        sb.git(repo, &["commit", "-q", "--allow-empty", "-m", "b"]);
+        sb.git(repo, &["branch", "-f", "feat/moved", "HEAD"]);
+        sb.git(repo, &["commit", "-q", "--allow-empty", "-m", "c"]);
+        sb.git(repo, &["worktree", "add", "-q", "--detach", &sb.path("wt 空白"), "HEAD"]);
+        // 既定のブランチと同じ名前の tag があっても、完全な ref 名で返す（作成元で取り違えないように）
+        sb.git(repo, &["tag", "main", "HEAD~2"]);
         // reflog を残していないブランチは、動かしたかが分からないので除かない
-        std::fs::remove_file(sb.0.join("repo/.git/logs/refs/heads/nolog")).unwrap();
-        let out = run_like_wsl(&status_args(None, &sb.path("repo")).unwrap(), STATUS_SCRIPT, &sb.0);
-        let RepoStatus::Repo { branches, .. } = parse_status(&out.stdout).unwrap() else { panic!() };
-        let merged: Vec<_> = branches.iter().filter(|b| b.merged).map(|b| b.name.as_str()).collect();
-        assert_eq!(merged, ["moved", "nolog"]);
+        std::fs::remove_file(sb.0.join(repo).join(".git/logs/refs/heads/nolog")).unwrap();
+        let out = run_like_wsl(&status_args(None, &sb.path("wt 空白")).unwrap(), STATUS_SCRIPT, &sb.0);
+        let RepoStatus::Repo { branches, default_branch, .. } = parse_status(&out.stdout).unwrap() else { panic!() };
+        let mut merged: Vec<_> = branches.iter().filter(|b| b.merged).map(|b| b.name.as_str()).collect();
+        merged.sort_unstable();
+        assert_eq!(merged, ["feat/moved", "nolog"]);
+        assert_eq!(default_branch.as_deref(), Some("refs/heads/main"));
     }
 
     #[test]

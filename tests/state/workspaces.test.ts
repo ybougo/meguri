@@ -210,6 +210,7 @@ describe("ワークスペース", () => {
       worktrees: [],
       branches: [],
       remote_branches: [],
+      default_branch: null,
       stashes: [],
     }));
     const workspaces = new Workspaces(() => new Repos(backend));
@@ -256,6 +257,7 @@ describe("ワークスペース", () => {
       worktrees: [],
       branches: [],
       remote_branches: [],
+      default_branch: null,
       stashes: [],
     }));
     let finish = () => {};
@@ -290,6 +292,7 @@ describe("ワークスペース", () => {
       worktrees: [],
       branches: [],
       remote_branches: [],
+      default_branch: null,
       stashes: [],
     }));
     let finish = () => {};
@@ -332,6 +335,7 @@ describe("ワークスペース", () => {
       worktrees: [],
       branches: [],
       remote_branches: [],
+      default_branch: null,
       stashes: [],
     }));
     const pending: (() => void)[] = [];
@@ -445,6 +449,7 @@ describe("ワークスペース", () => {
       worktrees: paths.map(wt),
       branches: [],
       remote_branches: [],
+      default_branch: null,
       stashes: [],
     }));
     const workspaces = new Workspaces(() => new Repos(backend));
@@ -493,6 +498,7 @@ describe("ワークスペース", () => {
       worktrees: [],
       branches: [],
       remote_branches: [],
+      default_branch: null,
       stashes: [],
     };
     expect(repos.noteRepo({ distro: null, status })).toBeNull();
@@ -514,6 +520,7 @@ describe("ワークスペース", () => {
       worktrees: [{ ...mainWorktree, path: "/a" }],
       branches: [],
       remote_branches: [],
+      default_branch: null,
       stashes: [],
     }));
     const workspaces = new Workspaces(() => new Repos(backend));
