@@ -119,6 +119,10 @@ body {
    */
   user-select: none;
 }
+/* モーダルのダイアログ（showModal）はいちばん上の層に出て、#app の user-select を引き継がないので、直接付ける */
+#app dialog {
+  user-select: none;
+}
 #app input,
 #app textarea,
 #app [contenteditable],
