@@ -30,9 +30,15 @@ const PROMPT_OPTIONS: Record<AgentCli, string | null> = {
   agy: "-i",
 };
 
-/** 起動したコマンドが、どの CLI を動かすものか（先頭の語で決める。どれでもなければ null） */
+/** 依頼文を入れる変数（{@link agentCommand}） */
+const PROMPT_VAR = "MEGURI_PROMPT";
+
+/**
+ * 起動したコマンドが、どの CLI を動かすものか（先頭の語で決める。{@link agentCommand} が作った、依頼文を変数に入れる
+ * ところは飛ばす。どれでもなければ null）
+ */
 export function agentCliOf(command: string | null): AgentCli | null {
-  const word = /^\s*(\S+)/.exec(command ?? "")?.[1];
+  const word = /^\s*(?:MEGURI_PROMPT='(?:[^']|'\\'')*';\s*)?(\S+)/.exec(command ?? "")?.[1];
   return AGENT_CLIS.find((c) => c === word) ?? null;
 }
 
@@ -105,10 +111,11 @@ export function agentCommand(cli: AgentCli, prompt: string): string {
   const line = prompt.replace(/\s*[\p{Cc}\u2028\u2029][\s\p{Cc}\u2028\u2029]*/gu, " ").trim();
   const option = PROMPT_OPTIONS[cli];
   const missing = quote(tr("{0} が見つかりませんでした。渡すはずだった指示:", cli));
-  // CLI が見つからない（シェルの終了コード 127）ときは、依頼文をターミナルに出す（入力欄で書いた指示を失わないように。
-  // $_ は直前のコマンドの最後の引数で、依頼文がもう 1 度コマンドラインに入らないようにそれを使う）
-  const fallback = `{ s=$? m=$_; [ $s = 127 ] && printf '\\n%s\\n%s\\n' ${missing} "$m"; }`;
-  return `${option ? `${cli} ${option}` : cli} ${quote(line)} || ${fallback}`;
+  // 依頼文は変数に入れて渡し、CLI が見つからない（シェルの終了コード 127）ときはターミナルに出す（入力欄で書いた指示を
+  // 失わないように。依頼文をもう 1 度コマンドラインに入れずに済む。変数は export しないので CLI には渡らない）
+  const run = `${option ? `${cli} ${option}` : cli} "$${PROMPT_VAR}"`;
+  const fallback = `{ [ $? = 127 ] && printf '\\n%s\\n%s\\n' ${missing} "$${PROMPT_VAR}"; }`;
+  return `${PROMPT_VAR}=${quote(line)}; ${run} || ${fallback}`;
 }
 
 /** シェルの単一引用符で囲む（中の `'` は `'\''` にする） */

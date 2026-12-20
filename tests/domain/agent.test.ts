@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
-import { agentCommand } from "$lib/domain/agent";
+import { AGENT_CLIS, agentCliOf, agentCommand } from "$lib/domain/agent";
 
 /**
  * 起動コマンドを、アプリと同じく bash の `eval -- "$1"` で動かし、CLI に届く最初の引数を返す
@@ -22,10 +22,11 @@ describe("エージェントの起動コマンド", () => {
   });
 
   it("依頼文を渡すオプションを CLI ごとに付ける", () => {
-    expect(agentCommand("claude", "x")).toMatch(/^claude 'x' \|\| /);
-    expect(agentCommand("copilot", "x")).toMatch(/^copilot -i 'x' \|\| /);
-    expect(agentCommand("opencode", "x")).toMatch(/^opencode --prompt 'x' \|\| /);
-    expect(agentCommand("agy", "x")).toMatch(/^agy -i 'x' \|\| /);
+    expect(agentCommand("claude", "x")).toMatch(/^MEGURI_PROMPT='x'; claude "\$MEGURI_PROMPT" \|\| /);
+    expect(agentCommand("copilot", "x")).toMatch(/; copilot -i "\$MEGURI_PROMPT" \|\| /);
+    expect(agentCommand("opencode", "x")).toMatch(/; opencode --prompt "\$MEGURI_PROMPT" \|\| /);
+    expect(agentCommand("agy", "x")).toMatch(/; agy -i "\$MEGURI_PROMPT" \|\| /);
+    for (const cli of AGENT_CLIS) expect(agentCliOf(agentCommand(cli, "it's; claude"))).toBe(cli);
   });
 
   it("CLI が見つからないときは、依頼文をターミナルに出す（CLI が失敗しただけなら出さない）", () => {
@@ -41,6 +42,8 @@ describe("エージェントの起動コマンド", () => {
       );
     expect(run("PATH=/nonexistent;")).toContain(`\n${prompt}\n`);
     expect(run("agy() { return 1; };")).toBe("");
+    // DEBUG トラップ（bash-preexec など）があっても、依頼文を出せる
+    expect(run("trap 'true x y' DEBUG; PATH=/nonexistent;")).toContain(`\n${prompt}\n`);
   });
 
   it("制御文字と行の区切りは空白にして 1 行にする", () => {

@@ -199,7 +199,7 @@ describe("worktree の作成", () => {
     expect(tracked).not.toContain('"base"');
     expect(prompt).toContain("DB は app_feat_z にする");
     const command = agentCommand("claude", prompt);
-    expect(command.startsWith("claude '")).toBe(true);
+    expect(command.startsWith("MEGURI_PROMPT='")).toBe(true);
     expect(command).not.toContain("\n");
   });
 
