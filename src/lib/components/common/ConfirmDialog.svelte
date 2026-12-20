@@ -58,6 +58,21 @@
         {/if}
       </form>
     {/if}
+    {#if request.choices}
+      <div class="choices" role="radiogroup" aria-label={request.choices.label}>
+        <span>{request.choices.label}</span>
+        {#each request.choices.options as option (option)}
+          <button
+            role="radio"
+            aria-checked={option === request.choices.value}
+            class:on={option === request.choices.value}
+            onclick={() => request.choices && (request.choices.value = option)}
+          >
+            {option}
+          </button>
+        {/each}
+      </div>
+    {/if}
     <footer>
       <button bind:this={cancelButton} onclick={() => answerConfirm(false)}>{tr("キャンセル")}</button>
       <button bind:this={okButton} class="ok" class:danger={request.danger} onclick={() => answerConfirm(true)}>
@@ -105,6 +120,25 @@
   textarea {
     font: inherit;
     resize: vertical;
+  }
+  .choices {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin: -8px 0 20px;
+  }
+  .choices span {
+    margin-right: 6px;
+    color: var(--muted);
+  }
+  .choices button {
+    min-width: 0;
+    padding: 3px 10px;
+  }
+  .choices button.on {
+    border-color: var(--accent);
+    color: var(--accent);
+    font-weight: 600;
   }
   footer {
     display: flex;

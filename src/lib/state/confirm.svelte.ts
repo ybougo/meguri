@@ -14,6 +14,8 @@ export interface ConfirmRequest {
   input: string | null;
   /** 入力欄を複数行にする（Enter は改行。Ctrl+Enter か OK で進める） */
   multiline: boolean;
+  /** 選ばせるもの（頼む CLI など。label は欄の名前、value は選んでいるもの）。選ばせないなら null */
+  choices: { label: string; options: string[]; value: string } | null;
   resolve: (ok: boolean) => void;
 }
 
@@ -27,7 +29,41 @@ export function confirmRequest(): ConfirmRequest | null {
 export function askConfirm(message: string, opts: { ok?: string; danger?: boolean } = {}): Promise<boolean> {
   current?.resolve(false);
   return new Promise((resolve) => {
-    current = { message, ok: opts.ok ?? "OK", danger: opts.danger ?? false, input: null, multiline: false, resolve };
+    current = {
+      message,
+      ok: opts.ok ?? "OK",
+      danger: opts.danger ?? false,
+      input: null,
+      multiline: false,
+      choices: null,
+      resolve,
+    };
+  });
+}
+
+/** 選択肢つきの確認を出し、進めたら選んだもの（キャンセルなら null）。最初は initial を選んでおく */
+export function askChoice<T extends string>(
+  message: string,
+  choices: { label: string; options: readonly T[]; initial: T },
+  opts: { ok?: string; danger?: boolean } = {},
+): Promise<T | null> {
+  current?.resolve(false);
+  return new Promise((resolve) => {
+    let request: ConfirmRequest | null = null;
+    current = {
+      message,
+      ok: opts.ok ?? "OK",
+      danger: opts.danger ?? false,
+      input: null,
+      multiline: false,
+      choices: { label: choices.label, options: [...choices.options], value: choices.initial },
+      resolve: (ok) => {
+        const value = request?.choices?.value;
+        resolve(ok ? (choices.options.find((o) => o === value) ?? null) : null);
+      },
+    };
+    // 選び直すのは $state の中のもの（proxy）なので、そちらを読む
+    request = current;
   });
 }
 
@@ -49,6 +85,7 @@ export function askText(
       danger: false,
       input: initial,
       multiline: opts.multiline ?? false,
+      choices: null,
       resolve: (ok) => resolve(ok ? (request?.input ?? "") : null),
     };
     // 入力欄が書き換えるのは $state の中のもの（proxy）なので、そちらを読む

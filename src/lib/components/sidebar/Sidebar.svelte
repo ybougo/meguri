@@ -201,11 +201,21 @@
       onmenu={openMenu}
       oncreateworktree={(branch, remote) => (creating = { repo, branch, remote })}
       {agentCli}
+      {onagentcli}
       {countRunning}
       bind:view={branchView}
     />
   {:else}
-    <WorktreeList {repos} {repo} {now} onmenu={openMenu} menuOpen={menu !== null} {agentCli} {countRunning} />
+    <WorktreeList
+      {repos}
+      {repo}
+      {now}
+      onmenu={openMenu}
+      menuOpen={menu !== null}
+      {agentCli}
+      {onagentcli}
+      {countRunning}
+    />
   {/if}
 </aside>
 

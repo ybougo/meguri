@@ -3,8 +3,8 @@ import type { MenuItem } from "$lib/domain/menu";
 import { relativeTime } from "$lib/domain/time";
 import type { Branch, Commit, RemoteBranch, Stash, Upstream, Worktree } from "$lib/ipc/git";
 import { closeTerminals } from "$lib/state/closing";
-import { askConfirm, askText } from "$lib/state/confirm.svelte";
-import type { AgentCli } from "$lib/domain/agent";
+import { askChoice, askConfirm, askText } from "$lib/state/confirm.svelte";
+import { AGENT_CLIS, type AgentCli } from "$lib/domain/agent";
 import { baseName, type CleanupTarget, type Repo, type Repos, type WorktreeItem } from "$lib/state/repos.svelte";
 
 /** 左の一覧（branch・worktree）の右クリックメニューと、そこから動かす git の操作に使う Repos のところ */
@@ -35,8 +35,10 @@ export interface BranchMenuContext {
    * remote 名つきの名前（`fork/topic`。同じ名前の branch がほかの remote にあっても、選んだものを追跡するように）
    */
   oncreateworktree?: (branch: string, remote: string | null) => void;
-  /** 片付けを頼む CLI（最後に選んだもの）。なければ片付けの項目を出さない */
+  /** 片付けを頼むときに最初に選んでおく CLI（最後に選んだもの）。なければ片付けの項目を出さない */
   agentCli?: AgentCli;
+  /** 片付けを頼むときに選んだ CLI を覚える（次からの既定にする） */
+  onagentcli?: (cli: AgentCli) => void;
   /** worktree で動いているターミナルの数（裏のワークスペースのものも含める）。なければこのワークスペースの分だけ数える */
   countRunning?: (path: string) => number;
 }
@@ -181,12 +183,13 @@ export function cleanupMarks(repo: Repo, branch: string | null): { merged: boole
 }
 
 /**
- * worktree の片付け（worktree と branch の削除、DB などの後片付け）を AI に頼む。その worktree で動いているターミナルが
- * あれば、確かめてから頼む（頼むのはメインの worktree の新しいターミナル。動いているターミナルは閉じない）
+ * worktree の片付け（worktree と branch の削除、DB などの後片付け）を AI に頼む。頼む CLI を選んで確かめてから頼む。
+ * その worktree で動いているターミナルがあれば、その数も出す（頼むのはメインの worktree の新しいターミナル。動いている
+ * ターミナルは閉じない）
  */
 export async function askCleanUp(ctx: BranchMenuContext, w: Worktree) {
-  const cli = ctx.agentCli;
-  if (!cli || ctx.repo.status?.kind !== "repo") return;
+  const initial = ctx.agentCli;
+  if (!initial || ctx.repo.status?.kind !== "repo") return;
   // 確かめる前の worktree とリポジトリ（頼む前に、今の状態と照らし合わせる）
   const target: CleanupTarget = {
     path: w.path,
@@ -198,15 +201,18 @@ export async function askCleanUp(ctx: BranchMenuContext, w: Worktree) {
   };
   const running =
     ctx.countRunning?.(w.path) ?? ctx.repos.group(ctx.repo, w.path)?.terms.filter((t) => !t.exited).length ?? 0;
-  if (running > 0) {
-    const message = tr(
-      "「{0}」で動いているターミナルが {1} 個あります。閉じずに、片付けを {2} に頼みますか？\n（片付けが終わると、そのターミナルの作業場所はなくなります）",
-      w.branch ?? w.path,
-      running,
-      cli,
-    );
-    if (!(await askConfirm(message, { ok: tr("頼む") }))) return;
-  }
+  const name = w.branch ?? w.path;
+  const message =
+    running > 0
+      ? tr(
+          "「{0}」で動いているターミナルが {1} 個あります。閉じずに、片付け（worktree と branch の削除など）を AI に頼みますか？\n（片付けが終わると、そのターミナルの作業場所はなくなります）",
+          name,
+          running,
+        )
+      : tr("「{0}」の片付け（worktree と branch の削除など）を AI に頼みますか？", name);
+  const cli = await askChoice(message, { label: tr("頼む AI"), options: AGENT_CLIS, initial }, { ok: tr("頼む") });
+  if (!cli) return;
+  ctx.onagentcli?.(cli);
   void ctx.repos.askToCleanUp(ctx.repo.id, target, cli);
 }
 
@@ -223,7 +229,7 @@ function cleanupItem(ctx: BranchMenuContext, w: Worktree): MenuItem[] {
     "separator",
     {
       label: tr("片付けを AI に頼む…"),
-      hint: why ? `${why} · ${ctx.agentCli}` : ctx.agentCli,
+      hint: why || undefined,
       danger: true,
       action: () => void askCleanUp(ctx, w),
     },

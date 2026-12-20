@@ -1406,6 +1406,11 @@ describe("リポジトリと区画", () => {
     await repos.askToCleanUp(repo.id, { ...target, branch: null }, "claude");
     expect(terms()).toBe(before);
     vi.mocked(backend.repoStatus).mockResolvedValue(status());
+    // 確かめたときは detached だったのに、取り直すと branch に付いている（名前は読めない）なら頼まない
+    const relinked = worktrees.map((w) => (w.path === "/r-x" ? { ...w, branch: null, detached: false } : w));
+    vi.mocked(backend.repoStatus).mockResolvedValue(status({ worktrees: relinked }));
+    await repos.askToCleanUp(repo.id, { ...target, branch: null, detached: true }, "claude");
+    expect(terms()).toBe(before);
     // 別のリポジトリ（共通の .git が違う）なら頼まない
     vi.mocked(backend.repoStatus).mockResolvedValue(status());
     await repos.askToCleanUp(repo.id, { ...target, commonDir: "/other/.git" }, "claude");

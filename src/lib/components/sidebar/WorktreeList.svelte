@@ -25,10 +25,11 @@
     menuOpen: boolean;
     /** 片付けを頼む CLI（最後に選んだもの） */
     agentCli: AgentCli;
+    onagentcli: (cli: AgentCli) => void;
     /** worktree で動いているターミナルの数（裏のワークスペースのものも含める） */
     countRunning: (repo: Repo, path: string) => number;
   }
-  let { repos, repo, now, onmenu, menuOpen, agentCli, countRunning }: Props = $props();
+  let { repos, repo, now, onmenu, menuOpen, agentCli, onagentcli, countRunning }: Props = $props();
 
   const items = $derived(worktreeItems(repo));
 
@@ -66,6 +67,7 @@
     repo,
     now,
     agentCli,
+    onagentcli,
     countRunning: (path: string) => countRunning(repo, path),
   });
 

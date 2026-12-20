@@ -482,8 +482,10 @@ export const english = {
   "(3) 手順がなければ git worktree remove で worktree を消し、git branch -d で branch を消してください（-D は使わず、消せなければ理由を教えてください）。":
     "(3) If there are no instructions, remove the worktree with git worktree remove and delete the branch with git branch -d (do not use -D; if it cannot be deleted, tell me why).",
   "{0} に worktree の片付けを頼みました: {1}": "Asked {0} to clean up the worktree: {1}",
-  "「{0}」で動いているターミナルが {1} 個あります。閉じずに、片付けを {2} に頼みますか？\n（片付けが終わると、そのターミナルの作業場所はなくなります）":
-    'There are {1} running terminals in "{0}". Ask {2} to clean it up without closing them?\n(Once cleaned up, those terminals no longer have a working directory)',
+  "「{0}」で動いているターミナルが {1} 個あります。閉じずに、片付け（worktree と branch の削除など）を AI に頼みますか？\n（片付けが終わると、そのターミナルの作業場所はなくなります）":
+    'There are {1} running terminals in "{0}". Ask AI to clean it up (remove the worktree, delete the branch, etc.) without closing them?\n(Once cleaned up, those terminals no longer have a working directory)',
+  "「{0}」の片付け（worktree と branch の削除など）を AI に頼みますか？":
+    'Ask AI to clean up "{0}" (remove the worktree, delete the branch, etc.)?',
   頼む: "Ask",
   マージ済み: "Merged",
   上流が消えた: "Upstream gone",

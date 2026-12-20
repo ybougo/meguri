@@ -45,6 +45,7 @@
     oncreateworktree: (branch: string, remote: string | null) => void;
     /** 片付けを頼む CLI（最後に選んだもの） */
     agentCli: AgentCli;
+    onagentcli: (cli: AgentCli) => void;
     /** worktree で動いているターミナルの数（裏のワークスペースのものも含める） */
     countRunning: (repo: Repo, path: string) => number;
     /** 絞り込みと欄の開閉（bind: で渡す） */
@@ -58,6 +59,7 @@
     onmenu,
     oncreateworktree,
     agentCli,
+    onagentcli,
     countRunning,
     view = $bindable(),
   }: Props = $props();
@@ -71,6 +73,7 @@
     now,
     oncreateworktree,
     agentCli,
+    onagentcli,
     countRunning: (path: string) => countRunning(repo, path),
   });
 

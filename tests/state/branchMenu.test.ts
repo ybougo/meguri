@@ -250,20 +250,27 @@ describe("左の一覧のメニュー", () => {
     }
     expect(cleanupMarks(r, "feat")).toEqual({ merged: true, gone: true });
     const repos = host();
+    const onagentcli = vi.fn();
     const items = worktreeMenuItems(
-      { repos, repo: r, now: 0, agentCli: "codex" },
+      { repos, repo: r, now: 0, agentCli: "codex", onagentcli },
       { path: "/r-x", wt: w, missing: false },
     );
     const item = find(items, "片付けを AI に頼む");
-    expect(item).toMatchObject({ danger: true, hint: "マージ済み · codex" });
+    expect(item).toMatchObject({ danger: true, hint: "マージ済み" });
+    // 頼む CLI を選んで確かめてから頼み、選んだ CLI を覚える
     item.action();
+    const request = confirmRequest();
+    expect(request?.choices).toEqual({ label: "頼む AI", options: ["claude", "codex", "copilot"], value: "codex" });
+    request!.choices!.value = "copilot";
+    answerConfirm(true);
     await vi.waitFor(() =>
       expect(repos.askToCleanUp).toHaveBeenCalledWith(
         1,
         { path: "/r-x", branch: "feat", head: w.head, detached: false, distro: "Ubuntu", commonDir: "/r/.git" },
-        "codex",
+        "copilot",
       ),
     );
+    expect(onagentcli).toHaveBeenCalledWith("copilot");
 
     // メインの worktree と、CLI が分からないときは出さない
     const main = worktree();
