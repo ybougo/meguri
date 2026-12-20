@@ -55,7 +55,9 @@
     <button class="icon" title={tr("worktree を作る（作成と環境構築を AI に頼む）")} onclick={oncreateworktree}>
       +
     </button>
-    <button class="icon" class:busy={repo.fetching} title={fetchTitle()} onclick={onfetch}>↻</button>
+    <button class="icon" class:busy={repo.fetching} title={fetchTitle()} onclick={onfetch}>
+      <span class="glyph" class:spin={repo.fetching}>↻</span>
+    </button>
   {/if}
   <button class="icon" title={tr("左の一覧を隠す（Ctrl+Shift+B）")} onclick={onhide}>«</button>
 </header>
@@ -115,8 +117,24 @@
   .icon:hover {
     color: var(--text);
   }
-  /* fetch 中（動かさずに色だけ変える） */
+  /* fetch 中は色を変えて回す（OS で「アニメーションを減らす」にしていれば色だけ） */
   .busy {
     color: var(--accent);
+  }
+  .glyph {
+    display: inline-block;
+  }
+  .glyph.spin {
+    animation: spin 1s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .glyph.spin {
+      animation: none;
+    }
   }
 </style>

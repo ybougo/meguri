@@ -12,6 +12,7 @@
 </script>
 
 <script lang="ts">
+  import Spinner from "$lib/components/common/Spinner.svelte";
   import { tr } from "$lib/i18n/i18n.svelte";
   import { tick } from "svelte";
   import FileIcon from "$lib/components/common/FileIcon.svelte";
@@ -170,7 +171,7 @@
   {#if error}<p class="error">{error}</p>{/if}
   <ul bind:this={list}>
     {#if files === null}
-      <li class="none">{tr("読み込み中…")}</li>
+      <li class="none"><Spinner /> {tr("読み込み中…")}</li>
     {:else if results.length === 0 && !error}
       <li class="none">
         {parsed.text.startsWith("/") ? tr("Enter で絶対パスのファイルを開きます") : tr("一致するファイルはありません")}

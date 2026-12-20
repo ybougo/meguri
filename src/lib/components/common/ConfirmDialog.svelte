@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Spinner from "$lib/components/common/Spinner.svelte";
   import { tr } from "$lib/i18n/i18n.svelte";
   import { untrack } from "svelte";
   import { answerConfirm, confirmRequest } from "$lib/state/confirm.svelte";
@@ -106,7 +107,7 @@
         title={request.waiting ? tr("対象の状態を調べています") : undefined}
         onclick={() => answerConfirm(true)}
       >
-        {request.waiting ? tr("調べています…") : request.ok}
+        {#if request.waiting}<Spinner /> {tr("調べています…")}{:else}{request.ok}{/if}
       </button>
     </footer>
   {/if}

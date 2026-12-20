@@ -18,6 +18,7 @@
 </script>
 
 <script lang="ts">
+  import Spinner from "$lib/components/common/Spinner.svelte";
   import { tr } from "$lib/i18n/i18n.svelte";
   import { onMount, untrack } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
@@ -188,7 +189,7 @@
 {#snippet tree(dir: string, depth: number)}
   {@const list = entries.get(dir)}
   {#if list === "loading" || list === undefined}
-    <li class="none" style:padding-left="{depth * 14 + 22}px">{tr("読み込み中…")}</li>
+    <li class="none" style:padding-left="{depth * 14 + 22}px"><Spinner /> {tr("読み込み中…")}</li>
   {:else if "error" in list}
     <li class="none error" style:padding-left="{depth * 14 + 22}px" title={list.error}>{list.error}</li>
   {:else}

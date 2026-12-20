@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Spinner from "$lib/components/common/Spinner.svelte";
   import "$lib/components/sidebar/list.css";
   import { tr } from "$lib/i18n/i18n.svelte";
   import { onMount, untrack } from "svelte";
@@ -113,7 +114,10 @@
         <span class="row">
           <StatusMark status={terms.status} unread={terms.unread} />
           <span class="branch" class:detached={w?.detached}>{branchLabel(it)}</span>
-          {#if op}<span class="tag busy" class:failed={op.failed}>{op.text}</span>{/if}
+          {#if op}<span class="tag busy" class:failed={op.failed}>
+              {#if op.busy}<Spinner />{/if}
+              {op.text}
+            </span>{/if}
           {#if w?.is_main}<span class="tag">main</span>{/if}
           {#if w?.locked}<span class="tag" title="locked">🔒</span>{/if}
           {#if w && !w.is_main}

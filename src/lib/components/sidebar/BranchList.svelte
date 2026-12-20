@@ -18,6 +18,7 @@
 </script>
 
 <script lang="ts">
+  import Spinner from "$lib/components/common/Spinner.svelte";
   import "$lib/components/sidebar/list.css";
   import { tr } from "$lib/i18n/i18n.svelte";
   import { tick } from "svelte";
@@ -259,6 +260,7 @@
           {#if terms}<StatusMark status={terms.status} unread={terms.unread} />{/if}
           <span class="branch">{b.name}</span>
           {#if b.worktree}{@const op = opMark(repo, b.worktree)}{#if op}<span class="tag busy" class:failed={op.failed}>
+                {#if op.busy}<Spinner />{/if}
                 {op.text}
               </span>{/if}{/if}
           {#if isCurrent}<span class="tag current">current</span>{/if}

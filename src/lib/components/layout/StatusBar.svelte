@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Spinner from "$lib/components/common/Spinner.svelte";
   import { tr } from "$lib/i18n/i18n.svelte";
   import {
     autoFetchBlockedText,
@@ -73,9 +74,9 @@
       {repos.notice.error ? "" : "✓ "}{repos.notice.text}
     </span>
   {/if}
-  {#if repo?.busy}<span class="item busy">{tr("{0}中…", repo.busy)}</span>{/if}
+  {#if repo?.busy}<span class="item busy"><Spinner /> {tr("{0}中…", repo.busy)}</span>{/if}
   {#if repo?.fetching}
-    <span class="item busy">{tr("fetch 中…")}</span>
+    <span class="item busy"><Spinner /> {tr("fetch 中…")}</span>
   {:else if repo?.autoFetchBlocked}
     <span class="item muted" title={autoFetchBlockedText()}>{tr("自動 fetch なし")}</span>
   {:else if repo?.fetchedAt}

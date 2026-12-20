@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Spinner from "$lib/components/common/Spinner.svelte";
   import { tr } from "$lib/i18n/i18n.svelte";
   import { onMount, untrack } from "svelte";
   import FileIcon from "$lib/components/common/FileIcon.svelte";
@@ -45,7 +46,7 @@
     /** git の操作をしている（stash・pop を押せない） */
     busy: boolean;
     /** この worktree でしている・終わったばかりの git の操作の印（見出しに出す）。なければ null */
-    op: { text: string; failed: boolean } | null;
+    op: { text: string; busy: boolean; failed: boolean } | null;
     /** 変更を stash する（git stash -u）。git でなければ null。終わったら一覧を取り直す */
     onstash: (() => Promise<boolean>) | null;
     /** この worktree のブランチの stash のうち、いちばん新しいものを pop する。なければ null */
@@ -428,7 +429,10 @@
       </button>
     </div>
     {#if op}
-      <span class="hint busy" class:failed={op.failed} title={op.text}>{op.text}</span>
+      <span class="hint busy" class:failed={op.failed} title={op.text}>
+        {#if op.busy}<Spinner />{/if}
+        {op.text}
+      </span>
     {:else if scope === "head"}
       <span class="hint">{tr("HEAD との差（untracked を含む）")}</span>
     {:else if base}
@@ -516,7 +520,7 @@
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <ul onkeydown={onListKey}>
     {#if changes === null}
-      <li class="none">{tr("読み込み中…")}</li>
+      <li class="none"><Spinner /> {tr("読み込み中…")}</li>
     {:else if changes.length === 0}
       <li class="none">{tr("変更はありません")}</li>
     {/if}

@@ -77,6 +77,7 @@
 </script>
 
 <script lang="ts">
+  import Spinner from "$lib/components/common/Spinner.svelte";
   import { tr } from "$lib/i18n/i18n.svelte";
   import { tick, untrack } from "svelte";
   import FileIcon from "$lib/components/common/FileIcon.svelte";
@@ -392,7 +393,10 @@
       </div>
     </div>
     <div class="head">
-      <span class="summary" class:busy={view.busy}>{summary()}</span>
+      <span class="summary" class:busy={view.busy}>
+        {#if view.busy}<Spinner />{/if}
+        {summary()}
+      </span>
       {#if multiRepo}
         <label class="all" title={tr("開いているリポジトリすべて（それぞれ選んでいる worktree）を探す")}>
           <input type="checkbox" bind:checked={view.allRepos} />
