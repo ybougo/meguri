@@ -8,6 +8,8 @@
 
 名前は「巡り」から。
 
+<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/cca21f2c-16ab-4c3d-87f2-7274bdaced36" />
+
 ## できること
 
 - **リポジトリのタブ**: WSL 上のフォルダ（`\\wsl.localhost\...`）を開く。worktree のフォルダを開いても、同じリポジトリのタブにまとまる
