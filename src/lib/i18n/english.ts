@@ -187,15 +187,20 @@ export const english = {
   "消す（Esc）": "Clear (Esc)",
   入力を消す: "Clear filter",
   "{0}（右クリックで pull・reset・コピー）": "{0} (right-click for pull, reset and copy)",
-  "{0}（{1} で使用中。ダブルクリックでその worktree に移る）":
-    "{0} (checked out in {1}; double-click to open its worktree)",
-  "{0}（ダブルクリックで切り替え）": "{0} (double-click to switch)",
+  "{0}（{1} で使用中。クリックでその worktree に移る）": "{0} (checked out in {1}; click to open its worktree)",
+  "{0}（クリックで切り替え）": "{0} (click to switch)",
   "{0} を追跡しています": "Tracks {0}",
   "追跡していた remote のブランチが消えています": "The tracked remote branch is gone",
   "remote のブランチを追跡していません（push していない）": "No remote branch is tracked",
   "未コミットの変更（untracked を含む）": "Uncommitted changes (including untracked files)",
   ブランチがありません: "No branches",
-  "{0}（ダブルクリックで追跡ブランチを作って切り替え）": "{0} (double-click to create and switch to a tracking branch)",
+  "{0}（クリックで追跡ブランチを作って切り替え）": "{0} (click to create and switch to a tracking branch)",
+  "「{0}」に切り替えますか？（git switch）": "Switch to “{0}”? (git switch)",
+  "{0} を追跡する branch を作って切り替えますか？（git switch --track）":
+    "Create a branch that tracks {0} and switch to it? (git switch --track)",
+  "\n\n未コミットの変更が {0} 件あります（切り替え先に持ち越されるか、切り替えに失敗することがあります）":
+    "\n\nThere are {0} uncommitted changes (they may be carried over, or the switch may fail).",
+  切り替える: "Switch",
   "さらに表示（残り {0}）": "Show more ({0} remaining)",
   "「{0}」に一致するブランチはありません。Enter で切り替えを試します（未取得なら fetch します）":
     'No branches match "{0}". Press Enter to try switching (fetches if needed).',

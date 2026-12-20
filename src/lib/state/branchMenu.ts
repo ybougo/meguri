@@ -23,6 +23,8 @@ export type BranchMenuHost = Pick<
   | "setNote"
   | "askToCleanUp"
   | "distroName"
+  | "switchBranch"
+  | "trackBranch"
 >;
 
 /** メニューを作るときの前提。now は相対時刻の基準 */
@@ -83,6 +85,34 @@ export async function resetToUpstream(ctx: BranchMenuContext, path: string, labe
   const message = tr("「{0}」を {1} に合わせます（git reset --hard）。{2}\n\nよろしいですか？", label, up.name, detail);
   if (!(await askConfirm(message, { ok: "reset", danger: true }))) return;
   void ctx.repos.runOp(ctx.repo.id, path, { op: "reset_to_upstream", branch, head, upstream }, "reset");
+}
+
+/** 切り替えの確認に添える、未コミットの変更の数（なければ空） */
+function dirtyNote(current: Worktree | null): string {
+  const dirty = current?.dirty ?? 0;
+  return dirty > 0
+    ? tr("\n\n未コミットの変更が {0} 件あります（切り替え先に持ち越されるか、切り替えに失敗することがあります）", dirty)
+    : "";
+}
+
+/**
+ * branch モードで項目を押したとき。worktree で使っている branch はその worktree に移る（git は動かさないので確認なし）。
+ * 使っていない branch は確認してから切り替える（未コミットの変更は持ち越されるか、切り替えに失敗することがあるので数も出す）
+ */
+export async function openBranch(ctx: BranchMenuContext, b: Branch, current: Worktree | null) {
+  if (b.name === current?.branch) return;
+  if (b.worktree) return void ctx.repos.switchBranch(ctx.repo.id, b.name);
+  const message = tr("「{0}」に切り替えますか？（git switch）", b.name) + dirtyNote(current);
+  if (!(await askConfirm(message, { ok: tr("切り替える") }))) return;
+  void ctx.repos.switchBranch(ctx.repo.id, b.name);
+}
+
+/** remote only の欄で項目を押したとき。確認してから、追跡する branch を作って切り替える */
+export async function openRemote(ctx: BranchMenuContext, rb: RemoteBranch, current: Worktree | null) {
+  const message =
+    tr("{0} を追跡する branch を作って切り替えますか？（git switch --track）", rb.name) + dirtyNote(current);
+  if (!(await askConfirm(message, { ok: tr("切り替える") }))) return;
+  void ctx.repos.trackBranch(ctx.repo.id, rb.name);
 }
 
 function copyItems(repos: BranchMenuHost, name: string | null, c: Commit | null): MenuItem[] {

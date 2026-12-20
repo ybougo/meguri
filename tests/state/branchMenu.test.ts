@@ -6,6 +6,8 @@ import {
   cleanupMarks,
   branchLabel,
   branchMenuItems,
+  openBranch,
+  openRemote,
   remoteMenuItems,
   resetToUpstream,
   upstreamLabel,
@@ -90,6 +92,8 @@ function host(hasGitKraken = false) {
     setNote: vi.fn(),
     askToCleanUp: vi.fn(async () => {}),
     distroName: vi.fn(() => "Ubuntu"),
+    switchBranch: vi.fn(async () => {}),
+    trackBranch: vi.fn(async () => {}),
   } satisfies BranchMenuHost;
 }
 
@@ -189,6 +193,51 @@ describe("左の一覧のメニュー", () => {
     find(items, "ブランチ名をコピー").action();
     find(items, "remote 名つき").action();
     expect(repos.copy.mock.calls.map((c) => c[0])).toEqual(["feat/x", "origin/feat/x"]);
+  });
+
+  it("branch を押すと、使っていないものは確認してから切り替え、worktree で使っているものは確認せずに移る", async () => {
+    const w = worktree();
+    const repos = host();
+    const ctx = { repos, repo: repo(w), now: 0 };
+    const b: Branch = {
+      name: "feat",
+      upstream: null,
+      upstream_gone: false,
+      commit: null,
+      worktree: null,
+      merged: false,
+      remote_gone: false,
+    };
+    const cancelled = openBranch(ctx, b, w);
+    expect(confirmRequest()?.message).toContain("「feat」に切り替えますか？");
+    expect(confirmRequest()?.message).toContain("未コミットの変更が 3 件");
+    expect(confirmRequest()?.danger).toBe(false);
+    answerConfirm(false);
+    await cancelled;
+    expect(repos.switchBranch).not.toHaveBeenCalled();
+
+    const done = openBranch(ctx, b, w);
+    answerConfirm(true);
+    await done;
+    expect(repos.switchBranch).toHaveBeenCalledWith(1, "feat");
+
+    repos.switchBranch.mockClear();
+    await openBranch(ctx, { ...b, worktree: "/wt" }, w);
+    expect(repos.switchBranch).toHaveBeenCalledWith(1, "feat");
+    await openBranch(ctx, { ...b, name: "main" }, w);
+    expect(repos.switchBranch).toHaveBeenCalledTimes(1);
+  });
+
+  it("remote only の branch を押すと、確認してから追跡する branch を作って切り替える", async () => {
+    const repos = host();
+    const w = worktree({ dirty: 0 });
+    const ctx = { repos, repo: repo(w), now: 0 };
+    const done = openRemote(ctx, { name: "origin/x", remote: "origin", branch: "x", commit: null }, w);
+    expect(confirmRequest()?.message).toContain("origin/x を追跡する branch");
+    expect(confirmRequest()?.message).not.toContain("未コミット");
+    answerConfirm(true);
+    await done;
+    expect(repos.trackBranch).toHaveBeenCalledWith(1, "origin/x");
   });
 
   it("reset は確認したときのブランチ・HEAD・上流のコミットを渡し、キャンセルなら動かさない", async () => {

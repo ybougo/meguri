@@ -23,7 +23,14 @@
   import { tick } from "svelte";
   import type { Worktree } from "$lib/ipc/git";
   import { onItemKey, type MenuItem } from "$lib/domain/menu";
-  import { branchMenuItems, remoteMenuItems, upstreamLabel, type BranchMenuContext } from "$lib/state/branchMenu";
+  import {
+    branchMenuItems,
+    openBranch,
+    openRemote,
+    remoteMenuItems,
+    upstreamLabel,
+    type BranchMenuContext,
+  } from "$lib/state/branchMenu";
   import { drag } from "$lib/state/drag.svelte";
   import { baseName, termsMark, type Repo, type Repos } from "$lib/state/repos.svelte";
   import type { AgentCli } from "$lib/domain/agent";
@@ -226,7 +233,7 @@
   {#each shownLocals as b (b.name)}
     {@const isCurrent = b.name === current?.branch}
     {@const elsewhere = b.worktree && b.worktree !== repo.selected ? b.worktree : null}
-    {@const primary = isCurrent ? null : () => repos.switchBranch(repo.id, b.name)}
+    {@const primary = isCurrent ? null : () => void openBranch(ctx, b, current)}
     {@const terms = b.worktree ? terminalsOf(b.worktree) : null}
     {@const inPane = !isCurrent && b.worktree != null && repos.isShown(repo.id, b.worktree)}
     {@const menu = (e: MouseEvent | KeyboardEvent) => onmenu(e, branchMenuItems(ctx, b, current))}
@@ -242,9 +249,9 @@
         title={isCurrent
           ? tr("{0}（右クリックで pull・reset・コピー）", b.name)
           : elsewhere
-            ? tr("{0}（{1} で使用中。ダブルクリックでその worktree に移る）", b.name, elsewhere)
-            : tr("{0}（ダブルクリックで切り替え）", b.name)}
-        ondblclick={() => primary?.()}
+            ? tr("{0}（{1} で使用中。クリックでその worktree に移る）", b.name, elsewhere)
+            : tr("{0}（クリックで切り替え）", b.name)}
+        onclick={() => primary?.()}
         oncontextmenu={menu}
         onkeydown={(e) => onItemKey(e, primary, () => menu(e))}
       >
@@ -293,15 +300,15 @@
       true,
     )}
     {#each shownRemotes as rb (rb.name)}
-      {@const go = () => track(rb.name)}
+      {@const go = () => void openRemote(ctx, rb, current)}
       {@const menu = (e: MouseEvent | KeyboardEvent) => onmenu(e, remoteMenuItems(ctx, rb))}
       <li>
         <div
           class="item"
           role="button"
           tabindex="0"
-          title={tr("{0}（ダブルクリックで追跡ブランチを作って切り替え）", rb.name)}
-          ondblclick={go}
+          title={tr("{0}（クリックで追跡ブランチを作って切り替え）", rb.name)}
+          onclick={go}
           oncontextmenu={menu}
           onkeydown={(e) => onItemKey(e, go, () => menu(e))}
         >
