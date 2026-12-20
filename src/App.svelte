@@ -12,7 +12,7 @@
   import { statusLabel } from "$lib/domain/agentStatus";
   import { menuPosition, type MenuItem } from "$lib/domain/menu";
   import { joinPath } from "$lib/domain/paths";
-  import { matchShortcut } from "$lib/domain/shortcuts";
+  import { matchShortcut, type Shortcut } from "$lib/domain/shortcuts";
   import { presetCommandFinder, settingsBackend, workspaceBackend } from "$lib/app/backends";
   import { Repos, baseName, worktreeLabel, type Pane, type Repo } from "$lib/state/repos.svelte";
   import { Workspaces } from "$lib/state/workspaces.svelte";
@@ -22,6 +22,7 @@
   import { presetMenuItems } from "$lib/state/presetMenu";
   import { tabMenuItems, type PaneTab } from "$lib/state/tabMenu";
   import { paneMenuItems } from "$lib/state/paneMenu";
+  import { paletteCommands } from "$lib/state/commandPalette";
   import { closeDoc } from "$lib/state/closing";
   import { unsavedChecker } from "$lib/state/searchReplace";
   import { confirmRequest } from "$lib/state/confirm.svelte";
@@ -36,6 +37,7 @@
   import Screens from "$lib/components/layout/Screens.svelte";
   import StatusBar from "$lib/components/layout/StatusBar.svelte";
   import TerminalSwitcher from "$lib/components/layout/TerminalSwitcher.svelte";
+  import CommandPalette from "$lib/components/layout/CommandPalette.svelte";
   import Sidebar from "$lib/components/sidebar/Sidebar.svelte";
   import SidebarResize from "$lib/components/sidebar/SidebarResize.svelte";
   import TerminalPresets from "$lib/components/terminal/TerminalPresets.svelte";
@@ -215,6 +217,29 @@
   let quickOpen = $state(false);
   /** ターミナルを指定して移る（Ctrl+Shift+L） */
   let terminalSwitcher = $state(false);
+  /** コマンドの一覧（Ctrl+Shift+P） */
+  let commandPalette = $state(false);
+
+  /** コマンドの一覧の中身（開いたときと、選んだものを動かす直前に作る） */
+  function commands() {
+    const repo = repos.active;
+    return paletteCommands({
+      workspaces,
+      repos,
+      runShortcut,
+      branch: repo
+        ? {
+            repos,
+            repo,
+            now,
+            agentCli: prefs.agentCli,
+            onagentcli: (cli) => prefs.setAgentCli(cli),
+            countRunning: (path) => workspaces.runningTerminals(repo, path, repos),
+          }
+        : null,
+      onsettings: () => prefs.scheduleSave(true),
+    });
+  }
   /** 起動プリセットを編集しているリポジトリ */
   let presetEditor = $state<Repo | null>(null);
 
@@ -319,11 +344,16 @@
     if (dialogOpen()) {
       // Ctrl+P は WebView の印刷にもなるので、ダイアログ（ファイル・ターミナルを指定する一覧など）の間も止める。
       // ほかのキーは入力欄の既定の動き（Ctrl+Shift+← で単語を選ぶなど）に任せる
-      if (action === "quickOpen") e.preventDefault();
+      if (action === "quickOpen" || action === "commandPalette") e.preventDefault();
       return;
     }
     if (!action) return;
     e.preventDefault();
+    runShortcut(action);
+  }
+
+  /** キー操作の中身（コマンドの一覧からも動かす） */
+  function runShortcut(action: Shortcut) {
     panelMenu = null;
     const pane = repos.focusedPane;
     switch (action) {
@@ -339,6 +369,9 @@
       }
       case "quickOpen":
         if (pane) quickOpen = true;
+        break;
+      case "commandPalette":
+        commandPalette = true;
         break;
       case "terminalSwitcher":
         terminalSwitcher = true;
@@ -498,6 +531,9 @@
   {/if}
   {#if terminalSwitcher}
     <TerminalSwitcher {workspaces} onclose={() => (terminalSwitcher = false)} />
+  {/if}
+  {#if commandPalette}
+    <CommandPalette {commands} onclose={() => (commandPalette = false)} />
   {/if}
   {#if fileDropRect}
     <div

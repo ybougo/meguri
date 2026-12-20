@@ -1,0 +1,126 @@
+<script lang="ts">
+  import { tr } from "$lib/i18n/i18n.svelte";
+  import { tick, untrack } from "svelte";
+  import PickerDialog from "$lib/components/common/PickerDialog.svelte";
+  import { filterCommands, type PaletteCommand } from "$lib/domain/commands";
+
+  interface Props {
+    /** 開いたときの一覧（開いている間に変わったものは、動かす前に作り直す） */
+    commands: () => PaletteCommand[];
+    /** 閉じる（選んだときは、動かす前に閉じる） */
+    onclose: () => void;
+  }
+  let { commands, onclose }: Props = $props();
+
+  let query = $state("");
+  const all = untrack(() => commands());
+  const results = $derived(filterCommands(all, query));
+  /** 選んでいる行の id（語を変えたら、押せる最初の行を選び直す） */
+  let chosen = $state<string | null>(null);
+  let list = $state<HTMLUListElement>();
+
+  $effect(() => {
+    if (!results.some((c) => c.id === chosen)) chosen = results.find((c) => !c.disabled)?.id ?? null;
+  });
+
+  /**
+   * 選んだコマンドを動かす。開いたときの一覧は古いことがある（裏で状態が変わる）ので、今の一覧で同じ id のものを
+   * 探し、押せなくなっていたら動かさない。確認やダイアログを出すものがあるので、一覧を閉じてから動かす
+   */
+  function run(id: string | null) {
+    const current = id ? commands().find((c) => c.id === id) : undefined;
+    if (!current || current.disabled) return;
+    onclose();
+    current.run();
+  }
+
+  async function onKey(e: KeyboardEvent) {
+    if (e.isComposing) return;
+    if (e.key === "Enter") {
+      e.preventDefault();
+      run(chosen);
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const n = results.length;
+      if (n === 0) return;
+      const from = Math.max(
+        0,
+        results.findIndex((c) => c.id === chosen),
+      );
+      chosen = results[(from + (e.key === "ArrowDown" ? 1 : -1) + n) % n].id;
+      await tick();
+      list?.querySelector(".sel")?.scrollIntoView({ block: "nearest" });
+    }
+  }
+</script>
+
+<PickerDialog label={tr("コマンドの一覧")} oncancel={onclose}>
+  <input
+    bind:value={query}
+    onkeydown={onKey}
+    placeholder={tr("操作の名前で探す（例: pull、メモ、最大化）")}
+    spellcheck="false"
+    autocomplete="off"
+  />
+  <ul bind:this={list}>
+    {#if results.length === 0}
+      <li class="none">{tr("一致する操作はありません")}</li>
+    {/if}
+    {#each results as c (c.id)}
+      <li>
+        <button
+          class:sel={c.id === chosen}
+          class:danger={c.danger}
+          disabled={c.disabled}
+          tabindex="-1"
+          onclick={() => run(c.id)}
+          onpointermove={() => !c.disabled && (chosen = c.id)}
+        >
+          <span class="group">{c.group}</span>
+          <span class="label">{c.label}</span>
+          {#if c.hint}<span class="hint" title={c.hint}>{c.hint}</span>{/if}
+          {#if c.keys}<kbd>{c.keys}</kbd>{/if}
+        </button>
+      </li>
+    {/each}
+  </ul>
+  <p class="foot">{tr("↑↓ で選び Enter で動かす ・ Esc で閉じる")}</p>
+</PickerDialog>
+
+<style>
+  .group {
+    flex: none;
+    max-width: 40%;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 12px;
+    text-overflow: ellipsis;
+  }
+  .label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    font-size: 13px;
+    text-overflow: ellipsis;
+  }
+  .danger .label {
+    color: var(--danger);
+  }
+  button:disabled .label {
+    color: var(--muted);
+  }
+  .hint {
+    flex: none;
+    max-width: 30%;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 12px;
+    text-overflow: ellipsis;
+  }
+  kbd {
+    flex: none;
+    color: var(--muted);
+    font: inherit;
+    font-size: 11px;
+  }
+</style>

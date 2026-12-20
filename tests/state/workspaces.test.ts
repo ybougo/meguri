@@ -3,6 +3,15 @@ import type { RepoStatus } from "$lib/ipc/git";
 import type { AppSettings } from "$lib/ipc/settings";
 import { Repos, termLabel, type WorkspaceBackend } from "$lib/state/repos.svelte";
 import { Workspaces } from "$lib/state/workspaces.svelte";
+import { paletteCommands } from "$lib/state/commandPalette";
+
+// 明るさは画面（window）を使うので、コマンドの一覧の中身を調べるときは差し替える
+vi.mock("$lib/state/theme.svelte", () => ({
+  THEMES: ["system", "light", "dark"],
+  getTheme: () => "system",
+  setTheme: vi.fn(),
+  themeLabel: (t: string) => t,
+}));
 
 /** バックエンドの代わり。どのフォルダも git でないフォルダとして返す */
 function fakeBackend(): WorkspaceBackend {
@@ -584,5 +593,36 @@ describe("ワークスペース", () => {
       const p = pane(repos)!;
       expect(p.agentSeveral?.[p.agents!.indexOf("codex")]).toBe(true);
     }
+  });
+});
+
+describe("コマンドの一覧の中身", () => {
+  it("キー操作・区画・ワークスペース・表示の操作を並べ、ワークスペースを選ぶと切り替わる", async () => {
+    const workspaces = newWorkspaces();
+    await workspaces.current.open({ distro: null, path: "/w" });
+    workspaces.create();
+    const runShortcut = vi.fn();
+    const commands = paletteCommands({
+      workspaces,
+      repos: workspaces.current,
+      runShortcut,
+      branch: null,
+      onsettings: vi.fn(),
+      opensettings: vi.fn(),
+    });
+    const ids = new Set(commands.map((c) => c.id));
+    expect(ids.size).toBe(commands.length);
+    const newTerminal = commands.find((c) => c.id === "shortcut:newTerminal")!;
+    expect(newTerminal.keys).toBe("Ctrl+Shift+T");
+    newTerminal.run();
+    expect(runShortcut).toHaveBeenCalledWith("newTerminal");
+    expect(commands.some((c) => c.id === "settings")).toBe(true);
+    expect(commands.some((c) => c.id.startsWith("theme:"))).toBe(true);
+    const first = workspaces.items[0];
+    // 裏のワークスペースの名前の行（今のものには ● が付く）
+    const back = commands.find((c) => c.label === workspaces.displayName(first));
+    expect(back).toBeDefined();
+    back!.run();
+    expect(workspaces.currentId).toBe(first.id);
   });
 });

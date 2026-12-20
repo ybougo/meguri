@@ -3,6 +3,8 @@
  * 色は app.css の変数で決まり、`<html data-theme="dark">` のときにダークの値になる
  */
 
+import { tr } from "$lib/i18n/i18n.svelte";
+
 export type Theme = "system" | "light" | "dark";
 
 export const THEMES: Theme[] = ["system", "light", "dark"];
@@ -26,4 +28,8 @@ export function getTheme(): Theme {
 export function setTheme(value: string | undefined) {
   theme = THEMES.find((t) => t === value) ?? "system";
   apply();
+}
+
+export function themeLabel(t: Theme): string {
+  return t === "system" ? tr("OS に合わせる") : t === "light" ? tr("ライト") : tr("ダーク");
 }

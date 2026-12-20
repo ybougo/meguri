@@ -64,11 +64,13 @@ export const frontend = {
     "presetCommands",
     "presetMenu",
     "closing",
+    "workspaceMenu",
     "tabMenu",
     "paneMenu",
     "branchMenu",
     "agentRequests",
     "searchReplace",
+    "commandPalette",
   ],
   /**
    * lib/components の中の順。グループ（ディレクトリ）をこの順に並べ、グループの中も部品（拡張子を除いた名前）を
@@ -95,7 +97,16 @@ export const frontend = {
       "Sidebar",
       "SidebarResize",
     ],
-    layout: ["PaneSlot", "LayoutView", "PaneView", "Screens", "RepoTabs", "StatusBar", "TerminalSwitcher"],
+    layout: [
+      "PaneSlot",
+      "LayoutView",
+      "PaneView",
+      "Screens",
+      "RepoTabs",
+      "StatusBar",
+      "TerminalSwitcher",
+      "CommandPalette",
+    ],
   },
 };
 

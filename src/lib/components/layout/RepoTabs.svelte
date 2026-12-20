@@ -1,14 +1,12 @@
 <script lang="ts">
   import "$lib/components/common/tabs.css";
   import { getLanguage, setLanguage, tr } from "$lib/i18n/i18n.svelte";
-  import { getTheme, setTheme, THEMES, type Theme } from "$lib/state/theme.svelte";
-  import { statusLabel } from "$lib/domain/agentStatus";
-  import type { MenuItem } from "$lib/domain/menu";
-  import { askText } from "$lib/state/confirm.svelte";
+  import { getTheme, setTheme, themeLabel, THEMES, type Theme } from "$lib/state/theme.svelte";
   import { baseName, gitMissingText, termsMark, type Repos } from "$lib/state/repos.svelte";
   import type { Workspaces } from "$lib/state/workspaces.svelte";
   import type { Preferences } from "$lib/state/preferences.svelte";
-  import { closeRepo, closeWorkspace } from "$lib/state/closing";
+  import { closeRepo } from "$lib/state/closing";
+  import { workspaceMenuItems } from "$lib/state/workspaceMenu";
   import { drag } from "$lib/state/drag.svelte";
   import StatusMark from "$lib/components/common/StatusMark.svelte";
   import ContextMenu from "$lib/components/common/ContextMenu.svelte";
@@ -43,44 +41,9 @@
     workspaceMenu = workspaceMenu ? null : { x: rect.left, y: rect.bottom + 4, anchor };
   }
 
-  async function renameWorkspace() {
-    const ws = workspaces.currentWorkspace;
-    const name = await askText(
-      tr("ワークスペースの名前（空にすると、開いているリポジトリの名前を出します）"),
-      workspaces.displayName(ws),
-      { ok: tr("保存") },
-    );
-    if (name !== null) workspaces.rename(ws.id, name);
-  }
-
-  const workspaceItems = $derived.by((): MenuItem[] => {
-    const current = workspaces.currentWorkspace;
-    return [
-      ...workspaces.items.map((w): MenuItem => {
-        const mark = workspaces.mark(w);
-        const status = mark.status && mark.status.state !== "idle" ? statusLabel(mark.status) : undefined;
-        return {
-          label: `${w.id === current.id ? "● " : ""}${workspaces.displayName(w)}`,
-          hint: w.id === current.id ? tr("表示中") : (status ?? (mark.unread ? tr("新しい出力") : undefined)),
-          action: () => void workspaces.switchTo(w.id),
-        };
-      }),
-      "separator",
-      { label: tr("新しいワークスペース"), action: () => workspaces.create() },
-      { label: tr("名前を変える…"), action: () => void renameWorkspace() },
-      {
-        label: tr("このワークスペースを閉じる…"),
-        danger: true,
-        disabled: workspaces.items.length < 2,
-        action: () => void closeWorkspace(workspaces, current),
-      },
-    ];
-  });
+  const workspaceItems = $derived(workspaceMenuItems(workspaces));
 
   const THEME_ICONS: Record<Theme, string> = { system: "◐", light: "☀", dark: "☾" };
-  function themeLabel(t: Theme): string {
-    return t === "system" ? tr("OS に合わせる") : t === "light" ? tr("ライト") : tr("ダーク");
-  }
 
   /** 中クリックで閉じる */
   function onAuxClick(e: MouseEvent, close: () => void) {
