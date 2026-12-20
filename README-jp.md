@@ -8,7 +8,7 @@
 
 名前は「巡り」から。
 
-<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/cca21f2c-16ab-4c3d-87f2-7274bdaced36" />
+<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/7cba1bff-96a3-420b-b83c-bf907623550d" />
 
 ## できること
 
