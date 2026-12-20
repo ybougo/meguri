@@ -104,7 +104,16 @@ const MAX_FILES = 20;
 export function agentCommand(cli: AgentCli, prompt: string): string {
   const line = prompt.replace(/\s*[\p{Cc}\u2028\u2029][\s\p{Cc}\u2028\u2029]*/gu, " ").trim();
   const option = PROMPT_OPTIONS[cli];
-  return `${option ? `${cli} ${option}` : cli} '${line.replaceAll("'", `'\\''`)}'`;
+  const missing = quote(tr("{0} が見つかりませんでした。渡すはずだった指示:", cli));
+  // CLI が見つからない（シェルの終了コード 127）ときは、依頼文をターミナルに出す（入力欄で書いた指示を失わないように。
+  // $_ は直前のコマンドの最後の引数で、依頼文がもう 1 度コマンドラインに入らないようにそれを使う）
+  const fallback = `{ s=$? m=$_; [ $s = 127 ] && printf '\\n%s\\n%s\\n' ${missing} "$m"; }`;
+  return `${option ? `${cli} ${option}` : cli} ${quote(line)} || ${fallback}`;
+}
+
+/** シェルの単一引用符で囲む（中の `'` は `'\''` にする） */
+function quote(s: string): string {
+  return `'${s.replaceAll("'", `'\\''`)}'`;
 }
 
 /** conflict したファイルの並び（多ければ残りは数だけ） */

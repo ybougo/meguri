@@ -201,6 +201,7 @@ export const english = {
   "\n\n未コミットの変更が {0} 件あります（切り替え先に持ち越されるか、切り替えに失敗することがあります）":
     "\n\nThere are {0} uncommitted changes (they may be carried over, or the switch may fail).",
   切り替える: "Switch",
+  "{0} が見つかりませんでした。渡すはずだった指示:": "{0} was not found. The request that was to be passed:",
   "さらに表示（残り {0}）": "Show more ({0} remaining)",
   "「{0}」に一致するブランチはありません。Enter で切り替えを試します（未取得なら fetch します）":
     'No branches match "{0}". Press Enter to try switching (fetches if needed).',

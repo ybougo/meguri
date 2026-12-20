@@ -22,10 +22,25 @@ describe("エージェントの起動コマンド", () => {
   });
 
   it("依頼文を渡すオプションを CLI ごとに付ける", () => {
-    expect(agentCommand("claude", "x")).toBe("claude 'x'");
-    expect(agentCommand("copilot", "x")).toBe("copilot -i 'x'");
-    expect(agentCommand("opencode", "x")).toBe("opencode --prompt 'x'");
-    expect(agentCommand("agy", "x")).toBe("agy -i 'x'");
+    expect(agentCommand("claude", "x")).toMatch(/^claude 'x' \|\| /);
+    expect(agentCommand("copilot", "x")).toMatch(/^copilot -i 'x' \|\| /);
+    expect(agentCommand("opencode", "x")).toMatch(/^opencode --prompt 'x' \|\| /);
+    expect(agentCommand("agy", "x")).toMatch(/^agy -i 'x' \|\| /);
+  });
+
+  it("CLI が見つからないときは、依頼文をターミナルに出す（CLI が失敗しただけなら出さない）", () => {
+    const prompt = `It's "quoted" $HOME`;
+    const run = (defs: string) =>
+      execFileSync(
+        "bash",
+        ["--noprofile", "--norc", "-c", `${defs} builtin eval -- "$1"; true`, "meguri", agentCommand("agy", prompt)],
+        {
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "ignore"],
+        },
+      );
+    expect(run("PATH=/nonexistent;")).toContain(`\n${prompt}\n`);
+    expect(run("agy() { return 1; };")).toBe("");
   });
 
   it("制御文字と行の区切りは空白にして 1 行にする", () => {
