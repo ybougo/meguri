@@ -24,14 +24,16 @@ export interface PaletteContext {
 }
 
 /**
- * 一覧に出すキー操作と、動かすのに要るもの（pane はフォーカスしている区画、repo は開いているリポジトリ。なければ押せない
- * 行にする）。区画の最大化・大きさをそろえるは区画のまとまりに出す。コマンドの一覧そのものは出さない
+ * 一覧に出すキー操作と、動かすのに要るもの（pane はフォーカスしている区画、repo は開いているリポジトリ、tab は区画で
+ * 表に出しているタブ、tabs は区画の 2 つ目のタブ、panes は 2 つ目の区画。なければ押せない行にする）。区画の最大化・大きさをそろえるは区画のまとまりに出す。コマンドの一覧そのものは出さない
  */
-const SHORTCUT_COMMANDS: Partial<Record<Shortcut, { label: () => string; needs?: "pane" | "repo" }>> = {
+const SHORTCUT_COMMANDS: Partial<
+  Record<Shortcut, { label: () => string; needs?: "pane" | "repo" | "tab" | "tabs" | "panes" }>
+> = {
   newTerminal: { label: () => tr("新しいターミナル"), needs: "pane" },
-  closeTerminal: { label: () => tr("ターミナル・タブを閉じる"), needs: "pane" },
-  nextTerminal: { label: () => tr("次のターミナル"), needs: "pane" },
-  prevTerminal: { label: () => tr("前のターミナル"), needs: "pane" },
+  closeTerminal: { label: () => tr("ターミナル・タブを閉じる"), needs: "tab" },
+  nextTerminal: { label: () => tr("次のターミナル"), needs: "tabs" },
+  prevTerminal: { label: () => tr("前のターミナル"), needs: "tabs" },
   terminalSwitcher: { label: () => tr("ターミナルを指定して移る…") },
   nextBlockedTerminal: { label: () => tr("承認待ちのターミナルに移る") },
   quickOpen: { label: () => tr("ファイルを指定して開く…"), needs: "pane" },
@@ -43,14 +45,13 @@ const SHORTCUT_COMMANDS: Partial<Record<Shortcut, { label: () => string; needs?:
   showChanges: { label: () => tr("左の一覧: 変更"), needs: "repo" },
   showSearch: { label: () => tr("左の一覧: 検索"), needs: "repo" },
   splitRight: { label: () => tr("区画を右に分ける"), needs: "pane" },
-  nextPane: { label: () => tr("次の区画"), needs: "pane" },
-  prevPane: { label: () => tr("前の区画"), needs: "pane" },
+  nextPane: { label: () => tr("次の区画"), needs: "panes" },
+  prevPane: { label: () => tr("前の区画"), needs: "panes" },
 };
 
 /**
  * メニューの項目をコマンドにする（区切り線は除く）。hint がキーの書き方なら、ショートカットとして右に出す。id は
- * まとまりと名前から作る（並びの添字にすると、一覧を開いている間に項目が増減したとき、選んだ行と別の操作を動かすため。
- * 同じ名前が並ぶときだけ何番目かを足す）
+ * まとまりと名前から作り、同じ名前が並ぶときだけ何番目かを足す（選んでいる行を見分けるのに使う）
  */
 function fromMenu(group: string, items: MenuItem[]): PaletteCommand[] {
   const keys = new Set(Object.values(SHORTCUT_KEYS));
@@ -81,7 +82,16 @@ function fromMenu(group: string, items: MenuItem[]): PaletteCommand[] {
 export function paletteCommands(ctx: PaletteContext): PaletteCommand[] {
   const { repos, workspaces } = ctx;
   const general = tr("操作");
-  const has = { pane: repos.focusedPane !== null, repo: repos.active !== null };
+  const pane = repos.focusedPane;
+  const tabs = pane ? repos.termsIn(pane).length + pane.docs.length : 0;
+  const has = {
+    pane: pane !== null,
+    repo: repos.active !== null,
+    // 閉じるもの（表に出しているタブ）・移る先があるか
+    tab: pane !== null && (pane.activeDocId !== null || pane.activeTermId !== null),
+    tabs: tabs > 1,
+    panes: repos.panes.length > 1,
+  };
   const commands: PaletteCommand[] = Object.entries(SHORTCUT_COMMANDS).map(([key, c]) => {
     const s = key as Shortcut;
     return {
@@ -100,7 +110,6 @@ export function paletteCommands(ctx: PaletteContext): PaletteCommand[] {
   if (ctx.branch && repo && item) {
     commands.push(...fromMenu(`worktree: ${worktreeLabel(repo, repo.selected)}`, worktreeMenuItems(ctx.branch, item)));
   }
-  const pane = repos.focusedPane;
   if (pane) commands.push(...fromMenu(tr("区画"), paneMenuItems(repos, pane)));
   commands.push(...fromMenu(tr("ワークスペース"), workspaceMenuItems(workspaces)));
 

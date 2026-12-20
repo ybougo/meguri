@@ -5,7 +5,7 @@
   import { filterCommands, type PaletteCommand } from "$lib/domain/commands";
 
   interface Props {
-    /** 開いたときの一覧（開いている間に変わったものは、動かす前に作り直す） */
+    /** 一覧を作る（開いたときに 1 度だけ） */
     commands: () => PaletteCommand[];
     /** 閉じる（選んだときは、動かす前に閉じる） */
     onclose: () => void;
@@ -24,14 +24,14 @@
   });
 
   /**
-   * 選んだコマンドを動かす。開いたときの一覧は古いことがある（裏で状態が変わる）ので、今の一覧で同じ id のものを
-   * 探し、押せなくなっていたら動かさない。確認やダイアログを出すものがあるので、一覧を閉じてから動かす
+   * 選んだコマンドを動かす（右クリックメニューと同じく、開いたときの項目のまま。壊す操作は、確かめたときの状態を
+   * 渡してバックエンドが照らし合わせる）。確認やダイアログを出すものがあるので、一覧を閉じてから動かす
    */
   function run(id: string | null) {
-    const current = id ? commands().find((c) => c.id === id) : undefined;
-    if (!current || current.disabled) return;
+    const picked = all.find((c) => c.id === id);
+    if (!picked || picked.disabled) return;
     onclose();
-    current.run();
+    picked.run();
   }
 
   async function onKey(e: KeyboardEvent) {
