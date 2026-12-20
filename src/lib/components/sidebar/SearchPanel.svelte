@@ -82,7 +82,7 @@
   import FileIcon from "$lib/components/common/FileIcon.svelte";
   import { searchText } from "$lib/ipc/files";
   import { eregToJs, highlightPattern, isSearchable, matchRanges, previewSegments } from "$lib/domain/search";
-  import { replacePattern } from "$lib/domain/replace";
+  import { replaceBlockers, replacePattern } from "$lib/domain/replace";
   import { joinPath, splitPath } from "$lib/domain/paths";
   import { onItemKey, type MenuItem } from "$lib/domain/menu";
   import type { FindQuery } from "$lib/domain/find";
@@ -172,6 +172,12 @@
    */
   const replaceWith = $derived(replacePattern(query));
   const noReplace = $derived(replaceWith === null);
+  /** 置き換えられない検索で、変える設定（「Aa をオンに」など） */
+  const blockers = $derived(
+    replaceBlockers(query)
+      .map((b) => (b === "case" ? tr("Aa をオンに") : b === "word" ? tr("ab をオフに") : tr(".* をオフに")))
+      .join("・"),
+  );
   const hitCount = $derived(
     view.groups.reduce((n, g) => n + (g.result?.files.reduce((m, f) => m + f.hits.length, 0) ?? 0), 0),
   );
@@ -322,51 +328,69 @@
 
 <div class="search">
   <div class="query">
-    <div class="field">
-      <input
-        bind:this={input}
-        bind:value={view.text}
-        onkeydown={onKey}
-        placeholder={tr("検索（Enter で探し直す）")}
-        spellcheck="false"
-        autocomplete="off"
-      />
-      {@render option(view.caseSensitive, "Aa", tr("大文字と小文字を区別する"), () => {
-        view.caseSensitive = !view.caseSensitive;
-      })}
-      {@render option(view.wholeWord, "ab", tr("単語単位で探す"), () => (view.wholeWord = !view.wholeWord))}
-      {@render option(view.regex, ".*", tr("正規表現（POSIX の拡張正規表現）"), () => (view.regex = !view.regex))}
-      {@render option(view.replaceOpen, "⇄", tr("置換の欄を出す"), () => (view.replaceOpen = !view.replaceOpen))}
-    </div>
-    {#if view.replaceOpen}
-      <div class="field replace">
-        <input
-          bind:value={view.replace}
-          placeholder={noReplace ? tr("この検索は置き換えられません（Aa をオンに）") : tr("置き換える文字")}
-          title={noReplace
-            ? tr(
-                "置き換えられるのは、正規表現でも単語単位でもなく、大文字と小文字を区別する（Aa をオンにした）検索だけです（検索と置換で一致する範囲が違うことがあるため）",
-              )
-            : ""}
-          spellcheck="false"
-          autocomplete="off"
-          onkeydown={(e) => {
-            if (e.key === "Enter" && e.ctrlKey && !e.isComposing) {
-              e.preventDefault();
-              void replace({ all: true });
-            }
-          }}
-        />
-        <button
-          class="opt"
-          title={tr("すべての結果を置き換える（Ctrl+Enter。確かめてから置き換えます）")}
-          disabled={hitCount === 0 || view.replacing || view.busy || noReplace}
-          onclick={() => void replace({ all: true })}
-        >
-          {tr("すべて置換")}
-        </button>
+    <!-- 置換の欄の開閉は、ファイル内の検索と同じく左端の ▸ / ▾ で -->
+    <div class="inputs">
+      <button
+        class="replace-toggle"
+        title={tr("置換")}
+        aria-label={tr("置換")}
+        aria-expanded={view.replaceOpen}
+        onclick={() => (view.replaceOpen = !view.replaceOpen)}
+      >
+        {view.replaceOpen ? "▾" : "▸"}
+      </button>
+      <div class="fields">
+        <div class="field">
+          <input
+            bind:this={input}
+            bind:value={view.text}
+            onkeydown={onKey}
+            placeholder={tr("検索（Enter で探し直す）")}
+            spellcheck="false"
+            autocomplete="off"
+          />
+          {@render option(view.caseSensitive, "Aa", tr("大文字と小文字を区別する"), () => {
+            view.caseSensitive = !view.caseSensitive;
+          })}
+          {@render option(view.wholeWord, "ab", tr("単語単位で探す"), () => (view.wholeWord = !view.wholeWord))}
+          {@render option(view.regex, ".*", tr("正規表現（POSIX の拡張正規表現）"), () => (view.regex = !view.regex))}
+        </div>
+        {#if view.replaceOpen}
+          <div class="field replace">
+            <input
+              bind:value={view.replace}
+              placeholder={tr("置き換える文字")}
+              aria-describedby={noReplace && blockers ? "replace-note" : undefined}
+              title={noReplace
+                ? tr(
+                    "置き換えられるのは、正規表現でも単語単位でもなく、大文字と小文字を区別する（Aa をオンにした）検索だけです（検索と置換で一致する範囲が違うことがあるため）",
+                  )
+                : ""}
+              spellcheck="false"
+              autocomplete="off"
+              onkeydown={(e) => {
+                if (e.key === "Enter" && e.ctrlKey && !e.isComposing) {
+                  e.preventDefault();
+                  void replace({ all: true });
+                }
+              }}
+            />
+            <button
+              class="opt"
+              title={tr("すべての結果を置き換える（Ctrl+Enter。確かめてから置き換えます）")}
+              disabled={hitCount === 0 || view.replacing || view.busy || noReplace}
+              onclick={() => void replace({ all: true })}
+            >
+              {tr("すべて置換")}
+            </button>
+          </div>
+          <!-- 置き換えられない理由は、欄の下に折り返して出す（狭い幅でも、文字を入れた後も読めるように） -->
+          {#if noReplace && blockers}
+            <p class="replace-note" id="replace-note">{tr("この検索は置き換えられません（{0}）", blockers)}</p>
+          {/if}
+        {/if}
       </div>
-    {/if}
+    </div>
     <div class="head">
       <span class="summary" class:busy={view.busy}>{summary()}</span>
       {#if multiRepo}
@@ -492,7 +516,38 @@
     min-height: 0;
   }
   .query {
-    padding: 0 8px 4px 10px;
+    padding: 0 8px 4px 2px;
+  }
+  .inputs {
+    display: flex;
+    gap: 2px;
+  }
+  .replace-note {
+    margin: 2px 0 0 4px;
+    color: var(--muted);
+    font-size: 11px;
+    overflow-wrap: anywhere;
+  }
+  /* 押しやすいよう、検索の欄と同じ高さで幅も取る */
+  .replace-toggle {
+    flex: none;
+    align-self: flex-start;
+    width: 22px;
+    height: 28px;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 15px;
+  }
+  .replace-toggle:hover {
+    background: var(--sidebar-hover);
+    color: var(--text);
+  }
+  .fields {
+    flex: 1;
+    min-width: 0;
   }
   .field {
     display: flex;
@@ -523,11 +578,13 @@
   .replace-one {
     flex: none;
     margin-left: auto;
-    padding: 0 4px;
+    padding: 0 6px;
     border: none;
+    border-radius: 4px;
     background: transparent;
     color: var(--muted);
-    font-size: 12px;
+    font-size: 14px;
+    line-height: 18px;
     opacity: 0;
   }
   /* 行にマウスを乗せたとき・行やボタンにフォーカスがあるときに出す（Tab で行からボタンに移れるように） */
@@ -537,7 +594,8 @@
   .hit:focus-within .replace-one {
     opacity: 1;
   }
-  .replace-one:hover {
+  .replace-one:hover:not(:disabled) {
+    background: var(--sidebar-hover);
     color: var(--accent);
   }
   .opt {
@@ -551,8 +609,20 @@
     font-size: 11px;
     line-height: 16px;
   }
-  .opt:hover {
+  .opt:hover:not(:disabled) {
     color: var(--text);
+  }
+  /* 押せないとき（置き換えられない検索・結果がないなど）は薄く出す（押しても何も起きないように見えないよう） */
+  .opt:disabled {
+    cursor: default;
+    opacity: 0.4;
+  }
+  .file:hover .replace-one:disabled,
+  .hit:hover .replace-one:disabled,
+  .file:focus-within .replace-one:disabled,
+  .hit:focus-within .replace-one:disabled {
+    cursor: default;
+    opacity: 0.4;
   }
   .opt.on {
     border-color: var(--accent);
@@ -660,8 +730,10 @@
     color: var(--muted);
     font-size: 10px;
   }
+  /* 狭い幅でも右端の数と置換のボタンが収まるよう、名前は残りの幅に合わせて省く */
   .name {
-    flex: none;
+    flex: 0 1 auto;
+    min-width: 0;
     max-width: 60%;
     overflow: hidden;
     font-size: 13px;

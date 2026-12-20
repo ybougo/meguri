@@ -1,5 +1,21 @@
 import type { SearchHit } from "$lib/ipc/bindings/SearchHit";
 
+/** 置き換えられない理由になる検索の設定（case は大文字と小文字を区別していない、word は単語単位、regex は正規表現） */
+export type ReplaceBlocker = "case" | "word" | "regex";
+
+/** 置き換えられるようにするために変える検索の設定（置き換えられれば空） */
+export function replaceBlockers(query: {
+  regex: boolean;
+  whole_word: boolean;
+  case_sensitive: boolean;
+}): ReplaceBlocker[] {
+  return [
+    ...(query.case_sensitive ? [] : (["case"] as const)),
+    ...(query.whole_word ? (["word"] as const) : []),
+    ...(query.regex ? (["regex"] as const) : []),
+  ];
+}
+
 /**
  * 置き換えに使う正規表現。検索（git grep・grep の文字どおりの検索）と同じ所に一致すると言えるものだけを作る: 大文字と
  * 小文字を区別する、文字どおりの、単語単位でない検索。それ以外は、一致する範囲が検索と違うことがある（大文字と小文字を
@@ -11,7 +27,7 @@ export function replacePattern(query: {
   whole_word: boolean;
   case_sensitive: boolean;
 }): RegExp | null {
-  if (!query.text || query.regex || query.whole_word || !query.case_sensitive) return null;
+  if (!query.text || replaceBlockers(query).length > 0) return null;
   return new RegExp(query.text.replace(/[.*+?^${}()|[\]\\/-]/g, "\\$&"), "g");
 }
 

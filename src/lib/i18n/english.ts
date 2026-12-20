@@ -512,7 +512,6 @@ export const english = {
   検索した後に書き換えられた: "was modified after the search",
   "長い行があり、検索したときと比べられない": "has long lines that cannot be compared with the search",
   置き換えるものがない: "has nothing to replace",
-  置換の欄を出す: "Show replace",
   置き換える文字: "Replace with",
   "すべての結果を置き換える（Ctrl+Enter。確かめてから置き換えます）":
     "Replace all results (Ctrl+Enter; asks before replacing)",
@@ -553,7 +552,10 @@ export const english = {
     "(3) If there are no instructions, remove the worktree with git worktree remove (it is detached, so do not delete any branch).",
   "置き換えられるのは、正規表現でも単語単位でもなく、大文字と小文字を区別する（Aa をオンにした）検索だけです（検索と置換で一致する範囲が違うことがあるため）":
     "Only searches that are neither regular-expression nor whole-word, and that match case (Aa on), can be replaced (search and replace may match different ranges)",
-  "この検索は置き換えられません（Aa をオンに）": "This search cannot be replaced (turn on Aa)",
+  "この検索は置き換えられません（{0}）": "This search cannot be replaced ({0})",
+  "Aa をオンに": "turn on Aa",
+  "ab をオフに": "turn off ab",
+  ".* をオフに": "turn off .*",
   "この worktree は detached なので、branch は消さないでください（片付けのスクリプトや手順に従うときも、branch を消すところは飛ばしてください）。":
     "This worktree is detached, so do not delete any branch (skip any branch deletion even when following a cleanup script or instructions).",
   "branch の名前を読めない worktree は、片付けを頼めません: {0}":

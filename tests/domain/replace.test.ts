@@ -1,9 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { replaceInText, replacePattern } from "$lib/domain/replace";
+import { replaceBlockers, replaceInText, replacePattern } from "$lib/domain/replace";
 
 const hit = (line: number, text: string, clipped = false) => ({ line, text, clipped });
 
 describe("全文検索の置換", () => {
+  it("置き換えられない検索では、変える設定を条件どおりに挙げる", () => {
+    const q = { text: "x", regex: false, whole_word: false, case_sensitive: true };
+    expect(replaceBlockers(q)).toEqual([]);
+    expect(replacePattern(q)).not.toBeNull();
+    // Aa がオンでも、正規表現・単語単位がオンなら、そちらをオフにするよう挙げる
+    expect(replaceBlockers({ ...q, regex: true, whole_word: true })).toEqual(["word", "regex"]);
+    expect(replaceBlockers({ ...q, case_sensitive: false })).toEqual(["case"]);
+    expect(replacePattern({ ...q, case_sensitive: false })).toBeNull();
+  });
+
   it("一致した行だけを文字どおりに置き換え、ほかの行と改行はそのまま残す", () => {
     const text = "foo bar\r\nfoo\nkeep foo\n";
     const r = replaceInText(text, [hit(1, "foo bar"), hit(2, "foo")], /foo/gu, "$1");
