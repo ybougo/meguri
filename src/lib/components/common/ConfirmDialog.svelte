@@ -30,12 +30,14 @@
 
 <!-- Esc（cancel）と、閉じたときに答えていなければキャンセルにする。close は後から届くので、その間に次の確認を
      出していたら（開き直していたら）それは答えない -->
-<!-- 押し続けた Enter・Space のキーリピートでは進めない（一覧の項目で Enter・Space を押して確認を出したとき、
-     読む前に進まないように。Space は keydown を止めると、離したときにボタンが押されない） -->
+<!-- ボタンの上で押し続けた Enter・Space のキーリピートでは進めない（一覧の項目で Enter・Space を押して確認を
+     出したとき、読む前に進まないように。Space は keydown を止めると、離したときにボタンが押されない）。
+     入力欄の中のキーリピートはそのまま -->
 <dialog
   bind:this={dialog}
   onclose={() => !dialog.open && answerConfirm(false)}
-  onkeydown={(e) => (e.key === "Enter" || e.key === " ") && e.repeat && e.preventDefault()}
+  onkeydown={(e) =>
+    (e.key === "Enter" || e.key === " ") && e.repeat && e.target instanceof HTMLButtonElement && e.preventDefault()}
   aria-labelledby="confirm-message"
 >
   {#if request}
@@ -52,13 +54,16 @@
           answerConfirm(true);
         }}
       >
+        {#if request.inputLabel}<label class="input-label" for="confirm-input">{request.inputLabel}</label>{/if}
         {#if request.multiline}
           <!-- Enter は改行。Ctrl+Enter で進める（IME の変換を確定する Enter では進めない） -->
           <textarea
             bind:this={inputEl}
             bind:value={request.input}
+            id="confirm-input"
             rows="4"
-            aria-labelledby="confirm-message"
+            placeholder={request.placeholder}
+            aria-labelledby={request.inputLabel ? undefined : "confirm-message"}
             onkeydown={(e) => {
               if (e.key === "Enter" && e.ctrlKey && !e.isComposing) {
                 e.preventDefault();
@@ -66,7 +71,13 @@
               }
             }}></textarea>
         {:else}
-          <input bind:this={inputEl} bind:value={request.input} aria-labelledby="confirm-message" />
+          <input
+            bind:this={inputEl}
+            bind:value={request.input}
+            id="confirm-input"
+            placeholder={request.placeholder}
+            aria-labelledby={request.inputLabel ? undefined : "confirm-message"}
+          />
         {/if}
       </form>
     {/if}
@@ -129,6 +140,16 @@
     line-height: 1.65;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+  .input-label {
+    display: block;
+    margin: -8px 0 6px;
+    font-size: 0.9em;
+    color: var(--muted);
+  }
+  .input-label + input,
+  .input-label + textarea {
+    margin-top: 0;
   }
   input,
   textarea {

@@ -7,6 +7,7 @@
   import type { AgentCli } from "$lib/domain/agent";
   import type { ChangesScope } from "$lib/domain/changes";
   import { stash, stashesOf, type BranchMenuContext } from "$lib/state/branchMenu";
+  import { askReview } from "$lib/state/agentRequests";
   import {
     baseName,
     currentWorktree,
@@ -185,6 +186,8 @@
       {onagentcli}
       onreveal={(path) => repos.reveal(repo.id, path, true)}
       onask={(files) => repos.askToResolve(repo.id, repo.selected, files, agentCli)}
+      onreview={(base, files) =>
+        void askReview(repos, { agentCli, setAgentCli: onagentcli }, repo.id, repo.selected, base, files)}
       onstash={current ? () => stash(ctx, current.path) : null}
       onpop={current && latestStash ? () => repos.stashPop(repo.id, current.path, latestStash) : null}
       popTitle={latestStash ? `${latestStash.subject}（${relativeTime(latestStash.time, now)}）` : ""}

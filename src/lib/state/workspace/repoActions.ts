@@ -3,7 +3,7 @@ import type { Change } from "$lib/ipc/files";
 import type { Location } from "$lib/ipc/folders";
 import type { GitOp, RepoStatus, Stash } from "$lib/ipc/git";
 import { paneIds } from "$lib/domain/layout";
-import { agentCommand, conflictPrompt, type AgentCli } from "$lib/domain/agent";
+import { agentCommand, codeReviewPrompt, conflictPrompt, type AgentCli } from "$lib/domain/agent";
 import { cleanupPrompt, worktreePrompt, type WorktreeRequest } from "$lib/domain/worktree";
 
 /** 片付けを頼む worktree（確かめたときのもの。頼む前に、今の状態と照らし合わせる） */
@@ -17,7 +17,7 @@ export interface CleanupTarget {
   distro: string;
   commonDir: string;
 }
-import { discardAllQuestion, discardQuestion } from "$lib/domain/changes";
+import { discardAllQuestion, discardQuestion, type DiffBase } from "$lib/domain/changes";
 import { askConfirm } from "$lib/state/confirm.svelte";
 import { errorLine } from "./labels";
 import { WorkspaceDocuments } from "./documents";
@@ -248,6 +248,17 @@ export abstract class WorkspaceRepoActions extends WorkspaceDocuments {
     const note = { path, text: tr("conflict の解決（{0} 件）", files.length), mode: "ifEmpty" } as const;
     if (!this.startAgent(repoId, path, cli, command, note)) return;
     this.notify(tr("{0} に conflict の解決を頼みました（{1} 件）", cli, files.length));
+  }
+
+  /**
+   * worktree の変更のレビューを AI に頼む。その worktree のターミナルを出している区画に新しいターミナルを開き、依頼文を
+   * 引数にして CLI を起動する（{@link askToResolve} と同じ）。base は既定のブランチとの分岐点（null なら HEAD との差）、
+   * refs は参考にするもの（設計の URL やファイルのパス。空なら付けない）。起動できたときだけ、頼んだことを知らせる
+   */
+  askToReview(repoId: number, path: string, base: DiffBase | null, refs: string, cli: AgentCli) {
+    if (!this.find(repoId)) return;
+    if (!this.startAgent(repoId, path, cli, agentCommand(cli, codeReviewPrompt(base, refs)))) return;
+    this.notify(tr("{0} に変更のレビューを頼みました", cli));
   }
 
   /**

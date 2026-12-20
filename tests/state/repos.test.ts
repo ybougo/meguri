@@ -1101,6 +1101,12 @@ describe("リポジトリと区画", () => {
     expect(repos.notice).toMatchObject({ error: false });
     expect(repos.group(repo, "/r")?.terms.at(-1)?.presetName).toBe("Claude Code");
 
+    // 変更のレビューも同じく、その worktree の新しいターミナルで CLI を起動する
+    repos.askToReview(repo.id, "/r", null, "docs/a.md", "opencode");
+    expect(repos.notice).toMatchObject({ error: false });
+    expect(repos.group(repo, "/r")?.terms.at(-1)?.presetName).toBe("OpenCode");
+    expect(repos.group(repo, "/r")?.terms.at(-1)?.command).toMatch(/; opencode --prompt "\$MEGURI_PROMPT"/);
+
     // 作成ダイアログを開いている間にメインのフォルダが消えた
     vi.mocked(backend.repoStatus).mockResolvedValue({ kind: "no_dir" });
     await repos.refresh(repo.id);

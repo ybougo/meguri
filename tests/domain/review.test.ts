@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { agentCliOf, fitsCommandLine, resumeCommand, reviewRequest, type LineRef } from "$lib/domain/agent";
+import {
+  agentCliOf,
+  codeReviewPrompt,
+  fitsCommandLine,
+  resumeCommand,
+  reviewRequest,
+  type LineRef,
+} from "$lib/domain/agent";
 
 vi.mock("$lib/i18n/i18n.svelte", () => ({
   tr: (s: string, ...v: unknown[]) => s.replace(/\{(\d+)\}/g, (_, i) => String(v[Number(i)])),
@@ -43,5 +50,25 @@ describe("ためた指示をまとめた依頼", () => {
     expect(fitsCommandLine("a".repeat(28_000))).toBe(true);
     expect(fitsCommandLine("a".repeat(28_001))).toBe(false);
     expect(fitsCommandLine('"'.repeat(14_001))).toBe(false);
+  });
+});
+
+describe("変更のレビューを頼む依頼文", () => {
+  it("HEAD との差なら、コミットしていない変更を書き換えずにレビューするよう頼む", () => {
+    const text = codeReviewPrompt(null);
+    expect(text).toContain("git diff HEAD");
+    expect(text).toContain("ファイルは書き換えず");
+    expect(text).toContain("重要度");
+    expect(text).not.toContain("参考にするもの");
+    expect(codeReviewPrompt(null, " docs/a.md https://x/y ")).toContain(
+      "先に読み、変更がそれに沿っているかも見てください）: docs/a.md https://x/y。",
+    );
+  });
+
+  it("分岐点との差なら、分岐点のコミットを渡し、ブランチ名は JSON の値にする", () => {
+    const rev = "f".repeat(40);
+    const text = codeReviewPrompt({ rev, label: 'origin/"main"' });
+    expect(text).toContain(`git diff ${rev}`);
+    expect(text).toContain(JSON.stringify({ branch: 'origin/"main"' }));
   });
 });

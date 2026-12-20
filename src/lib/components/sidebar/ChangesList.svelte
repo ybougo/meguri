@@ -55,6 +55,8 @@
     onagentcli: (cli: AgentCli) => void;
     /** conflict しているファイル（リポジトリのルートからのパス）の解決を AI に頼む */
     onask: (files: string[]) => void;
+    /** 出している変更のレビューを AI に頼む（base は分岐点。HEAD との差なら null。files は変更の数） */
+    onreview: (base: DiffBase | null, files: number) => void;
     /** 比べるもの（bind: で渡す。モードを切り替えても残すため） */
     scope: ChangesScope;
     /** リポジトリの設定の filter を止めて調べている（中身が同じでも変更ありと出ることがある） */
@@ -80,6 +82,7 @@
     agentCli,
     onagentcli,
     onask,
+    onreview,
     scope = $bindable(),
     filtersOff,
   }: Props = $props();
@@ -460,6 +463,14 @@
         {tr("すべて破棄")}
       </button>
     {/if}
+    <button
+      class="text"
+      title={tr("新しいターミナルで AI を起動し、出している変更のレビューを頼む（ファイルは書き換えない）")}
+      disabled={!changes || changes.length === 0 || (scope === "branch" && !base)}
+      onclick={() => changes && onreview(scope === "branch" ? base : null, changes.length)}
+    >
+      {tr("レビュー")}
+    </button>
     <button class="icon" title={tr("読み直す")} onclick={() => load()}>↻</button>
   </div>
   {#if conflicts.length > 0}

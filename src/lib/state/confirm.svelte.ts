@@ -14,6 +14,10 @@ export interface ConfirmRequest {
   input: string | null;
   /** 入力欄を複数行にする（Enter は改行。Ctrl+Enter か OK で進める） */
   multiline: boolean;
+  /** 入力欄の上に出す名前（本文とは別のものを書かせるとき）。なければ本文を入力欄の名前にする */
+  inputLabel: string | null;
+  /** 入力欄が空のときに出す例 */
+  placeholder: string;
   /** 進めるボタンを押せるようになるのを待っている（確認の前に調べることがあるとき。調べ終わるまで進められない） */
   waiting: boolean;
   /** 本文の下に一覧で出すもの（破棄するファイルなど）。空なら出さない */
@@ -46,6 +50,8 @@ export function askConfirm(
       danger: opts.danger ?? false,
       input: null,
       multiline: false,
+      inputLabel: null,
+      placeholder: "",
       waiting: opts.ready !== undefined,
       details: opts.details ?? [],
       choices: null,
@@ -81,6 +87,8 @@ export function askChoice<T extends string>(
       danger: opts.danger ?? false,
       input: null,
       multiline: false,
+      inputLabel: null,
+      placeholder: "",
       waiting: false,
       details: [],
       choices: { label: choices.label, options: [...choices.options], value: choices.initial },
@@ -112,12 +120,49 @@ export function askText(
       danger: false,
       input: initial,
       multiline: opts.multiline ?? false,
+      inputLabel: null,
+      placeholder: "",
       waiting: false,
       details: [],
       choices: null,
       resolve: (ok) => resolve(ok ? (request?.input ?? "") : null),
     };
     // 入力欄が書き換えるのは $state の中のもの（proxy）なので、そちらを読む
+    request = current;
+  });
+}
+
+/**
+ * 選択肢と入力欄のついた確認を出し、進めたら選んだものと入力した文字（キャンセルなら null）。入力欄は複数行で、
+ * initial を入れておく
+ */
+export function askChoiceText<T extends string>(
+  message: string,
+  choices: { label: string; options: readonly T[]; initial: T },
+  text: { label: string; initial: string; placeholder?: string },
+  opts: { ok?: string } = {},
+): Promise<{ choice: T; text: string } | null> {
+  current?.resolve(false);
+  return new Promise((resolve) => {
+    let request: ConfirmRequest | null = null;
+    current = {
+      message,
+      ok: opts.ok ?? "OK",
+      danger: false,
+      input: text.initial,
+      multiline: true,
+      inputLabel: text.label,
+      placeholder: text.placeholder ?? "",
+      waiting: false,
+      details: [],
+      choices: { label: choices.label, options: [...choices.options], value: choices.initial },
+      resolve: (ok) => {
+        const value = request?.choices?.value;
+        const choice = choices.options.find((o) => o === value);
+        resolve(ok && choice !== undefined ? { choice, text: request?.input ?? "" } : null);
+      },
+    };
+    // 選び直す・書き換えるのは $state の中のもの（proxy）なので、そちらを読む
     request = current;
   });
 }
