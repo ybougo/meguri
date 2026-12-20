@@ -33,6 +33,11 @@
 <dialog bind:this={dialog} onclose={() => !dialog.open && answerConfirm(false)} aria-labelledby="confirm-message">
   {#if request}
     <p id="confirm-message">{request.message}</p>
+    {#if request.details.length > 0}
+      <ul class="details">
+        {#each request.details as item, i (i)}<li>{item}</li>{/each}
+      </ul>
+    {/if}
     {#if request.input !== null}
       <form
         onsubmit={(e) => {
@@ -75,8 +80,15 @@
     {/if}
     <footer>
       <button bind:this={cancelButton} onclick={() => answerConfirm(false)}>{tr("キャンセル")}</button>
-      <button bind:this={okButton} class="ok" class:danger={request.danger} onclick={() => answerConfirm(true)}>
-        {request.ok}
+      <button
+        bind:this={okButton}
+        class="ok"
+        class:danger={request.danger}
+        disabled={request.waiting}
+        title={request.waiting ? tr("対象の状態を調べています") : undefined}
+        onclick={() => answerConfirm(true)}
+      >
+        {request.waiting ? tr("調べています…") : request.ok}
       </button>
     </footer>
   {/if}
@@ -120,6 +132,25 @@
   textarea {
     font: inherit;
     resize: vertical;
+  }
+  /* 一覧（破棄するファイルなど）。多いときは枠の中でスクロールする */
+  .details {
+    max-height: 160px;
+    margin: -8px 0 20px;
+    padding: 6px 10px;
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.6;
+    list-style: none;
+  }
+  /* 空白の数だけが違う名前も見分けられるよう、空白はそのまま出す */
+  .details li {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
   }
   .choices {
     display: flex;

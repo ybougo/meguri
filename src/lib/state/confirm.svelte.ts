@@ -14,6 +14,10 @@ export interface ConfirmRequest {
   input: string | null;
   /** 入力欄を複数行にする（Enter は改行。Ctrl+Enter か OK で進める） */
   multiline: boolean;
+  /** 進めるボタンを押せるようになるのを待っている（確認の前に調べることがあるとき。調べ終わるまで進められない） */
+  waiting: boolean;
+  /** 本文の下に一覧で出すもの（破棄するファイルなど）。空なら出さない */
+  details: string[];
   /** 選ばせるもの（頼む CLI など。label は欄の名前、value は選んでいるもの）。選ばせないなら null */
   choices: { label: string; options: string[]; value: string } | null;
   resolve: (ok: boolean) => void;
@@ -25,19 +29,40 @@ export function confirmRequest(): ConfirmRequest | null {
   return current;
 }
 
-/** 確認を出し、進めるなら true。前の確認が残っていれば、それはキャンセルにする */
-export function askConfirm(message: string, opts: { ok?: string; danger?: boolean } = {}): Promise<boolean> {
+/**
+ * 確認を出し、進めるなら true。前の確認が残っていれば、それはキャンセルにする。ready を渡すと、それが終わるまで進める
+ * ボタンを押せない（確認したときの状態を、確認を出している間に調べるとき。調べ終わる前に進めると、進めた後の変化まで
+ * 確認したものとして扱ってしまうため）。ready が失敗したら、この確認を閉じる（キャンセル）
+ */
+export function askConfirm(
+  message: string,
+  opts: { ok?: string; danger?: boolean; details?: string[]; ready?: Promise<unknown> } = {},
+): Promise<boolean> {
   current?.resolve(false);
   return new Promise((resolve) => {
-    current = {
+    const request: ConfirmRequest = {
       message,
       ok: opts.ok ?? "OK",
       danger: opts.danger ?? false,
       input: null,
       multiline: false,
+      waiting: opts.ready !== undefined,
+      details: opts.details ?? [],
       choices: null,
       resolve,
     };
+    current = request;
+    // 閉じる・押せるようにするのは、この確認がまだ出ているときだけ（後から出したほかの確認に触らない）
+    opts.ready?.then(
+      () => {
+        if (current?.resolve === resolve) current.waiting = false;
+      },
+      () => {
+        if (current?.resolve !== resolve) return;
+        current = null;
+        resolve(false);
+      },
+    );
   });
 }
 
@@ -56,6 +81,8 @@ export function askChoice<T extends string>(
       danger: opts.danger ?? false,
       input: null,
       multiline: false,
+      waiting: false,
+      details: [],
       choices: { label: choices.label, options: [...choices.options], value: choices.initial },
       resolve: (ok) => {
         const value = request?.choices?.value;
@@ -85,6 +112,8 @@ export function askText(
       danger: false,
       input: initial,
       multiline: opts.multiline ?? false,
+      waiting: false,
+      details: [],
       choices: null,
       resolve: (ok) => resolve(ok ? (request?.input ?? "") : null),
     };
@@ -95,6 +124,8 @@ export function askText(
 
 export function answerConfirm(ok: boolean) {
   const request = current;
+  // 調べ終わるまでは進められない（キャンセルはできる）
+  if (ok && request?.waiting) return;
   current = null;
   request?.resolve(ok);
 }

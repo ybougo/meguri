@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RepoStatus } from "$lib/ipc/git";
-import { answerConfirm, confirmRequest } from "$lib/state/confirm.svelte";
+import { answerConfirm, askConfirm, confirmRequest } from "$lib/state/confirm.svelte";
 import { drag } from "$lib/state/drag.svelte";
 import { HoverHold } from "$lib/state/hoverHold.svelte";
 import { closePanes } from "$lib/state/closing";
@@ -208,9 +208,78 @@ describe("リポジトリと区画", () => {
     expect(backend.gitPrepareDiscard).toHaveBeenCalledWith(null, "/a", change);
     expect(backend.gitDiscard).not.toHaveBeenCalled();
     repos.defaultDistro = "Debian";
+    await vi.waitFor(() => expect(confirmRequest()?.waiting).toBe(false));
     answerConfirm(true);
     expect(await pending).toBeNull();
     expect(backend.gitDiscard).toHaveBeenCalledWith(null, "/a", change, "snapshot");
+  });
+
+  it("複数のファイルは 1 回の確認でまとめて破棄し、状態が変わっていたファイルは飛ばして残りを続ける", async () => {
+    await repos.open({ distro: null, path: "/a" });
+    const [repo] = repos.list;
+    const base = { orig: null, staged: false, display_only: false, submodule: false } as const;
+    const changes = [
+      { ...base, path: "a.txt", kind: "M" },
+      { ...base, path: "sub", kind: "M", submodule: true },
+      { ...base, path: "b.txt", kind: "U" },
+      { ...base, path: "c.txt", kind: "A" },
+    ] as const;
+    vi.mocked(backend.gitPrepareDiscard).mockImplementation((_d, _w, c) => Promise.resolve(`snap:${c.path}`));
+    vi.mocked(backend.gitDiscard).mockImplementation((_d, _w, c) =>
+      c.path === "b.txt" ? Promise.reject(new Error("stale")) : Promise.resolve(),
+    );
+    const pending = repos.discardAll(repo.id, "/a", changes);
+    await vi.waitFor(() => expect(confirmRequest()).not.toBeNull());
+    // submodule は除き、確かめる前にすべての状態を調べておく
+    expect(confirmRequest()?.message).toMatch(/\b3\b/);
+    expect(confirmRequest()?.details).toEqual(["a.txt", "b.txt", "c.txt"]);
+    // 状態を調べ終わるまでは、破棄のボタンを押しても進まない
+    expect(confirmRequest()?.waiting).toBe(true);
+    answerConfirm(true);
+    expect(confirmRequest()).not.toBeNull();
+    await vi.waitFor(() => expect(confirmRequest()?.waiting).toBe(false));
+    expect(vi.mocked(backend.gitPrepareDiscard).mock.calls.map((c) => c[2].path)).toEqual(["a.txt", "b.txt", "c.txt"]);
+    answerConfirm(true);
+    const failed = await pending;
+    expect(vi.mocked(backend.gitDiscard).mock.calls.map((c) => [c[2].path, c[3]])).toEqual([
+      ["a.txt", "snap:a.txt"],
+      ["b.txt", "snap:b.txt"],
+      ["c.txt", "snap:c.txt"],
+    ]);
+    expect(failed).toContain("b.txt");
+    expect(repo.busy).toBe("");
+  });
+
+  it("破棄を取りやめた後に状態の調べが失敗しても、次に出した確認を閉じない", async () => {
+    await repos.open({ distro: null, path: "/a" });
+    const [repo] = repos.list;
+    const base = { orig: null, kind: "M", staged: false, display_only: false, submodule: false } as const;
+    let fail: (e: Error) => void = () => {};
+    vi.mocked(backend.gitPrepareDiscard).mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+    const pending = repos.discardAll(repo.id, "/a", [{ ...base, path: "a.txt" }]);
+    await vi.waitFor(() => expect(confirmRequest()).not.toBeNull());
+    answerConfirm(false);
+    const next = askConfirm("次の確認");
+    fail(new Error("gone"));
+    expect(await pending).toBeNull();
+    expect(confirmRequest()?.message).toBe("次の確認");
+    answerConfirm(false);
+    await next;
+    expect(backend.gitDiscard).not.toHaveBeenCalled();
+  });
+
+  it("まとめて破棄する前の状態を調べられなければ、確かめずに何も破棄しない", async () => {
+    await repos.open({ distro: null, path: "/a" });
+    const [repo] = repos.list;
+    const base = { orig: null, kind: "M", staged: false, display_only: false, submodule: false } as const;
+    vi.mocked(backend.gitPrepareDiscard).mockResolvedValueOnce("s").mockRejectedValueOnce(new Error("gone"));
+    const failed = await repos.discardAll(repo.id, "/a", [
+      { ...base, path: "a.txt" },
+      { ...base, path: "b.txt" },
+    ]);
+    expect(failed).toContain("gone");
+    expect(confirmRequest()).toBeNull();
+    expect(backend.gitDiscard).not.toHaveBeenCalled();
   });
 
   it("リポジトリを閉じると一緒に閉じるタブに、その区画にあるほかのリポジトリのタブも含める", async () => {

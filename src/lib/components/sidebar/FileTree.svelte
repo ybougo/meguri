@@ -25,7 +25,7 @@
   import { coalesce } from "$lib/state/poll.svelte";
   import { gitChanges, listDir, type Change, type DirEntry } from "$lib/ipc/files";
   import { changeKindLabel } from "$lib/domain/changes";
-  import { joinPath, relPath } from "$lib/domain/paths";
+  import { joinPath, keepPicked, relPath } from "$lib/domain/paths";
   import type { MenuItem } from "$lib/domain/menu";
 
   interface Props {
@@ -53,15 +53,25 @@
 
   const expanded = $derived(expandedOf(root));
 
+  /** 最後にクリック・右クリックした行（開かないフォルダや、右クリックしただけの行も、選んだことが分かるように） */
+  let picked = $state<string | null>(null);
+
   async function loadDir(dir: string) {
     if (inflight[dir]) return;
     inflight[dir] = true;
     if (!entries.has(dir)) entries.set(dir, "loading");
     try {
       const list = await listDir(distro, dir);
-      if (inflight[dir]) entries.set(dir, list);
+      if (inflight[dir]) {
+        entries.set(dir, list);
+        // 選んだ行か、そこへ至るフォルダが消えていたら（削除・名前の変更）、開いているファイルの行を選んだ行に戻す
+        picked = keepPicked(picked, dir, list);
+      }
     } catch (e) {
-      if (inflight[dir]) entries.set(dir, { error: String(e) });
+      if (inflight[dir]) {
+        entries.set(dir, { error: String(e) });
+        picked = keepPicked(picked, dir, null);
+      }
     } finally {
       delete inflight[dir];
     }
@@ -70,6 +80,8 @@
   function toggle(dir: string) {
     if (expanded.has(dir)) {
       expanded.delete(dir);
+      // 閉じたフォルダの中の行を選んでいたら、そのフォルダを選んだ行にする（見えない行を選んだままにしない）
+      if (picked?.startsWith(`${dir}/`)) picked = dir;
     } else {
       expanded.add(dir);
       void loadDir(dir);
@@ -132,6 +144,7 @@
     void root;
     untrack(() => {
       entries.clear();
+      picked = null;
       inflight = {};
       marks = new Map();
       lastJson = "";
@@ -151,6 +164,7 @@
   });
 
   function activate(path: string, dir: boolean) {
+    picked = path;
     if (dir) toggle(path);
     else onopen(path, true);
   }
@@ -185,16 +199,20 @@
         <div
           class="row"
           class:active={path === activePath}
+          class:picked={path === picked}
           role="treeitem"
           tabindex="0"
-          aria-selected={path === activePath}
+          aria-selected={path === (picked ?? activePath)}
           aria-expanded={e.dir ? expanded.has(path) : undefined}
           style:padding-left="{depth * 14 + 6}px"
           title={mark ? `${path}（${changeKindLabel(mark)}）` : path}
           onclick={() => activate(path, e.dir)}
           ondblclick={() => !e.dir && onopen(path, false)}
           onkeydown={(ev) => ev.key === "Enter" && (e.dir ? toggle(path) : onopen(path, false))}
-          oncontextmenu={(ev) => onmenu(ev, menuFor(path, e.dir))}
+          oncontextmenu={(ev) => {
+            picked = path;
+            onmenu(ev, menuFor(path, e.dir));
+          }}
         >
           <span class="chev" aria-hidden="true">{e.dir ? (expanded.has(path) ? "▾" : "▸") : ""}</span>
           <FileIcon name={e.name} dir={e.dir} open={e.dir && expanded.has(path)} />
@@ -271,6 +289,8 @@
     border-radius: 6px;
     cursor: pointer;
     white-space: nowrap;
+    /* ボタンとして押すものなので、ドラッグやダブルクリックで文字を選ばない（パスは右クリックの「コピー」で取る） */
+    user-select: none;
   }
   .row:hover {
     background: var(--sidebar-hover);
@@ -278,6 +298,16 @@
   .row.active {
     background: var(--panel);
     box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .row.picked {
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+  }
+  /* フォーカスの枠はブラウザの既定（白い太い枠）を使わず、選んだ色の付いていない行だけ細い線で囲む */
+  .row:focus {
+    outline: none;
+  }
+  .row:focus-visible:not(.picked) {
+    box-shadow: inset 0 0 0 1px var(--accent);
   }
   .chev {
     flex: none;

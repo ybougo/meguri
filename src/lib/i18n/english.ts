@@ -266,6 +266,18 @@ export const english = {
   "追加した「{0}」を破棄しますか？\nファイルが消え（git rm -f）、元に戻せません。":
     'Discard the added file "{0}"?\nThe file will be deleted via git rm -f. This cannot be undone.',
   "untracked の「{0}」を削除しますか？\n元に戻せません。": 'Delete the untracked file "{0}"?\nThis cannot be undone.',
+  "選んだ {0} 件のファイルの変更を破棄しますか？": "Discard the changes to the {0} selected files?",
+  "一覧のすべて（{0} 件）のファイルの変更を破棄しますか？": "Discard the changes to all {0} files in the list?",
+  "（untracked は削除し、追加したものは git rm -f で消します）\ngit add したものも含めて消え、元に戻せません。":
+    " (Untracked files are deleted, and added files are removed with git rm -f)\nStaged changes are lost too. This cannot be undone.",
+  "選んだ {0} 件の変更を破棄…": "Discard changes to {0} selected files…",
+  "一覧のすべての変更を破棄する（確かめてから。conflict と submodule は除く）":
+    "Discard all changes in the list (after confirming; conflicts and submodules are skipped)",
+  すべて破棄: "Discard all",
+  対象の状態を調べています: "Checking the current state of the targets",
+  "調べています…": "Checking…",
+  "{0}（{1}/{2}）": "{0} ({1}/{2})",
+  "{0} 件を破棄できません。": "Could not discard {0} files. ",
   "ターミナル {0}": "Terminal {0}",
   削除しました: "Deleted",
   変更を破棄しました: "Changes discarded",

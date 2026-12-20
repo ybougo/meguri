@@ -17,11 +17,28 @@ export interface CleanupTarget {
   distro: string;
   commonDir: string;
 }
-import { discardQuestion } from "$lib/domain/changes";
+import { discardAllQuestion, discardQuestion } from "$lib/domain/changes";
 import { askConfirm } from "$lib/state/confirm.svelte";
 import { errorLine } from "./labels";
 import { WorkspaceDocuments } from "./documents";
 import { repoRoots } from "./status";
+
+/** 破棄する前に状態を調べるとき、同時に動かす WSL のコマンドの数（多くのファイルでも待たせず、wsl.exe を開きすぎない） */
+const PREPARE_LIMIT = 8;
+
+/** items を limit 個ずつ並べて f に通し、順番どおりの結果を返す（1 つでも失敗したら失敗） */
+async function mapLimit<T, R>(items: readonly T[], limit: number, f: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await f(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
 
 /** リポジトリを開く・閉じる、git の操作（pull・reset・切り替え・stash・破棄など） */
 export abstract class WorkspaceRepoActions extends WorkspaceDocuments {
@@ -116,36 +133,94 @@ export abstract class WorkspaceRepoActions extends WorkspaceDocuments {
    * 対象の状態を調べて確認し、変更を破棄して HEAD のときに戻す。その変更の差分のタブは閉じる。
    * 成功したら null、失敗したら理由の 1 行
    */
-  async discard(repoId: number, worktree: string, change: Change): Promise<string | null> {
+  discard(repoId: number, worktree: string, change: Change): Promise<string | null> {
+    return this.discardAll(repoId, worktree, [change]);
+  }
+
+  /**
+   * 複数のファイルの変更を、1 回の確認でまとめて破棄する（破棄できないもの（conflict・submodule など）は除く）。
+   * 確認の前に、すべてのファイルの状態を調べておき、破棄するときにファイルごとに今の状態と照らし合わせる（変わって
+   * いたものは破棄せず、残りは続ける）。破棄したファイルの差分のタブは閉じる。すべて破棄できたら null、できなかった
+   * ものがあれば理由の 1 行
+   */
+  async discardAll(
+    repoId: number,
+    worktree: string,
+    changes: readonly Change[],
+    /** 一覧のすべてを破棄する（確認の文を「一覧のすべて」にする） */
+    all = false,
+  ): Promise<string | null> {
     const repo = this.find(repoId);
-    const message = discardQuestion(change);
-    if (!repo || repo.busy || !message) return null;
-    const label = tr(change.kind === "U" ? "削除" : "破棄");
+    const targets = changes.filter((c) => discardQuestion(c) !== null);
+    const question = discardAllQuestion(targets, all);
+    if (!repo || repo.busy || !question) return null;
+    const label = tr(targets.every((c) => c.kind === "U") ? "削除" : "破棄");
+    // 変更の一覧と同じディストリビューション（null は WSL の既定）。確認の前後で変えない
+    const distro = repo.distro ?? null;
+    // 確認はすぐに出し、出している間に対象の状態を調べて覚える（ファイルごとに WSL のコマンドを動かすので、調べ終わる
+    // まで待つと、多いときに確認がなかなか出ない）。調べ終わるまで破棄のボタンは押せない（押した後の変化まで確認した
+    // ものとして扱わないように）。調べられなければ確認を閉じ、何も破棄しない。取りやめたら残りは調べない
+    let stopped = false;
+    const prepared = mapLimit(targets, PREPARE_LIMIT, (c) => {
+      if (stopped) return Promise.reject(new Error("canceled"));
+      return this.backend.gitPrepareDiscard(distro, worktree, c);
+    });
+    // 答える前に調べられなかったこと（確認はそれで閉じる）。答えた後の失敗は、取りやめた後のものなので知らせない
+    let answered = false;
+    let failure: unknown = null;
+    prepared.catch((e: unknown) => {
+      if (!answered) failure = e ?? new Error("failed");
+    });
+    const ok = await askConfirm(question.message, {
+      ok: label,
+      danger: true,
+      details: question.files,
+      ready: prepared,
+    });
+    answered = true;
+    if (!ok) {
+      stopped = true;
+      if (failure === null) return null;
+      this.notifyError(tr("破棄できません"), failure);
+      return tr("破棄できません: {0}", errorLine(failure));
+    }
+    const snapshots = await prepared;
+    if (this.find(repoId) !== repo || repo.busy) return null;
+    repo.busy = label;
+    const done = new Set<string>();
+    let failed: { path: string; error: unknown } | null = null;
+    let failures = 0;
     try {
-      // 変更の一覧と同じディストリビューション（null は WSL の既定）。確認の前後で変えない
-      const distro = repo.distro ?? null;
-      const snapshot = await this.backend.gitPrepareDiscard(distro, worktree, change);
-      if (this.find(repoId) !== repo) return null;
-      if (!(await askConfirm(message, { ok: label, danger: true }))) return null;
-      if (this.find(repoId) !== repo || repo.busy) return null;
-      repo.busy = label;
-      await this.backend.gitDiscard(distro, worktree, change, snapshot);
-      this.notify(`${change.kind === "U" ? tr("削除しました") : tr("変更を破棄しました")}: ${change.path}`);
-      for (const pane of [...this.panes]) {
-        for (const d of [...pane.docs]) {
-          if (d.kind === "diff" && d.repoId === repoId && d.worktree === worktree && d.path === change.path) {
-            this.closeDoc(d.id);
-          }
+      for (const [i, c] of targets.entries()) {
+        // 多いときは時間がかかるので、ステータスバーに進み具合を出す
+        if (targets.length > 1) repo.busy = tr("{0}（{1}/{2}）", label, i + 1, targets.length);
+        try {
+          await this.backend.gitDiscard(distro, worktree, c, snapshots[i]);
+          done.add(c.path);
+        } catch (e) {
+          failures += 1;
+          failed ??= { path: c.path, error: e };
         }
       }
-      void this.refresh(repoId);
-      return null;
-    } catch (e) {
-      this.notifyError(tr("破棄できません"), e);
-      return tr("破棄できません: {0}", errorLine(e));
     } finally {
-      if (repo.busy === label) repo.busy = "";
+      repo.busy = "";
     }
+    for (const pane of [...this.panes]) {
+      for (const d of [...pane.docs]) {
+        if (d.kind === "diff" && d.repoId === repoId && d.worktree === worktree && done.has(d.path)) {
+          this.closeDoc(d.id);
+        }
+      }
+    }
+    if (done.size > 0) void this.refresh(repoId);
+    if (failed) {
+      const what = targets.length === 1 ? "" : tr("{0} 件を破棄できません。", failures);
+      this.notifyError(`${what}${tr("破棄できません")}: ${failed.path}`, failed.error);
+      return `${what}${tr("破棄できません: {0}", `${failed.path}: ${errorLine(failed.error)}`)}`;
+    }
+    const doneText = targets.length === 1 ? targets[0].path : tr("{0} 件", targets.length);
+    this.notify(`${label === tr("削除") ? tr("削除しました") : tr("変更を破棄しました")}: ${doneText}`);
+    return null;
   }
 
   /** アプリで最後に pop した stash（リポジトリと worktree ごと）。conflict したら git が残すので、AI への依頼文に使う（描き直しには使わない） */

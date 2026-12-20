@@ -7,7 +7,14 @@
   import { AGENT_CLIS, type AgentCli } from "$lib/domain/agent";
   import { fileMtime, gitBranchChanges, gitChanges, type Change } from "$lib/ipc/files";
   import type { Reviews, ViewedMark } from "$lib/state/repos.svelte";
-  import { changeKindLabel, discardQuestion, type ChangesScope, type DiffBase } from "$lib/domain/changes";
+  import {
+    changeKindLabel,
+    discardAllQuestion,
+    discardQuestion,
+    type ChangesScope,
+    type DiffBase,
+  } from "$lib/domain/changes";
+  import { clickSelect, NO_SELECTION, pruneSelection, selectAll, type ListSelection } from "$lib/domain/listSelection";
   import { joinPath, splitPath } from "$lib/domain/paths";
   import type { MenuItem } from "$lib/domain/menu";
 
@@ -29,8 +36,8 @@
      */
     ondiff: (change: Change, preview: boolean, base: DiffBase | null) => void;
     onopen: (path: string) => void;
-    /** 対象を確認して変更を破棄する。失敗したら理由の 1 行を返す */
-    ondiscard: (change: Change) => Promise<string | null>;
+    /** 対象を確認して変更を破棄する（複数なら 1 回の確認でまとめて）。失敗したら理由の 1 行を返す */
+    ondiscard: (changes: Change[], all: boolean) => Promise<string | null>;
     oncopy: (text: string, what: string) => void;
     /** エクスプローラーでファイルを選んだ状態にする */
     onreveal: (path: string) => void;
@@ -84,6 +91,11 @@
   }
 
   let changes = $state<Change[] | null>(null);
+  /** 選んでいるファイル（リポジトリのルートからのパス。Shift・Ctrl+クリックと Ctrl+A で複数選び、まとめて破棄する） */
+  let selection = $state<ListSelection>(NO_SELECTION);
+  const selected = $derived(new Set(selection.keys));
+  /** 一覧に出している順のパス */
+  const order = $derived((changes ?? []).map((c) => c.path));
   /** conflict しているファイル（リポジトリのルートからのパス） */
   /**
    * HEAD との差（今の git の状態）。stash できるか・conflict があるかは、表示している比べるものによらずこれで決める
@@ -138,6 +150,10 @@
       if (json !== lastJson || changes === null) {
         lastJson = json;
         changes = list;
+        selection = pruneSelection(
+          list.map((c) => c.path),
+          selection,
+        );
       }
       error = "";
       await refreshViewed(shown, list, markedBefore);
@@ -154,6 +170,7 @@
     void gitDistro;
     untrack(() => {
       changes = null;
+      selection = NO_SELECTION;
       headChanges = null;
       base = null;
       noBase = false;
@@ -229,6 +246,7 @@
     const i = openable.findIndex((c) => c.path === activePath);
     const n = openable.length;
     const next = i < 0 ? (e.shiftKey ? n - 1 : 0) : (i + (e.shiftKey ? -1 : 1) + n) % n;
+    selection = { keys: [openable[next].path], anchor: openable[next].path };
     openDiff(openable[next], true);
   }
 
@@ -295,16 +313,86 @@
         danger: true,
         disabled: busy || discardQuestion(c) === null,
         action: () => {
-          if (root === openedRoot && gitDistro === openedDistro && scope === "head") void discard(c);
+          if (root === openedRoot && gitDistro === openedDistro && scope === "head") void discard([c]);
         },
       },
     ];
   }
 
-  async function discard(c: Change) {
+  /** 選んでいる複数のファイルのメニュー */
+  function menuForSelected(list: Change[]): MenuItem[] {
+    const openedRoot = root;
+    const openedDistro = gitDistro;
+    const discardable = list.filter((c) => discardQuestion(c) !== null).length;
+    return [
+      {
+        label: tr("パスをコピー"),
+        action: () => oncopy(list.map((c) => joinPath(root, c.path)).join("\n"), tr("パス")),
+      },
+      {
+        label: tr("相対パスをコピー"),
+        action: () => oncopy(list.map((c) => c.path).join("\n"), tr("相対パス")),
+      },
+      // 破棄は HEAD に戻す操作なので、ブランチの変更では出さない
+      ...(scope === "branch"
+        ? []
+        : [
+            "separator" as const,
+            {
+              label: tr("選んだ {0} 件の変更を破棄…", discardable),
+              danger: true,
+              disabled: busy || discardAllQuestion(list) === null,
+              action: () => {
+                if (root === openedRoot && gitDistro === openedDistro && scope === "head") void discard(list);
+              },
+            },
+          ]),
+    ];
+  }
+
+  /** 選んでいるファイル（一覧の順） */
+  function selectedChanges(): Change[] {
+    return (changes ?? []).filter((c) => selected.has(c.path));
+  }
+
+  /** all なら一覧のすべてを破棄する（「すべて破棄」。確認の文が変わる） */
+  async function discard(list: Change[], all = false) {
     failure = "";
-    failure = (await ondiscard(c)) ?? "";
+    failure = (await ondiscard(list, all)) ?? "";
     await load();
+  }
+
+  /** 一覧の上のキー: Ctrl+A ですべて選ぶ、Delete で選んだものを破棄する、Esc で選ぶのをやめる */
+  function onListKey(e: KeyboardEvent) {
+    if (e.key.toLowerCase() === "a" && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+      e.preventDefault();
+      selection = selectAll(order, selection);
+    } else if (e.key === "Delete" && !e.ctrlKey && !e.altKey && !e.shiftKey && scope === "head" && !busy) {
+      const list = selectedChanges();
+      if (list.length === 0 || discardAllQuestion(list) === null) return;
+      e.preventDefault();
+      void discard(list);
+    } else if (e.key === "Escape" && selection.keys.length > 1) {
+      e.preventDefault();
+      selection = NO_SELECTION;
+    }
+  }
+
+  function onRowClick(e: MouseEvent, c: Change) {
+    const mods = { shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey };
+    selection = clickSelect(order, selection, c.path, mods);
+    // 足す・範囲で選ぶときは、差分を開かない
+    if (!mods.shift && !mods.ctrl) openDiff(c, true);
+  }
+
+  function onRowMenu(e: MouseEvent | KeyboardEvent, c: Change) {
+    if (selected.has(c.path) && selection.keys.length > 1) {
+      onmenu(e, menuForSelected(selectedChanges()));
+      return;
+    }
+    selection = { keys: [c.path], anchor: c.path };
+    if (c.display_only) e.preventDefault();
+    else onmenu(e, menuFor(c));
   }
 </script>
 
@@ -360,6 +448,18 @@
         pop
       </button>
     {/if}
+    <!-- 破棄は HEAD に戻す操作なので、HEAD との差を出しているときだけ -->
+    {#if scope === "head" && changes && changes.length > 0}
+      {@const all = changes}
+      <button
+        class="text danger"
+        title={tr("一覧のすべての変更を破棄する（確かめてから。conflict と submodule は除く）")}
+        disabled={busy || discardAllQuestion(all) === null}
+        onclick={() => void discard(all, true)}
+      >
+        {tr("すべて破棄")}
+      </button>
+    {/if}
     <button class="icon" title={tr("読み直す")} onclick={() => load()}>↻</button>
   </div>
   {#if conflicts.length > 0}
@@ -397,7 +497,8 @@
   {/if}
   {#if failure}<p class="error" title={failure}>{failure}</p>{/if}
   {#if error}<p class="error" title={error}>{error}</p>{/if}
-  <ul>
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+  <ul onkeydown={onListKey}>
     {#if changes === null}
       <li class="none">{tr("読み込み中…")}</li>
     {:else if changes.length === 0}
@@ -411,17 +512,15 @@
           class="row"
           class:active={c.path === activePath}
           class:viewed
+          class:selected={selected.has(c.path)}
           role="button"
           tabindex="0"
           class:inert={c.display_only || c.submodule}
           title={rowTitle(c)}
-          onclick={() => openDiff(c, true)}
-          ondblclick={() => openDiff(c, false)}
+          onclick={(e) => onRowClick(e, c)}
+          ondblclick={(e) => !e.shiftKey && !e.ctrlKey && !e.metaKey && openDiff(c, false)}
           onkeydown={(e) => e.key === "Enter" && openDiff(c, false)}
-          oncontextmenu={(e) => {
-            if (c.display_only) e.preventDefault();
-            else onmenu(e, menuFor(c));
-          }}
+          oncontextmenu={(e) => onRowMenu(e, c)}
         >
           <FileIcon {name} />
           <span class="name" class:deleted={c.kind === "D"}>{name}</span>
@@ -580,6 +679,9 @@
     font-size: 11px;
     line-height: 16px;
   }
+  .text.danger:not(:disabled) {
+    color: var(--danger);
+  }
   .text:hover:not(:disabled) {
     background: var(--sidebar-hover);
   }
@@ -612,6 +714,8 @@
     border-radius: 6px;
     cursor: pointer;
     white-space: nowrap;
+    /* Shift・Ctrl+クリックで複数のファイルを選ぶので、文字を選ばない（パスは右クリックの「コピー」で取る） */
+    user-select: none;
   }
   .row:hover {
     background: var(--sidebar-hover);
@@ -619,6 +723,22 @@
   .row.active {
     background: var(--panel);
     box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .row.selected {
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+  }
+  /*
+   * フォーカスの枠はブラウザの既定（白い太い枠）を使わない（Shift を押しながらのクリックはキー操作とみなされて枠が出る
+   * ため）。キーで移ったときに分かるよう、選んでいない行は細い線で囲み、選んだ色の付いた行は左端に線を引く
+   */
+  .row:focus {
+    outline: none;
+  }
+  .row:focus-visible:not(.selected) {
+    box-shadow: inset 0 0 0 1px var(--accent);
+  }
+  .row.selected:focus-visible {
+    box-shadow: inset 3px 0 0 var(--accent);
   }
   .name {
     flex: none;

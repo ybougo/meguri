@@ -64,3 +64,24 @@ export function discardQuestion(change: Change): string | null {
       return null;
   }
 }
+
+/**
+ * 複数のファイルの破棄の確認（1 つなら discardQuestion の文だけ）。files は確認に一覧で出すファイルの名前。all なら
+ * 一覧のすべてを破棄する（「すべて破棄」）、そうでなければ選んだものを破棄する。破棄できないものは除いて数える。
+ * 破棄できるものがなければ null
+ */
+export function discardAllQuestion(
+  changes: readonly Change[],
+  all = false,
+): { message: string; files: string[] } | null {
+  const targets = changes.filter((c) => discardQuestion(c) !== null);
+  if (targets.length === 0) return null;
+  if (targets.length === 1 && !all) return { message: discardQuestion(targets[0]) ?? "", files: [] };
+  const head = all
+    ? tr("一覧のすべて（{0} 件）のファイルの変更を破棄しますか？", targets.length)
+    : tr("選んだ {0} 件のファイルの変更を破棄しますか？", targets.length);
+  return {
+    message: `${head}${tr("（untracked は削除し、追加したものは git rm -f で消します）\ngit add したものも含めて消え、元に戻せません。")}`,
+    files: targets.map((c) => (c.orig ? `${c.orig} → ${c.path}` : c.path)),
+  };
+}

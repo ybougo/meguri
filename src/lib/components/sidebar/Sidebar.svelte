@@ -178,7 +178,7 @@
         : null}
       ondiff={(c, preview, base) => repos.openDiff(repo.selected, c, preview, base)}
       onopen={(path) => repos.openFile(path, null, false, repo.id)}
-      ondiscard={(c) => repos.discard(repo.id, repo.selected, c)}
+      ondiscard={(list, all) => repos.discardAll(repo.id, repo.selected, list, all)}
       filtersOff={current?.filters_off ?? false}
       busy={!!repo.busy}
       {agentCli}
