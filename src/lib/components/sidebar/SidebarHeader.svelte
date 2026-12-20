@@ -39,8 +39,9 @@
 <header>
   <div class="modes" role="tablist">
     {#if isGit}
-      {@render tab("branch", mode === "branch", "branch")}
-      {@render tab("worktree", mode === "worktree", "worktree")}
+      <!-- 単独の見出しなので、git の用語も先頭を大文字にする（文の中では小文字のまま） -->
+      {@render tab("branch", mode === "branch", "Branch")}
+      {@render tab("worktree", mode === "worktree", "Worktree")}
       {@render tab("files", mode === "files", tr("ファイル"), tr("ファイル（Ctrl+Shift+E）"))}
       {@render tab("changes", mode === "changes", tr("変更"), tr("変更（Ctrl+Shift+G）"), dirty)}
     {:else}

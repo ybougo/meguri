@@ -418,7 +418,7 @@
         title={tr("既定のブランチとの分岐点からの差（このブランチでコミットしたものと、コミットしていない変更）")}
         onclick={() => (scope = "branch")}
       >
-        {tr("ブランチ")}
+        Branch
       </button>
     </div>
     {#if scope === "head"}

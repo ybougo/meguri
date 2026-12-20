@@ -314,7 +314,6 @@ export const english = {
   "HEAD との差（コミットしていない変更。untracked を含む）": "Changes from HEAD (uncommitted, including untracked)",
   "既定のブランチとの分岐点からの差（このブランチでコミットしたものと、コミットしていない変更）":
     "Changes since the merge base with the default branch (commits on this branch and uncommitted changes)",
-  ブランチ: "Branch",
   "{0} との分岐点 {1} から": "Since merge base {1} with {0}",
   "origin/HEAD・origin/main・main などを探しました": "Looked for origin/HEAD, origin/main, main and others",
   比べるブランチが見つかりません: "No branch to compare with",
@@ -436,9 +435,9 @@ export const english = {
   "worktree が一覧にないので、メモを保存できません: {0}":
     "Unable to save the note because the worktree is no longer listed: {0}",
   落としたファイルのパスを直せません: "Unable to convert the dropped file paths",
+  "貼れないパスがあるので、貼りませんでした（{0} 個）: {1}": "Some paths were not pasted ({0}): {1}",
   "{0} は WSL にマウントされていないので、貼りませんでした（{1} 個）。WSL で sudo mkdir -p /mnt/{2} && sudo mount -t drvfs {3} /mnt/{2} を動かすと貼れることがあります":
     "{0} is not mounted in WSL, so the paths were not pasted ({1}). Running sudo mkdir -p /mnt/{2} && sudo mount -t drvfs {3} /mnt/{2} in WSL may make them pasteable",
-  "貼れないパスがあるので、貼りませんでした（{0} 個）: {1}": "Some paths were not pasted ({0}): {1}",
   "このターミナルから読める場所に直せないパスは貼りません（ほかのディストリビューション・ネットワーク共有・マウントしていないドライブのファイル、改行を含むパス、ターミナルがまだ開いていないとき）:\n{0}":
     "Paths that cannot be converted to a location this terminal can read are not pasted (files in other distributions, on network shares or unmounted drives, paths with line breaks, or a terminal that has not started yet):\n{0}",
   "落とした先のターミナルが表に出ていないので、貼りませんでした":
