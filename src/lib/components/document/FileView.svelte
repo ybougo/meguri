@@ -44,8 +44,8 @@
     oncopy: (text: string, what: string) => void;
     /** 保存していない変更があるかが変わった */
     ondirty: (dirty: boolean) => void;
-    /** 保存した（変更の一覧や差分を、定期的な取り直しを待たずに読み直すため） */
-    onsaved?: () => void;
+    /** 保存した（変更の一覧や差分を、定期的な取り直しを待たずに読み直すため）。written は書き込んだパス（リンクならリンク先） */
+    onsaved?: (written: string) => void;
     /** シンボリックリンクをたどって開いたときのリンク先（たどっていなければ null） */
     onreal?: (real: string | null) => void;
     /** 画面に出ているか。出ている間だけ、ほかで書き換えられていないかを見に行く */
@@ -301,7 +301,7 @@
       conflict = false;
       error = "";
       note = tr("保存しました {0}", new Date().toLocaleTimeString());
-      onsaved?.();
+      onsaved?.(real ?? path);
     } catch (e) {
       if (closed) return;
       if (isAppError(e, "conflict")) conflict = true;

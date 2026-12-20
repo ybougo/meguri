@@ -109,7 +109,7 @@
           active={rect != null}
           oncopy={(text, what) => void repos.copy(text, what)}
           ondirty={(dirty) => repos.setDocDirty(d.id, dirty)}
-          onsaved={() => repos.markSaved(d.repoId, d.path)}
+          onsaved={(written) => repos.markSaved(d.repoId, written)}
           onreal={(real) => repos.setDocReal(d.id, real)}
         />
       {:else}
