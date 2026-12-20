@@ -20,6 +20,8 @@
   import type { MenuItem } from "$lib/domain/menu";
 
   interface Props {
+    /** アプリのエディタで保存した回数（増えたら、定期的な取り直しを待たずに読み直す） */
+    savedTick?: number;
     /** 見終わったファイルの印（worktree ごと） */
     reviews: Reviews;
     repoId: number;
@@ -66,6 +68,7 @@
     filtersOff: boolean;
   }
   let {
+    savedTick = 0,
     reviews,
     repoId,
     distro,
@@ -184,6 +187,15 @@
       failure = "";
       void load();
     });
+  });
+
+  // アプリで保存したら、定期的な取り直しを待たずに読み直す
+  let seenTick = untrack(() => savedTick);
+  $effect(() => {
+    const tick = savedTick;
+    if (tick === seenTick) return;
+    seenTick = tick;
+    untrack(() => void load());
   });
 
   onMount(() => {

@@ -44,6 +44,8 @@
     oncopy: (text: string, what: string) => void;
     /** 保存していない変更があるかが変わった */
     ondirty: (dirty: boolean) => void;
+    /** 保存した（変更の一覧や差分を、定期的な取り直しを待たずに読み直すため） */
+    onsaved?: () => void;
     /** シンボリックリンクをたどって開いたときのリンク先（たどっていなければ null） */
     onreal?: (real: string | null) => void;
     /** 画面に出ているか。出ている間だけ、ほかで書き換えられていないかを見に行く */
@@ -73,6 +75,7 @@
     onfilefind,
     oncopy,
     ondirty,
+    onsaved,
     onreal,
     active,
     head,
@@ -298,6 +301,7 @@
       conflict = false;
       error = "";
       note = tr("保存しました {0}", new Date().toLocaleTimeString());
+      onsaved?.();
     } catch (e) {
       if (closed) return;
       if (isAppError(e, "conflict")) conflict = true;

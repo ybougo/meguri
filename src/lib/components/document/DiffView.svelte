@@ -27,6 +27,8 @@
   import { joinPath } from "$lib/domain/paths";
 
   interface Props {
+    /** アプリのエディタで保存した回数（増えたら、定期的な取り直しを待たずに読み直す） */
+    savedTick?: number;
     /** UNC で読むので、既定のディストリビューションでも名前を渡す */
     distro: string;
     /** git を動かすディストリビューション（null なら既定） */
@@ -58,6 +60,7 @@
     onqueue?: (ref: LineRef, comment: string) => void;
   }
   let {
+    savedTick = 0,
     distro,
     gitDistro,
     worktree,
@@ -248,6 +251,15 @@
       if (shown !== undefined && key !== shown) void load();
       shown = key;
     });
+  });
+
+  // アプリで保存したら、定期的な取り直しを待たずに読み直す
+  let seenTick = untrack(() => savedTick);
+  $effect(() => {
+    const tick = savedTick;
+    if (tick === seenTick) return;
+    seenTick = tick;
+    untrack(() => void load());
   });
 
   onMount(() => {

@@ -167,6 +167,15 @@ export abstract class WorkspaceDocuments extends WorkspaceTerminals {
     if (found?.doc.kind === "file") found.doc.real = real;
   }
 
+  /**
+   * アプリのエディタで保存した。変更の一覧・ファイルの木の印・差分（{@link savedTick} を見る）と、左の一覧の変更の数を、
+   * 定期的な取り直しを待たずに読み直す
+   */
+  markSaved(repoId: number) {
+    this.savedTick++;
+    void this.refresh(repoId);
+  }
+
   setDocDirty(docId: number, dirty: boolean) {
     const found = this.findDoc(docId);
     if (found?.doc.kind !== "file") return;

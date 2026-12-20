@@ -158,6 +158,7 @@
     </p>
   {:else if mode === "files"}
     <FileTree
+      savedTick={repos.savedTick}
       distro={repos.distroName(repo.id)}
       root={repo.selected}
       gitDistro={isGit ? repo.distro : undefined}
@@ -170,6 +171,7 @@
   {:else if isGit && mode === "changes"}
     <ReviewDrafts {repos} repoId={repo.id} worktree={repo.selected} {agentCli} {onagentcli} />
     <ChangesList
+      savedTick={repos.savedTick}
       reviews={repos.reviews}
       repoId={repo.id}
       distro={repos.distroName(repo.id)}

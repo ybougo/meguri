@@ -137,6 +137,15 @@ describe("リポジトリと区画", () => {
     expect(repos.notice).toMatchObject({ error: true });
   });
 
+  it("アプリで保存したら、保存した回数を増やし、状態を取り直す", async () => {
+    const { a } = await openTwo();
+    vi.mocked(backend.repoStatus).mockClear();
+    const before = repos.savedTick;
+    repos.markSaved(a.id);
+    expect(repos.savedTick).toBe(before + 1);
+    await vi.waitFor(() => expect(backend.repoStatus).toHaveBeenCalled());
+  });
+
   it("フォルダを開くたびに右に区画を足し、それぞれにターミナルを開く", async () => {
     const { a, b } = await openTwo();
     expect(repos.panes.map((p) => p.repoId)).toEqual([a.id, b.id]);

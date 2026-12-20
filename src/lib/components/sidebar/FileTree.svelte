@@ -30,6 +30,8 @@
   import type { MenuItem } from "$lib/domain/menu";
 
   interface Props {
+    /** アプリのエディタで保存した回数（増えたら、定期的な取り直しを待たずに読み直す） */
+    savedTick?: number;
     /** UNC で読むので、既定のディストリビューションでも名前を渡す */
     distro: string;
     /** worktree（フォルダ）のパス */
@@ -45,7 +47,7 @@
     onreveal: (path: string, select: boolean) => void;
     onmenu: (e: MouseEvent | KeyboardEvent, items: MenuItem[]) => void;
   }
-  let { distro, root, gitDistro, activePath, onopen, oncopy, onreveal, onmenu }: Props = $props();
+  let { savedTick = 0, distro, root, gitDistro, activePath, onopen, oncopy, onreveal, onmenu }: Props = $props();
 
   /** ディレクトリの中身。読み込み中は "loading"、失敗したらエラーの文 */
   const entries = new SvelteMap<string, DirEntry[] | "loading" | { error: string }>();
@@ -151,6 +153,15 @@
       lastJson = "";
       refresh();
     });
+  });
+
+  // アプリで保存したら、定期的な取り直しを待たずに読み直す
+  let seenTick = untrack(() => savedTick);
+  $effect(() => {
+    const tick = savedTick;
+    if (tick === seenTick) return;
+    seenTick = tick;
+    untrack(() => void loadMarks());
   });
 
   onMount(() => {

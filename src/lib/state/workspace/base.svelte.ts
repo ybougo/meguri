@@ -52,6 +52,12 @@ export abstract class WorkspaceBase {
   /** ためた指示と、見終わったファイルの印（worktree ごと。保存しない） */
   readonly reviews = new Reviews();
 
+  /**
+   * アプリのエディタでファイルを保存した回数。変更の一覧・ファイルの木の印・差分は、これが増えたら定期的な取り直しを
+   * 待たずに読み直す
+   */
+  savedTick = $state(0);
+
   /** WSL 側に GitKraken が入っているか（入っていなければメニューに出さない） */
   hasGitKraken = $state(false);
 

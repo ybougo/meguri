@@ -109,10 +109,12 @@
           active={rect != null}
           oncopy={(text, what) => void repos.copy(text, what)}
           ondirty={(dirty) => repos.setDocDirty(d.id, dirty)}
+          onsaved={() => repos.markSaved(d.repoId)}
           onreal={(real) => repos.setDocReal(d.id, real)}
         />
       {:else}
         <DiffView
+          savedTick={repos.savedTick}
           distro={repos.distroName(d.repoId)}
           gitDistro={repos.find(d.repoId)?.distro ?? null}
           worktree={d.worktree}
