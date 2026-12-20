@@ -236,11 +236,15 @@
   }
 
   /** ほかで（ターミナルのエージェントが）書き換えたら読み直す */
-  async function check() {
+  /**
+   * 作業中のファイルが変わっていたら読み直す。表に出したとき・保存を知ったとき・定期的な確認が重なっても 1 本ずつ動かし、
+   * 読み直し終えてから次を確かめる（同じ変更で差分を二度作り直して、選んだ行を消さないように）
+   */
+  const check = coalesce(async () => {
     if (document.visibilityState !== "visible") return;
     const m = await fileMtime(distro, joinPath(worktree, path)).catch(() => null);
-    if (m !== mtime) void load();
-  }
+    if (m !== mtime) await load();
+  });
 
   // HEAD のコミット・比べる相手・元のパスが変わったら読み直す（作業中のファイルの最終更新では気づけない）。
   // 最初の読み込みは onMount で行う。分岐点と比べているときも、HEAD が変わったら読み直す（名前の変更の組が変わるため）
