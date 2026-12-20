@@ -4,7 +4,7 @@
  */
 
 import { alertUnseen } from "$lib/ipc/attention";
-import { writeText } from "$lib/ipc/clipboard";
+import { pasteImage, writeText } from "$lib/ipc/clipboard";
 import { droppedPaths } from "$lib/ipc/drop";
 import {
   gitChanges,
@@ -35,6 +35,7 @@ export const workspaceBackend: WorkspaceBackend = {
   writeText,
   alertUnseen,
   droppedPaths,
+  pasteImage,
 };
 
 export const settingsBackend: SettingsBackend = { load: loadSettings, save: saveSettings };

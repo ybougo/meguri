@@ -184,6 +184,7 @@ export const english = {
   "左の一覧を隠す（Ctrl+Shift+B）": "Hide sidebar (Ctrl+Shift+B)",
   "fetch に失敗:": "Fetch failed:",
   "{0} を fetch しました": "Fetched {0}",
+  クリップボードの画像を貼れません: "Cannot paste the clipboard image",
   "{0} の fetch に失敗": "Fetch failed for {0}",
   "ブランチ名で絞り込み・Enter で切り替え": "Filter branches. Press Enter to switch.",
   "消す（Esc）": "Clear (Esc)",

@@ -14,6 +14,14 @@ export async function clipboardSequence(): Promise<number | null> {
   return call("clipboard_sequence").catch(() => null);
 }
 
+/**
+ * クリップボードの画像を、ディストリビューションの一時フォルダに PNG で置き、ターミナルに貼る文（引用したパスと空白）を
+ * 返す。画像がなければ null
+ */
+export function pasteImage(distro: string | null): Promise<string | null> {
+  return call("clipboard_paste_image", { distro });
+}
+
 export async function writeText(text: string): Promise<void> {
   try {
     await call("clipboard_write_text", { text });

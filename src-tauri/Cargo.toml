@@ -26,8 +26,10 @@ portable-pty = "0.9"
 [target.'cfg(windows)'.dependencies]
 # フォルダ選択ダイアログ（Windows の IFileDialog）。dialog プラグインは使わない
 rfd = { version = "0.18", default-features = false }
-# クリップボード（ターミナルのコピー・貼り付け）。画像は扱わないので既定の機能は外す
-arboard = { version = "3", default-features = false }
+# クリップボード（ターミナルのコピー・貼り付け、スクリーンショットの画像を貼る）
+arboard = { version = "3", default-features = false, features = ["image-data"] }
+# クリップボードの画像を PNG にする
+png = "0.18"
 # GitKraken（WSLg）のウィンドウを前に出す。自分のウィンドウの位置・大きさを保存して戻す
 # ターミナルのリンクを既定のブラウザで開く（ShellExecute）
 # WSL の既定のディストリビューション（レジストリ）、開いたファイルの実際の場所（全文検索の置換）

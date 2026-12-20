@@ -24,6 +24,7 @@ function fakeBackend(): WorkspaceBackend {
     writeText: vi.fn(async () => {}),
     alertUnseen: vi.fn(),
     droppedPaths: vi.fn(async (paths: string[]) => ({ text: paths.join(" "), skipped: [], unmounted: [] })),
+    pasteImage: vi.fn(async () => null),
   };
 }
 
@@ -105,6 +106,19 @@ describe("リポジトリと区画", () => {
     expect(a.busy).toBe("");
     expect(a.busyPath).toBeNull();
     expect(repos.notice).toMatchObject({ error: false });
+  });
+
+  it("クリップボードの画像は、ターミナルのディストリビューションに置いた文を返し、置けなければ知らせて空にする", async () => {
+    const { a } = await openTwo();
+    const term = repos.group(a, "/a")!.terms[0];
+    repos.setTermDistro(a.id, "/a", term.id, "Debian");
+    vi.mocked(backend.pasteImage).mockResolvedValueOnce("/tmp/meguri-paste/paste-1.png ");
+    expect(await repos.clipboardImage(term.id)).toBe("/tmp/meguri-paste/paste-1.png ");
+    expect(backend.pasteImage).toHaveBeenCalledWith("Debian");
+    expect(await repos.clipboardImage(term.id)).toBeNull();
+    vi.mocked(backend.pasteImage).mockRejectedValueOnce(new Error("no"));
+    expect(await repos.clipboardImage(term.id)).toBe("");
+    expect(repos.notice).toMatchObject({ error: true });
   });
 
   it("フォルダを開くたびに右に区画を足し、それぞれにターミナルを開く", async () => {

@@ -30,6 +30,7 @@ pub fn run() {
             clipboard::clipboard_read_text,
             clipboard::clipboard_write_text,
             clipboard::clipboard_sequence,
+            clipboard::clipboard_paste_image,
             files::read_text_file,
             files::write_text_file,
             files::replace_text_file,

@@ -3,6 +3,7 @@
 use crate::system::log;
 use meguri_core::error::AppError;
 use meguri_core::git;
+use std::borrow::Cow;
 use std::io::{Read, Write};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
@@ -54,6 +55,11 @@ pub fn run_waiting_lock(
 
 /// `wsl.exe` を動かして出力を待つ。`timeout` を過ぎたら止めてエラーにする
 pub fn run(args: Vec<String>, stdin: Option<&'static str>, timeout: Duration) -> Result<Output, String> {
+    run_input(args, stdin.map(|s| Cow::Borrowed(s.as_bytes())), timeout)
+}
+
+/// [`run`] と同じ。標準入力にバイト列（画像など）を渡せる
+pub fn run_input(args: Vec<String>, stdin: Option<Cow<'static, [u8]>>, timeout: Duration) -> Result<Output, String> {
     let mut cmd = Command::new(meguri_core::wsl::PROGRAM);
     cmd.args(&args)
         .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
@@ -62,9 +68,9 @@ pub fn run(args: Vec<String>, stdin: Option<&'static str>, timeout: Duration) ->
     hide_console(&mut cmd);
     let mut child = cmd.spawn().map_err(|e| format!("wsl.exe を起動できません: {e}"))?;
 
-    if let (Some(text), Some(mut pipe)) = (stdin, child.stdin.take()) {
+    if let (Some(input), Some(mut pipe)) = (stdin, child.stdin.take()) {
         std::thread::spawn(move || {
-            let _ = pipe.write_all(text.as_bytes());
+            let _ = pipe.write_all(&input);
         });
     }
     let stdout = read_in_background(child.stdout.take(), MAX_STDOUT, Overflow::Fail);

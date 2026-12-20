@@ -55,6 +55,7 @@
             focusRequest={t.focusRequest}
             pasteRequest={t.paste}
             onpasted={() => (t.paste = null)}
+            onpasteimage={() => repos.clipboardImage(t.id)}
             ontitle={(title) => repos.setTitle(r.id, g.path, t.id, title)}
             onoutput={(at, hidden) => repos.markOutput(r.id, g.path, t.id, at, hidden)}
             onlink={(uri) => void repos.copy(uri, tr("リンク"))}

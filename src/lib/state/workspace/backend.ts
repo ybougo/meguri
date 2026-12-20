@@ -20,4 +20,9 @@ export interface WorkspaceBackend {
   alertUnseen(): void;
   /** エクスプローラーから落としたファイル（Windows のパス）を、ディストリビューションで読めるパスにして貼る文にする */
   droppedPaths(paths: string[], distro: string | null): Promise<DroppedPaths>;
+  /**
+   * クリップボードの画像をディストリビューションの一時フォルダに置き、ターミナルに貼る文（引用したパスと空白）にする。
+   * 画像がなければ null
+   */
+  pasteImage(distro: string | null): Promise<string | null>;
 }

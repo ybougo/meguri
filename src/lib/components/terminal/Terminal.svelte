@@ -27,6 +27,11 @@
     focused: boolean;
     /** 同じタブからもキー入力を戻せるよう、対応待ちに移るたびに更新される */
     focusRequest: number;
+    /**
+     * Ctrl+V でクリップボードに文字がなかったとき、画像をファイルにして貼る文を返す（画像がなければ null、
+     * 置けなかったら空の文）
+     */
+    onpasteimage?: () => Promise<string | null>;
     /** 入力欄に貼る文。貼ったら onpasted を呼ぶ */
     pasteRequest?: { id: number; text: string } | null;
     onpasted?: () => void;
@@ -62,6 +67,7 @@
     focusRequest,
     pasteRequest = null,
     onpasted,
+    onpasteimage,
     ontitle,
     onoutput,
     onlink,
@@ -399,11 +405,16 @@
       t.clearSelection();
     }
 
-    /** クリップボードの文字を貼り付ける。文字がない（画像など）ときは Ctrl+V をそのまま送り、アプリに任せる */
+    /**
+     * クリップボードの文字を貼り付ける。文字がなく画像があれば、画像をファイルにしてそのパスを貼る（落としたファイルと
+     * 同じ形）。どちらもなければ Ctrl+V をそのまま送り、中のプログラムに任せる
+     */
     async function paste() {
       const text = await readText();
-      if (text) t.paste(text);
-      else if (pty) pty.write("\x16");
+      if (text) return t.paste(text);
+      const image = onpasteimage ? await onpasteimage() : null;
+      if (image) t.paste(image);
+      else if (image === null && pty) pty.write("\x16");
     }
 
     // キー操作（Windows Terminal に合わせる）:

@@ -54,6 +54,7 @@ export interface Commands {
   clipboard_read_text: { args: None; result: string | null };
   clipboard_write_text: { args: { text: string }; result: void };
   clipboard_sequence: { args: None; result: number | null };
+  clipboard_paste_image: { args: { distro: string | null }; result: string | null };
   read_text_file: { args: { distro: string; path: string; linkText: boolean }; result: FileText };
   write_text_file: { args: { distro: string; path: string; text: string; expected: number | null }; result: number };
   replace_text_file: {
@@ -99,6 +100,7 @@ export const COMMAND_NAMES = {
   clipboard_read_text: true,
   clipboard_write_text: true,
   clipboard_sequence: true,
+  clipboard_paste_image: true,
   read_text_file: true,
   write_text_file: true,
   replace_text_file: true,

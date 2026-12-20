@@ -8,6 +8,7 @@
 pub mod branch;
 pub mod changes;
 pub mod io;
+pub mod paste;
 pub mod search;
 
 pub use branch::*;

@@ -27,6 +27,7 @@ function fakeBackend(): WorkspaceBackend {
     writeText: vi.fn(async () => {}),
     alertUnseen: vi.fn(),
     droppedPaths: vi.fn(async (paths: string[]) => ({ text: paths.join(" "), skipped: [], unmounted: [] })),
+    pasteImage: vi.fn(async () => null),
   };
 }
 

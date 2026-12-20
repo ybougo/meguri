@@ -94,6 +94,24 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
     return true;
   }
 
+  /**
+   * ターミナルで Ctrl+V を押したときに、クリップボードに文字がなければ、画像（スクリーンショットなど）をターミナルの
+   * ディストリビューションの一時フォルダに置き、貼る文（引用したパスと空白）を返す（WSL で動く CLI は Windows の
+   * クリップボードの画像を読めないため）。画像がなければ null、置けなかったら知らせて空の文
+   */
+  async clipboardImage(termId: number): Promise<string | null> {
+    const found = this.termById(termId);
+    if (!found || found.term.exited) return "";
+    // ターミナルを開いたときに決まったディストリビューション（まだなら、名前で指したもの。null は起動したときの既定）
+    const distro = found.term.distro ?? found.term.pinnedDistro ?? found.repo.distro;
+    try {
+      return await this.backend.pasteImage(distro);
+    } catch (e) {
+      this.notifyError(tr("クリップボードの画像を貼れません"), e);
+      return "";
+    }
+  }
+
   /** 選んだ行への指示をためる（変更の一覧から、後でまとめて送る） */
   queueReview(repoId: number, worktree: string, ref: LineRef, comment: string) {
     // ファイルを読んだのと同じディストリビューション（既定のものも、起動したときの名前）
