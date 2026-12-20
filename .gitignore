@@ -5,3 +5,7 @@ src-tauri/gen/
 *.log
 .DS_Store
 docs/
+
+# エージェントの手元の設定とスキル（人ごとのものなので、リポジトリには入れない）
+.claude/
+.agents/
