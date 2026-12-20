@@ -35,6 +35,7 @@ export const english = {
   "{0}（ドラッグで区画を分割・移動）": "{0} (drag to split or move)",
   "閉じる（Ctrl+Shift+W）": "Close (Ctrl+Shift+W)",
   "{0} の差分（HEAD ↔ 作業中）": "{0} diff (HEAD ↔ working tree)",
+  "（ドラッグで区画を分割・移動）": " (drag to split or move panes)",
   "（仮のタブ。ダブルクリックで確定）": " (preview tab; double-click to pin)",
   差分: "Diff",
   保存していない変更があります: "Unsaved changes",

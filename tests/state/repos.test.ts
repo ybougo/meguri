@@ -283,6 +283,44 @@ describe("リポジトリと区画", () => {
     expect(backend.gitDiscard).not.toHaveBeenCalled();
   });
 
+  it("ファイルのタブは同じリポジトリの区画にだけ動かせ、端なら区画を分け、同じファイルがあればそちらを出す", async () => {
+    const { a, b } = await openTwo();
+    const paneA = repos.panes.find((p) => p.repoId === a.id)!;
+    const paneB = repos.panes.find((p) => p.repoId === b.id)!;
+    repos.focusPane(paneA.id);
+    repos.openFile("/a/x.txt");
+    const editor = repos.focusedPane!;
+    const doc = editor.docs[0];
+    repos.setDocDirty(doc.id, true);
+    // 別のリポジトリの区画には落とせない（枠も出さない）
+    expect(repos.dropZone(paneB.id, "center", { kind: "doc", docId: doc.id })).toBeNull();
+    repos.drop(paneB.id, "center", { kind: "doc", docId: doc.id });
+    expect(editor.docs.map((d) => d.id)).toEqual([doc.id]);
+    // 真ん中: 同じリポジトリの区画のタブに移す（編集中の印もそのまま）。元のエディタの区画は空になるので閉じる
+    repos.drop(paneA.id, "center", { kind: "doc", docId: doc.id });
+    expect(paneA.docs.map((d) => d.id)).toEqual([doc.id]);
+    expect(paneA.activeDocId).toBe(doc.id);
+    expect(paneA.docs[0].dirty).toBe(true);
+    expect(repos.panes.includes(editor)).toBe(false);
+    expectConsistent(repos);
+    // 端: 区画を分けて新しい区画に移す（ターミナルは開かない）
+    repos.drop(paneA.id, "right", { kind: "doc", docId: doc.id });
+    const created = repos.panes.find((p) => p.docs.some((d) => d.id === doc.id))!;
+    expect(created).not.toBe(paneA);
+    expect(created.repoId).toBe(a.id);
+    expect(repos.termsIn(created)).toHaveLength(0);
+    expect(paneA.docs).toHaveLength(0);
+    expectConsistent(repos);
+    // 同じファイルのタブがある区画に落としたら、端でも分けずに、動かさずにそちらを出す
+    paneA.docs.push({ ...doc, id: 9999, dirty: false });
+    for (const zone of ["right", "center"] as const) {
+      repos.drop(paneA.id, zone, { kind: "doc", docId: doc.id });
+      expect(created.docs.map((d) => d.id)).toEqual([doc.id]);
+      expect(paneA.activeDocId).toBe(9999);
+    }
+    expectConsistent(repos);
+  });
+
   it("リポジトリを閉じると一緒に閉じるタブに、その区画にあるほかのリポジトリのタブも含める", async () => {
     const { a, b } = await openTwo();
     // a の区画でファイルを開いて編集する（区画の上にエディタの区画ができる）
@@ -861,7 +899,7 @@ describe("リポジトリと区画", () => {
 
     // 左の一覧の項目
     const item = { kind: "worktree", repoId: repo.id, path: "/r-x" } as const;
-    expect(repos.dropZone(top.id, "center", item).zone).toBe("bottom");
+    expect(repos.dropZone(top.id, "center", item)?.zone).toBe("bottom");
     repos.drop(top.id, "center", item);
     const below = repos.focusedPane!;
     expect(repos.layout).toEqual(column(top.id, below.id));
@@ -871,7 +909,7 @@ describe("リポジトリと区画", () => {
 
     // 別の worktree のターミナルのタブ。元の区画は空になったので閉じる
     const term = { kind: "term", termId: worktreeTerm.id } as const;
-    expect(repos.dropZone(top.id, "center", term).zone).toBe("bottom");
+    expect(repos.dropZone(top.id, "center", term)?.zone).toBe("bottom");
     repos.drop(top.id, "center", term);
     expect(repos.pane(below.id)).toBeUndefined();
     const moved = repos.focusedPane!;
@@ -883,13 +921,13 @@ describe("リポジトリと区画", () => {
     await repos.open({ distro: null, path: "/other" });
     const other = repos.list[1];
     const tab = { kind: "worktree", repoId: other.id, path: other.selected, tab: true } as const;
-    expect(repos.dropZone(top.id, "center", tab).zone).toBe("bottom");
+    expect(repos.dropZone(top.id, "center", tab)?.zone).toBe("bottom");
 
     // 同じ worktree のものは、その区画に出す
-    expect(repos.dropZone(top.id, "center", { kind: "worktree", repoId: repo.id, path: "/r" }).zone).toBe("center");
-    expect(repos.dropZone(top.id, "center", { kind: "term", termId: main.id }).zone).toBe("center");
+    expect(repos.dropZone(top.id, "center", { kind: "worktree", repoId: repo.id, path: "/r" })?.zone).toBe("center");
+    expect(repos.dropZone(top.id, "center", { kind: "term", termId: main.id })?.zone).toBe("center");
     // 端に落としたときは、落とした向きのまま
-    expect(repos.dropZone(top.id, "left", item).zone).toBe("left");
+    expect(repos.dropZone(top.id, "left", item)?.zone).toBe("left");
     expectConsistent(repos);
   });
 
@@ -931,7 +969,7 @@ describe("リポジトリと区画", () => {
       if (how === "closed") repos.closeTerminal(main.id);
       else repos.markExited(repo.id, "/r", main.id);
       const item = { kind: "worktree", repoId: repo.id, path: "/r-x" } as const;
-      expect(repos.dropZone(pane.id, "center", item).zone, how).toBe("center");
+      expect(repos.dropZone(pane.id, "center", item)?.zone, how).toBe("center");
       repos.drop(pane.id, "center", item);
       expect(repos.panes, how).toEqual([pane]);
       expect(pane.path, how).toBe("/r-x");
@@ -1509,7 +1547,7 @@ describe("リポジトリと区画", () => {
         [big.id, { x: 0, y: 0, w: 1000, h: 600 }],
         [small.id, { x: 0, y: 606, w: 200, h: 150 }],
       ]);
-    expect(repos.dropZone(small.id, "center", { kind: "term", termId: moving.id }).paneId).toBe(big.id);
+    expect(repos.dropZone(small.id, "center", { kind: "term", termId: moving.id })?.paneId).toBe(big.id);
     repos.drop(small.id, "center", { kind: "term", termId: moving.id });
     expect(repos.pane(big.id)).toBeUndefined();
     expect(repos.group(repo, "/r")!.terms).toHaveLength(1);

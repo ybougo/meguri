@@ -1,7 +1,8 @@
 import type { Change } from "$lib/ipc/files";
 import type { DiffBase, HeadRef } from "$lib/domain/changes";
 import type { FindQuery } from "$lib/domain/find";
-import { insertPane } from "$lib/domain/layout";
+import { insertPane, type Zone } from "$lib/domain/layout";
+import type { DragSource } from "$lib/state/drag.svelte";
 import type { DocTab, Pane } from "./types";
 import { WorkspaceTerminals } from "./terminals";
 import { newId } from "./ids";
@@ -185,6 +186,76 @@ export abstract class WorkspaceDocuments extends WorkspaceTerminals {
     }
     this.settleEmptied(pane);
     this.onchange();
+  }
+
+  /**
+   * ファイル・差分のタブを落とせる区画と、そこに落とすと実際にどうなるか。落とせるのは、タブのある区画と同じリポジトリの
+   * 区画だけ（別のリポジトリの区画に移すと、ファイルとリポジトリの組み合わせが分かりにくく、指示の送り先や行の参照の基準も
+   * 変わってしまうため）。git の worktree の外のファイルは、さらに同じ場所を出している区画だけ。ほかの区画の端に落としても、その区画に同じファイルのタブがあれば、分けずにそちらを出す（真ん中）
+   */
+  override dropZone(paneId: number, zone: Zone, dragged: DragSource): { paneId: number; zone: Zone } | null {
+    if (dragged.kind !== "doc") return super.dropZone(paneId, zone, dragged);
+    const found = this.findDoc(dragged.docId);
+    const target = this.pane(paneId);
+    if (!found || !target) return null;
+    const { pane: from, doc } = found;
+    // 差分の送り先はタブの worktree、worktree の中のファイルはその worktree で、区画によらない。worktree の外のファイルは
+    // 区画の場所が行の参照とためる先の基準になるので、同じ場所を出している区画だけ
+    const fixed = doc.kind === "diff" || this.worktreeOf(doc.repoId, doc.path) !== null;
+    if (target.repoId !== from.repoId || (!fixed && target.path !== from.path)) return null;
+    if (target !== from && target.docs.some((d) => this.sameDoc(d, doc))) return { paneId, zone: "center" };
+    return { paneId, zone };
+  }
+
+  /**
+   * ファイル・差分のタブを区画に落とす（落とせる区画は {@link dropZone}）。真ん中ならその区画のタブに移し、端なら区画を
+   * 分けて新しい区画に移す（新しい区画は元の区画と同じ worktree を出し、ターミナルは開かない）。落とした区画に同じ
+   * ファイル（同じ差分）のタブがあれば、動かさずにそちらを出す（同じファイルを 2 つの欄で編集しないように）。元の区画が
+   * 空になれば閉じる。ほかのもの（ターミナル・worktree・区画）は {@link WorkspaceTerminals.drop}
+   */
+  override drop(hovered: number, dropped: Zone, dragged: DragSource) {
+    if (dragged.kind !== "doc") {
+      super.drop(hovered, dropped, dragged);
+      return;
+    }
+    const place = this.dropZone(hovered, dropped, dragged);
+    const found = this.findDoc(dragged.docId);
+    const target = this.pane(hovered);
+    if (!place || !found || !target || !this.layout) return;
+    const { pane: from, doc } = found;
+    if (place.zone === "center") {
+      if (from === target) return this.showDoc(target, doc);
+      const same = target.docs.find((d) => this.sameDoc(d, doc));
+      if (same) return this.showDoc(target, same);
+      this.moveDoc(from, doc, target);
+    } else {
+      // 区画にこのタブしかなければ、自分の区画の端に落としても分けられない（元の区画が空になって閉じるだけ）
+      if (from === target && this.termsIn(from).length === 0 && from.docs.length === 1) return;
+      const created = this.newPane(from.repoId, from.path);
+      this.layout = insertPane(this.layout, hovered, place.zone, created.id);
+      this.moveDoc(from, doc, created);
+    }
+    this.onchange();
+  }
+
+  /**
+   * 同じファイル（同じ差分）のタブか。ファイルを開くときと同じく、ディストリビューションとパスで比べる（同じ
+   * ディストリビューションの同じパスを、別のリポジトリの区画から開いたものも同じファイル）
+   */
+  private sameDoc(a: DocTab, b: DocTab): boolean {
+    if (a.kind !== b.kind || a.path !== b.path || this.distroName(a.repoId) !== this.distroName(b.repoId)) return false;
+    return a.kind === "file" || (a.kind === "diff" && b.kind === "diff" && a.worktree === b.worktree);
+  }
+
+  /** タブを別の区画に移して出す（仮のタブは確定する。移した先の仮のタブと入れ替わらないように）。元の区画が空になれば閉じる */
+  private moveDoc(from: Pane, doc: DocTab, to: Pane) {
+    doc.preview = false;
+    const i = from.docs.indexOf(doc);
+    from.docs.splice(i, 1);
+    if (from.activeDocId === doc.id) from.activeDocId = from.docs[Math.min(i, from.docs.length - 1)]?.id ?? null;
+    to.docs.push(doc);
+    this.showDoc(to, doc);
+    this.settleEmptied(from);
   }
 
   /** フォーカスしている区画のタブ（ターミナル、ファイル・差分の順）を delta だけ移動する（端で折り返す） */

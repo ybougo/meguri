@@ -128,13 +128,14 @@
             class="tab doc"
             class:active={d.id === p.activeDocId}
             class:preview={d.preview}
-            title={`${d.kind === "diff" ? tr("{0} の差分（HEAD ↔ 作業中）", d.path) : d.path}${d.preview ? tr("（仮のタブ。ダブルクリックで確定）") : ""}`}
+            title={`${d.kind === "diff" ? tr("{0} の差分（HEAD ↔ 作業中）", d.path) : d.path}${d.preview ? tr("（仮のタブ。ダブルクリックで確定）") : ""}${tr("（ドラッグで区画を分割・移動）")}`}
             role="tab"
             tabindex="-1"
             aria-selected={d.id === p.activeDocId}
             onclick={() => repos.selectDoc(d.id)}
             ondblclick={() => repos.pinDoc(d.id)}
             onkeydown={() => {}}
+            onpointerdown={(e) => drag.start(e, { kind: "doc", docId: d.id }, baseName(d.path))}
             onauxclick={(e) => onAuxClick(e, () => void closeDoc(repos, d))}
             oncontextmenu={(e) => ontabmenu(e, p, { doc: d })}
           >

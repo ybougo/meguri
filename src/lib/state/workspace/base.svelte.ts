@@ -192,10 +192,14 @@ export abstract class WorkspaceBase {
 
   /**
    * ファイルのある worktree（指示の送り先）。区画の worktree を切り替えてもファイルのタブは残るので、区画の worktree ではなく
-   * ファイルのパスで決める。git の worktree の外なら区画の worktree
+   * ファイルのパスで決める。git の worktree の外なら、区画がファイルと同じリポジトリのものなら区画の worktree、
+   * 違えばファイルのリポジトリの場所（タブを別のリポジトリやディストリビューションの区画へ動かしたときに、ファイルの
+   * ディストリビューションと区画のパスを組み合わせて、別の場所に送らないように）
    */
   fileWorktree(d: DocTab, p: Pane): string {
-    return this.worktreeOf(d.repoId, d.path) ?? p.path;
+    const inside = this.worktreeOf(d.repoId, d.path);
+    if (inside !== null) return inside;
+    return p.repoId === d.repoId ? p.path : (this.find(d.repoId)?.path ?? p.path);
   }
 
   /**

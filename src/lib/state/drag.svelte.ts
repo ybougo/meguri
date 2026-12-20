@@ -11,6 +11,8 @@ import { zoneAt, type Zone } from "$lib/domain/layout";
 export type DragSource =
   | { kind: "term"; termId: number }
   | { kind: "worktree"; repoId: number; path: string; tab?: boolean }
+  /** ファイル・差分のタブ */
+  | { kind: "doc"; docId: number }
   /** 区画そのもの（見出しの何もない所をつかんだ） */
   | { kind: "pane"; paneId: number };
 
@@ -50,11 +52,14 @@ class Drag {
   /** 画面の座標にある区画と、その区画の矩形（画面の座標） */
   paneAt: (x: number, y: number) => { paneId: number; rect: Rect } | null = () => null;
   ondrop: (paneId: number, zone: Zone, source: DragSource) => void = () => {};
-  /** 区画のその場所に落とすと、実際にはどこに入るか（真ん中に落としても区画を足すときがある）。枠はこの場所に出す */
-  zoneFor: (paneId: number, zone: Zone, source: DragSource) => { paneId: number; zone: Zone } = (paneId, zone) => ({
+  /**
+   * 区画のその場所に落とすと、実際にはどこに入るか（真ん中に落としても区画を足すときがある）。枠はこの場所に出す。
+   * その区画に落とせないなら null（枠を出さず、落としても何もしない）
+   */
+  zoneFor: (paneId: number, zone: Zone, source: DragSource) => { paneId: number; zone: Zone } | null = (
     paneId,
     zone,
-  });
+  ) => ({ paneId, zone });
   /** 区画の矩形（画面の座標）。落とすと別の区画に入るときに、その区画に枠を出すのに使う */
   paneRect: (paneId: number) => Rect | null = () => null;
   /**
@@ -136,6 +141,7 @@ class Drag {
     if (!hit) return null;
     const at = zoneAt(hit.rect, x, y);
     const place = this.zoneFor(hit.paneId, at, source);
+    if (!place) return null;
     const zone = place.zone;
     const r = place.paneId === hit.paneId ? hit.rect : this.paneRect(place.paneId);
     if (!r) return null;

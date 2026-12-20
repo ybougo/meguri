@@ -208,7 +208,7 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
    * 消えたように見えるため）。足す場所は区画の形で決める（{@link placeFor}）。区画そのものを真ん中に落としたときは、
    * 2 つの区画を入れ替える（center のまま返す）。ドラッグ中の枠もこれで出す（落とす前に、どこに入るかが見えるように）
    */
-  dropZone(paneId: number, zone: Zone, dragged: DragSource): { paneId: number; zone: Zone } {
+  dropZone(paneId: number, zone: Zone, dragged: DragSource): { paneId: number; zone: Zone } | null {
     const target = this.pane(paneId);
     if (zone !== "center" || !target || dragged.kind === "pane") return { paneId, zone };
     const source = this.dropSource(dragged);
@@ -229,7 +229,9 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
    */
   drop(hovered: number, dropped: Zone, dragged: DragSource) {
     if (!this.layout) return;
-    const { paneId, zone } = this.dropZone(hovered, dropped, dragged);
+    const place = this.dropZone(hovered, dropped, dragged);
+    if (!place) return;
+    const { paneId, zone } = place;
     const target = this.pane(paneId);
     if (!target) return;
     if (dragged.kind === "pane") {

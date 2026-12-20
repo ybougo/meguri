@@ -86,6 +86,15 @@
   let selection = $state<LineRef | null>(null);
   /** 指示を書いている行 */
   let noting = $state<LineRef | null>(null);
+  // 行の参照の基準（worktree からのパス）が変わったら（タブを別の区画へ動かしたときなど）、前の基準で選んだ行と書きかけの
+  // 指示は捨てる（別のファイルを指してしまうため）
+  $effect(() => {
+    void notePath;
+    untrack(() => {
+      selection = null;
+      noting = null;
+    });
+  });
 
   function queueNote(comment: string) {
     if (!noting) return;

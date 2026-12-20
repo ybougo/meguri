@@ -33,6 +33,8 @@
     if (inside !== null) return { repoId: d.repoId, worktree: inside };
     return repos.find(p.repoId)?.status?.kind === "repo" ? { repoId: p.repoId, worktree: p.path } : null;
   }
+  /** 区画ごとのファイル・差分のタブ（タブの id で並べる） */
+  const docEntries = $derived(repos.panes.flatMap((p) => p.docs.map((d) => ({ p, d }))));
 </script>
 
 <!--
@@ -70,68 +72,68 @@
       {/each}
     {/each}
   {/each}
-  {#each repos.panes as p (p.id)}
-    {#each p.docs as d (d.id)}
-      {@const rect = !repos.hidden && p.activeDocId === d.id ? geometry.bodyRects[p.id] : undefined}
-      <PaneSlot {rect} onactivate={() => repos.focusPane(p.id)}>
-        {#if d.kind === "file"}
-          <FileView
-            distro={repos.distroName(d.repoId)}
-            path={d.path}
-            label={relPath(p.path, d.path)}
-            line={d.line}
-            reveal={d.reveal}
-            find={d.find}
-            fileFind={p.fileFind}
-            onfilefind={(query) => (p.fileFind = query)}
-            head={repos.headOf(d.repoId, d.path)}
-            onmissing={() => void repos.openMissing(d.id, repos.headOf(d.repoId, d.path))}
-            agentTargets={() => agentTargets(repos, prefs, d.repoId, repos.fileWorktree(d, p))}
-            notePath={relPath(repos.fileWorktree(d, p), d.path)}
-            onagent={(text, dest, summary) =>
-              sendToAgent(repos, prefs, d.repoId, repos.fileWorktree(d, p), { text, summary }, dest)}
-            onqueue={queueTarget(d, p)
-              ? (ref, comment) => {
-                  const t = queueTarget(d, p);
-                  if (t) repos.queueReview(t.repoId, t.worktree, ref, comment);
-                }
-              : undefined}
-            active={rect != null}
-            oncopy={(text, what) => void repos.copy(text, what)}
-            ondirty={(dirty) => repos.setDocDirty(d.id, dirty)}
-            onreal={(real) => repos.setDocReal(d.id, real)}
-          />
-        {:else}
-          <DiffView
-            distro={repos.distroName(d.repoId)}
-            gitDistro={repos.find(d.repoId)?.distro ?? null}
-            worktree={d.worktree}
-            path={d.path}
-            orig={d.orig}
-            status={d.status}
-            headCommit={repos.headCommitOf(d.repoId, d.worktree)}
-            base={d.base}
-            active={rect != null}
-            onopen={() => repos.openFile(joinPath(d.worktree, d.path), null, false, d.repoId)}
-            ondiscard={() =>
-              repos.discard(d.repoId, d.worktree, {
-                path: d.path,
-                orig: d.orig,
-                kind: d.status,
-                staged: false,
-                display_only: false,
-                submodule: false,
-              })}
-            agentTargets={() => agentTargets(repos, prefs, d.repoId, d.worktree)}
-            onagent={(text, dest, summary) => sendToAgent(repos, prefs, d.repoId, d.worktree, { text, summary }, dest)}
-            onqueue={repos.distroName(d.repoId) === repos.distroName(p.repoId)
-              ? (ref, comment) => repos.queueReview(d.repoId, d.worktree, ref, comment)
-              : undefined}
-            onmode={(mode) => prefs.setDiffMode(mode)}
-          />
-        {/if}
-      </PaneSlot>
-    {/each}
+  <!-- ファイル・差分は、区画をまたいでも同じタブの部品を使い続けるよう、タブで並べる（タブを別の区画へ動かしても、
+       編集中の内容を作り直さないように） -->
+  {#each docEntries as { p, d } (d.id)}
+    {@const rect = !repos.hidden && p.activeDocId === d.id ? geometry.bodyRects[p.id] : undefined}
+    <PaneSlot {rect} onactivate={() => repos.focusPane(p.id)}>
+      {#if d.kind === "file"}
+        <FileView
+          distro={repos.distroName(d.repoId)}
+          path={d.path}
+          label={relPath(p.path, d.path)}
+          line={d.line}
+          reveal={d.reveal}
+          find={d.find}
+          fileFind={p.fileFind}
+          onfilefind={(query) => (p.fileFind = query)}
+          head={repos.headOf(d.repoId, d.path)}
+          onmissing={() => void repos.openMissing(d.id, repos.headOf(d.repoId, d.path))}
+          agentTargets={() => agentTargets(repos, prefs, d.repoId, repos.fileWorktree(d, p))}
+          notePath={relPath(repos.fileWorktree(d, p), d.path)}
+          onagent={(text, dest, summary) =>
+            sendToAgent(repos, prefs, d.repoId, repos.fileWorktree(d, p), { text, summary }, dest)}
+          onqueue={queueTarget(d, p)
+            ? (ref, comment) => {
+                const t = queueTarget(d, p);
+                if (t) repos.queueReview(t.repoId, t.worktree, ref, comment);
+              }
+            : undefined}
+          active={rect != null}
+          oncopy={(text, what) => void repos.copy(text, what)}
+          ondirty={(dirty) => repos.setDocDirty(d.id, dirty)}
+          onreal={(real) => repos.setDocReal(d.id, real)}
+        />
+      {:else}
+        <DiffView
+          distro={repos.distroName(d.repoId)}
+          gitDistro={repos.find(d.repoId)?.distro ?? null}
+          worktree={d.worktree}
+          path={d.path}
+          orig={d.orig}
+          status={d.status}
+          headCommit={repos.headCommitOf(d.repoId, d.worktree)}
+          base={d.base}
+          active={rect != null}
+          onopen={() => repos.openFile(joinPath(d.worktree, d.path), null, false, d.repoId)}
+          ondiscard={() =>
+            repos.discard(d.repoId, d.worktree, {
+              path: d.path,
+              orig: d.orig,
+              kind: d.status,
+              staged: false,
+              display_only: false,
+              submodule: false,
+            })}
+          agentTargets={() => agentTargets(repos, prefs, d.repoId, d.worktree)}
+          onagent={(text, dest, summary) => sendToAgent(repos, prefs, d.repoId, d.worktree, { text, summary }, dest)}
+          onqueue={repos.distroName(d.repoId) === repos.distroName(p.repoId)
+            ? (ref, comment) => repos.queueReview(d.repoId, d.worktree, ref, comment)
+            : undefined}
+          onmode={(mode) => prefs.setDiffMode(mode)}
+        />
+      {/if}
+    </PaneSlot>
   {/each}
 </div>
 
