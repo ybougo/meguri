@@ -231,8 +231,11 @@
     gap: 5px;
     min-width: 0;
     max-width: 200px;
+    /* 隣の明るさの切り替え（24px）と同じ高さにそろえる */
+    box-sizing: border-box;
+    height: 24px;
     margin: 0 6px 3px 0;
-    padding: 1px 8px;
+    padding: 0 8px;
     border: 1px solid var(--border);
     border-radius: 6px;
     background: var(--panel);
@@ -242,8 +245,11 @@
   .workspace.open {
     border-color: var(--accent);
   }
+  /* 日本語のフォント（Yu Gothic UI）は枠の中で上寄りに描かれるので、1px 下げて真ん中に見えるようにする */
   .workspace .label {
+    padding-top: 1px;
     overflow: hidden;
+    line-height: 1;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
