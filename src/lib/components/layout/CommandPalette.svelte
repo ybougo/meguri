@@ -17,12 +17,23 @@
   // 確認の文に反映する。開いたときのまま動かすと、確かめていない状態で操作してしまうため）
   const all = $derived(commands());
   const results = $derived(filterCommands(all, query));
-  /** 選んでいる行の id（語を変えたら、押せる最初の行を選び直す） */
+  /**
+   * 選んでいる行の id。語を変えたら、押せる最初の行を選び直す。語はそのままで選んでいた行が消えた・押せなくなった
+   * （状態が変わって作り直した）ときは選ばない（ほかの行に移ると、Enter で選んだつもりのない操作を動かすため）
+   */
   let chosen = $state<string | null>(null);
+  /** chosen を選んだときの語 */
+  let chosenFor: string | null = null;
   let list = $state<HTMLUListElement>();
 
   $effect(() => {
-    if (!results.some((c) => c.id === chosen)) chosen = results.find((c) => !c.disabled)?.id ?? null;
+    const ok = results.some((c) => c.id === chosen && !c.disabled);
+    if (query !== chosenFor) {
+      chosenFor = query;
+      if (!ok) chosen = results.find((c) => !c.disabled)?.id ?? null;
+    } else if (!ok && chosen !== null) {
+      chosen = null;
+    }
   });
 
   /** 選んだコマンド（今出している項目）を動かす。確認やダイアログを出すものがあるので、一覧を閉じてから動かす */
