@@ -253,13 +253,14 @@
     });
   });
 
-  // アプリで保存したら、定期的な取り直しを待たずに読み直す
+  // アプリで保存したら、定期的な確認を待たずに、このファイルが変わったかを確かめる（変わっていなければ読み直さず、
+  // 選んだ行も残す。表に出ていない差分は、表に出たときの確認で読み直す）
   let seenTick = untrack(() => savedTick);
   $effect(() => {
     const tick = savedTick;
     if (tick === seenTick) return;
     seenTick = tick;
-    untrack(() => void load());
+    untrack(() => active && void check());
   });
 
   onMount(() => {

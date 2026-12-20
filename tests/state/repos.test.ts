@@ -141,9 +141,16 @@ describe("リポジトリと区画", () => {
     const { a } = await openTwo();
     vi.mocked(backend.repoStatus).mockClear();
     const before = repos.savedTick;
-    repos.markSaved(a.id);
+    // 別のリポジトリ（/b）のファイルを、/a のタブで開いて保存した
+    repos.markSaved(a.id, "/b/src/x.ts");
     expect(repos.savedTick).toBe(before + 1);
-    await vi.waitFor(() => expect(backend.repoStatus).toHaveBeenCalled());
+    await vi.waitFor(() => expect(backend.repoStatus).toHaveBeenCalledTimes(2));
+    expect(
+      vi
+        .mocked(backend.repoStatus)
+        .mock.calls.map((c) => c[1])
+        .sort(),
+    ).toEqual(["/a", "/b"]);
   });
 
   it("フォルダを開くたびに右に区画を足し、それぞれにターミナルを開く", async () => {

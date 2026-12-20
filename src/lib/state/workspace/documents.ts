@@ -169,11 +169,18 @@ export abstract class WorkspaceDocuments extends WorkspaceTerminals {
 
   /**
    * アプリのエディタで保存した。変更の一覧・ファイルの木の印・差分（{@link savedTick} を見る）と、左の一覧の変更の数を、
-   * 定期的な取り直しを待たずに読み直す
+   * 定期的な取り直しを待たずに読み直す。取り直すのは、タブを開いたリポジトリと、保存したファイル（path）を worktree の
+   * 中に持つ同じディストリビューションのリポジトリ（Ctrl+P で別のリポジトリのファイルを絶対パスで開いたときも、そちらの
+   * 数を直すため）
    */
-  markSaved(repoId: number) {
+  markSaved(repoId: number, path: string) {
     this.savedTick++;
-    void this.refresh(repoId);
+    const distro = this.distroName(repoId);
+    const inside = (root: string) => path === root || path.startsWith(root.endsWith("/") ? root : `${root}/`);
+    for (const r of this.list) {
+      const roots = r.status?.kind === "repo" ? r.status.worktrees.map((w) => w.path) : [r.path];
+      if (r.id === repoId || (this.distroName(r.id) === distro && roots.some(inside))) void this.refresh(r.id);
+    }
   }
 
   setDocDirty(docId: number, dirty: boolean) {
