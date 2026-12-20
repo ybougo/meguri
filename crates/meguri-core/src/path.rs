@@ -58,6 +58,21 @@ pub struct DroppedPaths {
     pub text: String,
     /// そのターミナルから読めるパスに直せないので貼らなかったもの（Windows のパスのまま）
     pub skipped: Vec<String>,
+    /// skipped のうち、`wslpath` を動かせて、直せないと答えたドライブのパス（WSL にマウントしていないドライブ）。
+    /// `wslpath` を動かせなかったもの（ディストリビューションが分からない・時間切れなど）は含めない（マウントしていない
+    /// と決めつけて、マウントを勧めないように）
+    pub unmounted: Vec<String>,
+}
+
+/// ドライブのパスを `wslpath` で直した結果
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DriveResult {
+    /// 直せた
+    Converted(String),
+    /// `wslpath` が直せないと答えた（マウントしていないドライブ）
+    NotMounted,
+    /// `wslpath` を動かせなかった（ディストリビューションが分からない・時間切れなど）
+    Unknown,
 }
 
 /// 落としたファイル 1 つの直し方
@@ -125,26 +140,37 @@ pub fn wslpath_args(distro: &str, drive_paths: &[&str]) -> Result<Vec<String>, c
     crate::wsl::exec_args(Some(distro), &argv)
 }
 
-/// [`WSLPATH_SCRIPT`] の出力を、パスごとの結果（直せなければ None）にする
-pub fn parse_wslpath(stdout: &[u8]) -> Vec<Option<String>> {
+/// [`WSLPATH_SCRIPT`] の出力を、パスごとの結果にする（UTF-8 として読めないパスは、直せなかったものとする）
+pub fn parse_wslpath(stdout: &[u8]) -> Vec<DriveResult> {
     let fields: Vec<&[u8]> = stdout.split(|&b| b == 0).collect();
     fields
         .chunks(2)
         .filter(|pair| pair.len() == 2)
-        .map(|pair| (pair[0] == b"OK").then(|| String::from_utf8(pair[1].to_vec()).ok()).flatten())
+        .map(|pair| match (pair[0] == b"OK").then(|| String::from_utf8(pair[1].to_vec()).ok()).flatten() {
+            Some(path) => DriveResult::Converted(path),
+            None => DriveResult::NotMounted,
+        })
         .collect()
 }
 
-/// 直し方と、ドライブのパスを直した結果（[`DropPlan::Drive`] の順。取れなかったら None）から、貼る文を作る。
-/// 直した後のパスに制御文字があるもの（マウント先の名前など）も貼らない
-pub fn finish_drop(paths: &[String], plans: &[DropPlan], drives: Option<&[Option<String>]>) -> DroppedPaths {
+/// 直し方と、ドライブのパスを直した結果（[`DropPlan::Drive`] の順。足りなければ動かせなかったものとする）から、
+/// 貼る文を作る。直した後のパスに制御文字があるもの（マウント先の名前など）も貼らない
+pub fn finish_drop(paths: &[String], plans: &[DropPlan], drives: &[DriveResult]) -> DroppedPaths {
     let mut quoted = Vec::new();
     let mut skipped = Vec::new();
-    let mut converted = drives.unwrap_or_default().iter();
+    let mut unmounted = Vec::new();
+    let mut converted = drives.iter();
     for (p, plan) in paths.iter().zip(plans) {
         let path = match plan {
             DropPlan::Ready(path) => Some(path.clone()),
-            DropPlan::Drive(_) => converted.next().cloned().flatten(),
+            DropPlan::Drive(_) => match converted.next() {
+                Some(DriveResult::Converted(path)) => Some(path.clone()),
+                Some(DriveResult::NotMounted) => {
+                    unmounted.push(p.clone());
+                    None
+                }
+                Some(DriveResult::Unknown) | None => None,
+            },
             DropPlan::Skip => None,
         };
         match path.filter(|q| q.starts_with('/') && crate::wsl::is_one_line(q)) {
@@ -152,7 +178,7 @@ pub fn finish_drop(paths: &[String], plans: &[DropPlan], drives: Option<&[Option
             None => skipped.push(p.clone()),
         }
     }
-    DroppedPaths { text: quoted.join(" "), skipped }
+    DroppedPaths { text: quoted.join(" "), skipped, unmounted }
 }
 
 /// bash の引数として 1 つに読まれるよう引用する。記号のない ASCII のパスはそのまま、それ以外は単一引用符で囲む
@@ -224,18 +250,22 @@ mod tests {
         assert_eq!(plans[5], DropPlan::Skip);
         // Z: はマウントしていない（wslpath が直せない）。D: はマウント先に改行がある
         let drives = parse_wslpath(b"OK\0/mnt/c/Users/me/shot.png\0NG\0\0OK\0/win/d\nx/it's (1).txt\0");
-        let dropped = finish_drop(&paths, &plans, Some(&drives));
+        let dropped = finish_drop(&paths, &plans, &drives);
         assert_eq!(dropped.text, "/mnt/c/Users/me/shot.png '/home/me/作業 用'");
         assert_eq!(dropped.skipped, [&paths[2], &paths[3], &paths[4], &paths[5], &paths[6]].map(|p| p.clone()));
+        // マウントしていないと分かったのは Z: だけ（D: は直せたが改行があるので貼らない）
+        assert_eq!(dropped.unmounted, [paths[4].clone()]);
     }
 
     #[test]
     fn ドライブのパスを直せなかったときも同じディストリビューションの_wsl_のパスは貼る() {
         let paths: Vec<String> = [r"C:\a.txt", r"\\wsl.localhost\Ubuntu\tmp"].map(String::from).into();
         let plans = plan_drop(&paths, Some("Ubuntu"));
-        let dropped = finish_drop(&paths, &plans, None);
+        let dropped = finish_drop(&paths, &plans, &[DriveResult::Unknown]);
         assert_eq!(dropped.text, "/tmp");
         assert_eq!(dropped.skipped, [paths[0].clone()]);
+        // wslpath を動かせなかったものは、マウントしていないと決めつけない
+        assert!(dropped.unmounted.is_empty());
     }
 
     #[test]
@@ -253,7 +283,15 @@ mod tests {
             .args(["-c", &format!("{fake}{WSLPATH_SCRIPT}"), "meguri", r"C:\x", r"Z:\y", r"D:\a", r"E:\b"])
             .output()
             .unwrap();
-        assert_eq!(parse_wslpath(&out.stdout), [Some("/mnt/c/x".into()), None, Some("/mnt/d/a\n".into()), None]);
+        assert_eq!(
+            parse_wslpath(&out.stdout),
+            [
+                DriveResult::Converted("/mnt/c/x".into()),
+                DriveResult::NotMounted,
+                DriveResult::Converted("/mnt/d/a\n".into()),
+                DriveResult::NotMounted
+            ]
+        );
     }
 
     #[test]

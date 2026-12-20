@@ -23,7 +23,7 @@ function fakeBackend(): WorkspaceBackend {
     revealInExplorer: vi.fn(async () => {}),
     writeText: vi.fn(async () => {}),
     alertUnseen: vi.fn(),
-    droppedPaths: vi.fn(async (paths: string[]) => ({ text: paths.join(" "), skipped: [] })),
+    droppedPaths: vi.fn(async (paths: string[]) => ({ text: paths.join(" "), skipped: [], unmounted: [] })),
   };
 }
 
@@ -1131,13 +1131,15 @@ describe("リポジトリと区画", () => {
   });
 
   it("エクスプローラーから落としたファイルは、区画のターミナルの入力欄に WSL のパスを貼り、読めないものは知らせる", async () => {
+    // 途中で null を入れるので、型の絞り込みを受けずに今の知らせを読む
+    const noticeNow = () => repos.notice;
     repos.defaultDistro = "Ubuntu";
     await repos.open({ distro: null, path: "/r" });
     const pane = repos.focusedPane!;
     const term = repos.termsIn(pane)[0];
     // シェルがまだ開いていなければ、ディストリビューションは分からないものとして直す（何も貼らずに知らせる）
     const dropped = ["C:\\a.png", "\\\\wsl.localhost\\Ubuntu\\home\\me\\b c"];
-    vi.mocked(backend.droppedPaths).mockResolvedValue({ text: "", skipped: dropped });
+    vi.mocked(backend.droppedPaths).mockResolvedValue({ text: "", skipped: dropped, unmounted: [] });
     await repos.dropFiles(pane.id, dropped);
     expect(backend.droppedPaths).toHaveBeenCalledWith(dropped, null);
     expect(term.paste).toBeNull();
@@ -1146,17 +1148,34 @@ describe("リポジトリと区画", () => {
     // シェルが開いたら、そのディストリビューションで直して貼る
     repos.setTermDistro(repos.list[0].id, "/r", term.id, "Ubuntu");
     repos.notice = null;
-    vi.mocked(backend.droppedPaths).mockResolvedValue({ text: "/mnt/c/a.png '/home/me/b c'", skipped: [] });
+    vi.mocked(backend.droppedPaths).mockResolvedValue({
+      text: "/mnt/c/a.png '/home/me/b c'",
+      skipped: [],
+      unmounted: [],
+    });
     await repos.dropFiles(pane.id, dropped);
     expect(vi.mocked(backend.droppedPaths).mock.lastCall?.[1]).toBe("Ubuntu");
     expect(term.paste?.text).toBe("/mnt/c/a.png '/home/me/b c' ");
     expect(repos.notice).toBeNull();
 
     term.paste = null;
-    vi.mocked(backend.droppedPaths).mockResolvedValue({ text: "", skipped: ["\\\\server\\share\\x"] });
+    vi.mocked(backend.droppedPaths).mockResolvedValue({ text: "", skipped: ["\\\\server\\share\\x"], unmounted: [] });
     await repos.dropFiles(pane.id, ["\\\\server\\share\\x"]);
     expect(term.paste).toBeNull();
     expect(repos.notice).toMatchObject({ error: true });
+    expect(noticeNow()?.text).not.toContain("mount");
+
+    // マウントしていないと分かったドライブだけ、どのドライブかとマウントの仕方を知らせる（詳細にも入れる）
+    vi.mocked(backend.droppedPaths).mockResolvedValue({
+      text: "",
+      skipped: ["G:\\a.xlsx", "C:\\b.txt"],
+      unmounted: ["G:\\a.xlsx"],
+    });
+    await repos.dropFiles(pane.id, ["G:\\a.xlsx", "C:\\b.txt"]);
+    expect(noticeNow()?.text).toContain("G:");
+    expect(noticeNow()?.text).not.toContain("C:");
+    expect(noticeNow()?.text).toContain("sudo mount -t drvfs G: /mnt/g");
+    expect(noticeNow()?.detail).toContain("sudo mount -t drvfs G: /mnt/g");
 
     // ターミナルを開いたときのディストリビューションで直す（後で WSL の既定が変わっても取り違えない）
     repos.setTermDistro(repos.list[0].id, "/r", term.id, "Debian");
@@ -1165,7 +1184,7 @@ describe("リポジトリと区画", () => {
 
     // パスを直している間にワークスペースを切り替えて裏に回ったら、貼らない（見えていないターミナルに入力しない）
     term.paste = null;
-    let answer: (dropped: { text: string; skipped: string[] }) => void = () => {};
+    let answer: (dropped: { text: string; skipped: string[]; unmounted: string[] }) => void = () => {};
     /** 変換を頼んだ回数（変換が始まってから表示を変えるため） */
     const asked = () => vi.mocked(backend.droppedPaths).mock.calls.length;
     vi.mocked(backend.droppedPaths).mockReturnValue(new Promise((resolve) => (answer = resolve)));
@@ -1173,7 +1192,7 @@ describe("リポジトリと区画", () => {
     const dropping = repos.dropFiles(pane.id, ["C:\\a.png"]);
     await vi.waitFor(() => expect(asked()).toBe(before + 1));
     repos.hidden = true;
-    answer({ text: "/mnt/c/a.png", skipped: [] });
+    answer({ text: "/mnt/c/a.png", skipped: [], unmounted: [] });
     await dropping;
     expect(term.paste).toBeNull();
     expect(repos.notice).toMatchObject({ error: true });
@@ -1185,12 +1204,12 @@ describe("リポジトリと区画", () => {
     const away = repos.dropFiles(pane.id, ["C:\\a.png"]);
     await vi.waitFor(() => expect(asked()).toBe(before + 1));
     repos.markHidden(repos.list[0].id, "/r", term.id);
-    answer({ text: "/mnt/c/a.png", skipped: [] });
+    answer({ text: "/mnt/c/a.png", skipped: [], unmounted: [] });
     await away;
     expect(term.paste).toBeNull();
 
     // 続けて落としたものは、答えが逆の順に届いても落とした順に貼る
-    const answers: ((d: { text: string; skipped: string[] }) => void)[] = [];
+    const answers: ((d: { text: string; skipped: string[]; unmounted: string[] }) => void)[] = [];
     vi.mocked(backend.droppedPaths).mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
     const pasted: string[] = [];
     // 代入で null に絞り込まれないよう、ターミナルから読み直す
@@ -1198,11 +1217,11 @@ describe("リポジトリと区画", () => {
     const first = repos.dropFiles(pane.id, ["C:\\1.png"]);
     const second = repos.dropFiles(pane.id, ["C:\\2.png"]);
     await vi.waitFor(() => expect(answers).toHaveLength(1));
-    answers[0]({ text: "/mnt/c/1.png", skipped: [] });
+    answers[0]({ text: "/mnt/c/1.png", skipped: [], unmounted: [] });
     await first;
     pasted.push(pastedText());
     await vi.waitFor(() => expect(answers).toHaveLength(2));
-    answers[1]({ text: "/mnt/c/2.png", skipped: [] });
+    answers[1]({ text: "/mnt/c/2.png", skipped: [], unmounted: [] });
     await second;
     pasted.push(pastedText());
     expect(pasted).toEqual(["/mnt/c/1.png ", "/mnt/c/2.png "]);
@@ -1215,7 +1234,7 @@ describe("リポジトリと区画", () => {
     const behindDialog = repos.dropFiles(pane.id, ["C:\\a.png"], () => !dialog);
     await vi.waitFor(() => expect(asked()).toBe(before + 1));
     dialog = true;
-    answer({ text: "/mnt/c/a.png", skipped: [] });
+    answer({ text: "/mnt/c/a.png", skipped: [], unmounted: [] });
     await behindDialog;
     expect(term.paste).toBeNull();
 

@@ -65,7 +65,7 @@ pub async fn dropped_paths(paths: Vec<String>, distro: Option<String>) -> Result
     let drives: Vec<&str> =
         plans.iter().filter_map(|p| if let path::DropPlan::Drive(w) = p { Some(w.as_str()) } else { None }).collect();
     // 多くのファイルを落としたときは、コマンドラインに収まるよう分けて直す。直せなかった分だけを貼らない
-    let mut converted: Vec<Option<String>> = Vec::with_capacity(drives.len());
+    let mut converted: Vec<path::DriveResult> = Vec::with_capacity(drives.len());
     for batch in path::wslpath_batches(&drives) {
         let results = match distro.as_deref() {
             Some(distro) => {
@@ -74,11 +74,12 @@ pub async fn dropped_paths(paths: Vec<String>, distro: Option<String>) -> Result
             }
             None => None,
         };
+        // 動かせなかった分は、マウントしていないと決めつけない
         let mut results = results.unwrap_or_default();
-        results.resize(batch.len(), None);
+        results.resize(batch.len(), path::DriveResult::Unknown);
         converted.extend(results);
     }
-    Ok(path::finish_drop(&paths, &plans, Some(&converted)))
+    Ok(path::finish_drop(&paths, &plans, &converted))
 }
 
 #[cfg(windows)]

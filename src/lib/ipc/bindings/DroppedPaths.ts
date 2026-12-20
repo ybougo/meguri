@@ -11,4 +11,10 @@ text: string,
 /**
  * そのターミナルから読めるパスに直せないので貼らなかったもの（Windows のパスのまま）
  */
-skipped: Array<string>, };
+skipped: Array<string>, 
+/**
+ * skipped のうち、`wslpath` を動かせて、直せないと答えたドライブのパス（WSL にマウントしていないドライブ）。
+ * `wslpath` を動かせなかったもの（ディストリビューションが分からない・時間切れなど）は含めない（マウントしていない
+ * と決めつけて、マウントを勧めないように）
+ */
+unmounted: Array<string>, };
