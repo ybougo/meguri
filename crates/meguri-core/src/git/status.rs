@@ -26,7 +26,9 @@ use serde::Serialize;
 ///   \x1f 使っている worktree \x1f 件名`（新しいコミットの順）
 /// - 既定のブランチ（`origin/HEAD`、なければ `origin/main`・`origin/master`・`main`・`master` のうち、コミットを指す最初の
 ///   もの）にマージ済みの
-///   ローカルブランチごとに `MG` 名前（既定のブランチと同じコミットを指すもの（作ったばかりのものなど）は除く）
+///   ローカルブランチごとに `MG` 名前（既定のブランチと同じコミットを指すものと、作ってから動かしていない（reflog が
+///   作ったときの 1 行だけの）ものは除く。作った後に fetch で既定のブランチが進むと、作ったばかりでもマージ済みに
+///   見えるため。reflog を残していなければ除かない）
 /// - リモートのブランチごとに `RB` `refs/remotes/<remote>/<名前> \x1f 短いハッシュ \x1f 日時 \x1f 件名`
 ///   （新しいコミットの順。`origin/HEAD` のような別名は除く）
 /// - `git worktree list` が失敗したら、worktree の後に `WTFAIL`（状態の取得の失敗にする）
@@ -92,7 +94,13 @@ for c in "$(git symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null)" refs
 done
 if [ -n "$mtip" ]; then
   git for-each-ref --merged="$mtip" --format='%(objectname)%1f%(refname)' refs/heads \
-    | while IFS= read -r l; do [ "${l%%$'\x1f'*}" != "$mtip" ] && r=${l#*$'\x1f'} && printf 'MG\0%s\0' "${r#refs/heads/}"; done
+    | while IFS= read -r l; do
+        [ "${l%%$'\x1f'*}" = "$mtip" ] && continue
+        r=${l#*$'\x1f'}
+        # reflog の行を 2 行まで読む（ブランチごとにプロセスを起こさない）
+        log=() && { mapfile -n 2 -t log < "$common/logs/$r"; } 2>/dev/null && [ "${#log[@]}" = 1 ] && continue
+        printf 'MG\0%s\0' "${r#refs/heads/}"
+      done
 fi
 git for-each-ref --sort=-committerdate refs/remotes \
   --format='%(symref)%1f%(refname)%1f%(objectname:short)%1f%(committerdate:unix)%1f%(subject)' \
@@ -574,15 +582,22 @@ SH\0cccc3333\x1f1700000200\x1fWIP on (no branch): 1234567 x\0";
         std::fs::create_dir_all(sb.0.join("repo")).unwrap();
         sb.git("repo", &["init", "-q", "-b", "main"]);
         sb.git("repo", &["commit", "-q", "--allow-empty", "-m", "a"]);
-        sb.git("repo", &["branch", "topic"]);
-        sb.git("repo", &["commit", "-q", "--allow-empty", "-m", "b"]);
+        // 作業してマージしたブランチ（作業していないブランチは、作ったばかりのものと見分けられないので除かれる）
+        let merge_work = |name: &str| {
+            sb.git("repo", &["checkout", "-q", "-b", name]);
+            sb.git("repo", &["commit", "-q", "--allow-empty", "-m", name]);
+            sb.git("repo", &["checkout", "-q", "main"]);
+            sb.git("repo", &["merge", "-q", "--no-ff", "-m", "merge", name]);
+        };
+        merge_work("topic");
         // topic と同じ名前の tag
         sb.git("repo", &["tag", "topic", "HEAD"]);
         // origin/HEAD が消えたブランチを指す
         sb.git("repo", &["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/gone"]);
         // 手元のブランチを上流にして、その上流を消す
         sb.git("repo", &["branch", "local-up"]);
-        sb.git("repo", &["branch", "follower", "HEAD~1"]);
+        merge_work("follower");
+        sb.git("repo", &["commit", "-q", "--allow-empty", "-m", "b"]);
         sb.git("repo", &["branch", "--set-upstream-to=local-up", "follower"]);
         sb.git("repo", &["branch", "-D", "local-up"]);
         // remote のブランチを上流にして、remote で消す
@@ -602,6 +617,26 @@ SH\0cccc3333\x1f1700000200\x1fWIP on (no branch): 1234567 x\0";
         assert!(find("follower").upstream_gone);
         assert!(!find("follower").remote_gone);
         assert!(find("pushed").remote_gone);
+    }
+
+    #[test]
+    fn 作ってから動かしていないブランチは_既定のブランチが進んでもマージ済みとしない() {
+        let sb = Sandbox::new("fresh");
+        std::fs::create_dir_all(sb.0.join("repo")).unwrap();
+        sb.git("repo", &["init", "-q", "-b", "main"]);
+        sb.git("repo", &["commit", "-q", "--allow-empty", "-m", "a"]);
+        sb.git("repo", &["branch", "fresh"]);
+        sb.git("repo", &["branch", "nolog"]);
+        sb.git("repo", &["branch", "moved"]);
+        sb.git("repo", &["commit", "-q", "--allow-empty", "-m", "b"]);
+        sb.git("repo", &["branch", "-f", "moved", "HEAD"]);
+        sb.git("repo", &["commit", "-q", "--allow-empty", "-m", "c"]);
+        // reflog を残していないブランチは、動かしたかが分からないので除かない
+        std::fs::remove_file(sb.0.join("repo/.git/logs/refs/heads/nolog")).unwrap();
+        let out = run_like_wsl(&status_args(None, &sb.path("repo")).unwrap(), STATUS_SCRIPT, &sb.0);
+        let RepoStatus::Repo { branches, .. } = parse_status(&out.stdout).unwrap() else { panic!() };
+        let merged: Vec<_> = branches.iter().filter(|b| b.merged).map(|b| b.name.as_str()).collect();
+        assert_eq!(merged, ["moved", "nolog"]);
     }
 
     #[test]
@@ -688,7 +723,9 @@ SH\0cccc3333\x1f1700000200\x1fWIP on (no branch): 1234567 x\0";
         sb.git("repo", &["commit", "-q", "--allow-empty", "-m", "手元の変更"]);
         sb.git("repo", &["worktree", "add", "-q", "-b", "feat/x", &sb.path("wt 空白/feat")]);
         sb.git("repo", &["worktree", "add", "-q", "--detach", &sb.path("det"), "HEAD~1"]);
-        sb.git("repo", &["branch", "topic", "HEAD~1"]);
+        // 作ってから動かしたブランチ（作ったままのものは、マージ済みとしない）
+        sb.git("repo", &["branch", "topic"]);
+        sb.git("repo", &["branch", "-f", "topic", "HEAD~1"]);
         std::fs::write(sb.0.join("repo/未追跡.txt"), "x").unwrap();
 
         // fetch（上流との差は fetch の後に変わる）
