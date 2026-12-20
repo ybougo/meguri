@@ -642,9 +642,10 @@
     margin-top: 4px;
     padding-left: 33px;
   }
+  /* 狭いときも件数が読めるよう、消えるほどには縮めない（入らなければ次の行に回る） */
   .summary {
-    flex: 1;
-    min-width: 0;
+    flex: 1 1 auto;
+    min-width: 7em;
     overflow: hidden;
     color: var(--muted);
     font-size: 11px;

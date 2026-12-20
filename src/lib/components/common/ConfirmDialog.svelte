@@ -40,11 +40,12 @@
   onkeydown={(e) =>
     (e.key === "Enter" || e.key === " ") && e.repeat && e.target instanceof HTMLButtonElement && e.preventDefault()}
   aria-labelledby="confirm-message"
+  aria-describedby={request && request.points.length > 0 ? "confirm-points" : undefined}
 >
   {#if request}
     <p id="confirm-message">{request.message}</p>
     {#if request.points.length > 0}
-      <ul class="points">
+      <ul class="points" id="confirm-points">
         {#each request.points as item, i (i)}<li>{item}</li>{/each}
       </ul>
     {/if}
