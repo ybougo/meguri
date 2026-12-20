@@ -60,6 +60,8 @@
     ondismissresume?: () => void;
     /** プロンプトを出す前にシェルが実行するコマンド（起動プリセット・エージェントへの依頼） */
     startupCommand?: string | null;
+    /** 文字の大きさ（px）。変えたら、その場で描き直して行と列の数を合わせ直す */
+    fontSize?: number;
   }
   let {
     cwd,
@@ -71,6 +73,7 @@
     onpasted,
     onpasteimage,
     onpasteskipped,
+    fontSize = 14,
     ontitle,
     onoutput,
     onlink,
@@ -361,7 +364,7 @@
   onMount(() => {
     const t = new Terminal({
       fontFamily: '"Cascadia Mono", "BIZ UDGothic", Consolas, monospace',
-      fontSize: 14,
+      fontSize: untrack(() => fontSize),
       scrollback: 10_000,
       cursorBlink: false,
       theme: THEME,
@@ -603,6 +606,14 @@
       cancelAnimationFrame(frame);
       disableWebgl();
     };
+  });
+
+  $effect(() => {
+    const t = term;
+    const size = fontSize;
+    if (!t || t.options.fontSize === size) return;
+    t.options.fontSize = size;
+    refit();
   });
 
   // 差分からの指示を入力欄に貼る（括弧付き貼り付けに対応したプログラムには、改行を含めて 1 つの入力として渡る）

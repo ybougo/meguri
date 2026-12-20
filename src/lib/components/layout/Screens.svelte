@@ -61,6 +61,7 @@
                 tr("画像を置いている間にキーを押した・ターミナルを切り替えたので、パスを貼りませんでした: {0}", text),
                 true,
               )}
+            fontSize={prefs.terminalFontSize}
             ontitle={(title) => repos.setTitle(r.id, g.path, t.id, title)}
             onoutput={(at, hidden) => repos.markOutput(r.id, g.path, t.id, at, hidden)}
             onlink={(uri) => void repos.copy(uri, tr("リンク"))}

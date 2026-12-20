@@ -19,6 +19,12 @@ export type SavedWorkspace = Pick<Workspaces, "entries" | "sameDistro" | "defaul
 /** 左の一覧の幅の下限（px） */
 export const SIDEBAR_MIN = 180;
 
+/** ターミナルの文字の大きさ（px）の範囲と既定値 */
+export const TERMINAL_FONT_SIZE = { min: 8, max: 32, default: 14 };
+
+/** 自動 fetch の間隔（分）の選択肢。0 は自動では fetch しない */
+export const FETCH_INTERVALS = [0, 1, 5, 10, 15, 30, 60];
+
 /** まとめて保存するまで待つ時間 */
 const SAVE_DELAY_MS = 500;
 
@@ -28,7 +34,9 @@ const SAVE_DELAY_MS = 500;
  */
 export class Preferences {
   /** 自動 fetch の間隔（分）。0 なら自動では fetch しない */
-  fetchIntervalMin = 5;
+  fetchIntervalMin = $state(5);
+  /** ターミナルの文字の大きさ（px） */
+  terminalFontSize = $state(TERMINAL_FONT_SIZE.default);
   sidebarMode = $state<SidebarMode>("branch");
   /** 左の一覧を隠している（左端に細い帯だけ出す） */
   sidebarHidden = $state(false);
@@ -76,6 +84,7 @@ export class Preferences {
     this.sidebarHidden = settings.sidebar_hidden;
     this.sidebarWidth = Math.max(SIDEBAR_MIN, settings.sidebar_width);
     this.diffMode = toDiffMode(settings.diff_mode);
+    this.terminalFontSize = clampFontSize(settings.terminal_font_size);
     this.agentCli = AGENT_CLIS.find((c) => c === settings.agent_cli) ?? "claude";
     this.terminalPresets = this.presetsWithHome(settings.terminal_presets);
     this.workspace.notes.load(settings.worktree_notes);
@@ -159,6 +168,16 @@ export class Preferences {
     this.scheduleSave();
   }
 
+  setFetchInterval(min: number) {
+    this.fetchIntervalMin = Math.max(0, Math.floor(min));
+    this.scheduleSave(true);
+  }
+
+  setTerminalFontSize(size: number) {
+    this.terminalFontSize = clampFontSize(size);
+    this.scheduleSave();
+  }
+
   setDiffMode(mode: DiffMode) {
     this.diffMode = mode;
     this.scheduleSave();
@@ -199,11 +218,18 @@ export class Preferences {
       sidebar_hidden: this.sidebarHidden,
       sidebar_width: this.sidebarWidth,
       diff_mode: this.diffMode,
+      terminal_font_size: this.terminalFontSize,
       agent_cli: this.agentCli,
       terminal_presets: this.terminalPresets,
       worktree_notes: this.workspace.notes.entries(),
     };
   }
+}
+
+/** ターミナルの文字の大きさを範囲に収める（数でなければ既定値） */
+export function clampFontSize(size: number): number {
+  if (!Number.isFinite(size)) return TERMINAL_FONT_SIZE.default;
+  return Math.min(TERMINAL_FONT_SIZE.max, Math.max(TERMINAL_FONT_SIZE.min, Math.round(size)));
 }
 
 /** `extra` のうち、`base` に同じ名前とコマンドのものがないものを後ろに足す */

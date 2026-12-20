@@ -21,8 +21,10 @@
     /** 上段に出すエラー（WSL に届かない・設定を読めないなど） */
     error: string;
     onopenfolder: () => void;
+    /** 設定の画面を開く */
+    onsettings: () => void;
   }
-  let { workspaces, repos, prefs, defaultDistro, error, onopenfolder }: Props = $props();
+  let { workspaces, repos, prefs, defaultDistro, error, onopenfolder, onsettings }: Props = $props();
 
   /** ワークスペースの切り替えのメニュー（開いていなければ null） */
   let workspaceMenu = $state<{ x: number; y: number; anchor: HTMLElement } | null>(null);
@@ -155,6 +157,9 @@
       <option value="ja" lang="ja">日本語</option>
       <option value="en" lang="en">English</option>
     </select>
+    <button class="settings" title={tr("設定")} aria-label={tr("設定")} disabled={!prefs.loaded} onclick={onsettings}>
+      ⚙
+    </button>
   </div>
 </header>
 {#if workspaceMenu}
@@ -281,5 +286,21 @@
     background: var(--panel);
     color: var(--text);
     font: 12px var(--font);
+  }
+  .settings {
+    flex: none;
+    align-self: center;
+    width: 24px;
+    height: 22px;
+    margin: 0 4px 3px 0;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-size: 14px;
+  }
+  .settings:hover:not(:disabled) {
+    background: transparent;
+    color: var(--text);
   }
 </style>

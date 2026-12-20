@@ -44,6 +44,10 @@ sidebar_width: number,
  */
 diff_mode: string, 
 /**
+ * ターミナルの文字の大きさ（px）
+ */
+terminal_font_size: number, 
+/**
  * エージェントに頼むときに起動する CLI（"claude"・"codex"・"copilot"・"opencode"・"agy"。最後に選んだもの）
  */
 agent_cli: string, 

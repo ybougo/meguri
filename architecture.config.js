@@ -106,6 +106,7 @@ export const frontend = {
       "StatusBar",
       "TerminalSwitcher",
       "CommandPalette",
+      "SettingsDialog",
     ],
   },
 };

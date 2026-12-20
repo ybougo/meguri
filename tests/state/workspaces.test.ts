@@ -48,6 +48,7 @@ function settings(part: Partial<AppSettings>): AppSettings {
     language: "ja",
     theme: "system",
     fetch_interval_min: 0,
+    terminal_font_size: 14,
     sidebar_mode: "branch",
     sidebar_hidden: false,
     sidebar_width: 300,

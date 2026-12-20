@@ -21,6 +21,7 @@ const stored: AppSettings = {
   language: "ja",
   theme: "dark",
   fetch_interval_min: 0,
+  terminal_font_size: 99,
   sidebar_mode: "files",
   sidebar_hidden: true,
   sidebar_width: 10,
@@ -49,6 +50,24 @@ describe("画面の設定", () => {
     expect(prefs.sidebarWidth).toBe(180);
     expect(prefs.diffMode).toBe("unified");
     expect(prefs.agentCli).toBe("claude");
+    expect(prefs.terminalFontSize).toBe(32);
+  });
+
+  it("設定の画面で変えた自動 fetch の間隔とターミナルの文字の大きさを保存する", async () => {
+    vi.useFakeTimers();
+    const b = backend(async () => stored);
+    const prefs = new Preferences(workspace, b, vi.fn());
+    await prefs.load();
+    prefs.markLoaded();
+    prefs.setFetchInterval(10);
+    prefs.setTerminalFontSize(3);
+    expect(prefs.terminalFontSize).toBe(8);
+    prefs.setTerminalFontSize(Number.NaN);
+    expect(prefs.terminalFontSize).toBe(14);
+    prefs.setTerminalFontSize(17.4);
+    await vi.runAllTimersAsync();
+    expect(b.save.mock.calls.at(-1)?.[0]).toMatchObject({ fetch_interval_min: 10, terminal_font_size: 17 });
+    vi.useRealTimers();
   });
 
   it("~ のまま保存した起動プリセットは、ディストリビューションの指定を変えずにホームの絶対パスのものにする", async () => {

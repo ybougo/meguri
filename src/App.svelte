@@ -38,6 +38,7 @@
   import StatusBar from "$lib/components/layout/StatusBar.svelte";
   import TerminalSwitcher from "$lib/components/layout/TerminalSwitcher.svelte";
   import CommandPalette from "$lib/components/layout/CommandPalette.svelte";
+  import SettingsDialog from "$lib/components/layout/SettingsDialog.svelte";
   import Sidebar from "$lib/components/sidebar/Sidebar.svelte";
   import SidebarResize from "$lib/components/sidebar/SidebarResize.svelte";
   import TerminalPresets from "$lib/components/terminal/TerminalPresets.svelte";
@@ -219,6 +220,8 @@
   let terminalSwitcher = $state(false);
   /** コマンドの一覧（Ctrl+Shift+P） */
   let commandPalette = $state(false);
+  /** 設定の画面 */
+  let settingsOpen = $state(false);
 
   /** コマンドの一覧の中身（開いたときと、選んだものを動かす直前に作る） */
   function commands() {
@@ -238,6 +241,7 @@
           }
         : null,
       onsettings: () => prefs.scheduleSave(true),
+      opensettings: () => (settingsOpen = true),
     });
   }
   /** 起動プリセットを編集しているリポジトリ */
@@ -430,7 +434,15 @@
 <svelte:window bind:innerWidth={windowWidth} onkeydown={onKeydown} oncontextmenu={onContextMenu} />
 
 <main>
-  <RepoTabs {workspaces} {repos} {prefs} defaultDistro={home?.distro ?? null} {error} onopenfolder={openFolder} />
+  <RepoTabs
+    {workspaces}
+    {repos}
+    {prefs}
+    defaultDistro={home?.distro ?? null}
+    {error}
+    onopenfolder={openFolder}
+    onsettings={() => (settingsOpen = true)}
+  />
 
   <div
     class="body"
@@ -535,6 +547,9 @@
   {/if}
   {#if commandPalette}
     <CommandPalette {commands} onclose={() => (commandPalette = false)} />
+  {/if}
+  {#if settingsOpen}
+    <SettingsDialog {prefs} onclose={() => (settingsOpen = false)} />
   {/if}
   {#if fileDropRect}
     <div

@@ -209,6 +209,14 @@ export const english = {
   "新しいターミナルで AI を起動し、出している変更のレビューを頼む（ファイルは書き換えない）":
     "Start an AI in a new terminal and ask it to review the shown changes (it does not edit files)",
   レビュー: "Review",
+  設定: "Settings",
+  "自動では fetch しない": "Don't fetch automatically",
+  "{0} 分ごと": "Every {0} min",
+  "自動 fetch": "Auto fetch",
+  "AI に頼むときの CLI": "CLI for AI requests",
+  ターミナルの文字の大きさ: "Terminal font size",
+  "変えたものはすぐに反映して保存します。AI に頼むときの CLI は、頼むときに選び直したものにも変わります。":
+    "Changes apply and save immediately. The CLI for AI requests also follows the one you pick when asking.",
   新しいターミナル: "New terminal",
   "ターミナル・タブを閉じる": "Close terminal or tab",
   次のターミナル: "Next terminal",
