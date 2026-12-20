@@ -616,7 +616,9 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* 動いている操作は、ボタンが押せない理由なので縮めない */
   .hint.busy {
+    flex: none;
     color: var(--accent);
   }
   .scope {

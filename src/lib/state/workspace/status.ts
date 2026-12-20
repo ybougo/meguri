@@ -106,8 +106,11 @@ export abstract class WorkspaceStatus extends WorkspaceBase {
       const fetched = await this.backend.repoFetch(repo.distro, repo.path, auto);
       if (auto) repo.autoFetchBlocked = !fetched;
       repo.fetchError = "";
+      // 手で押した fetch は、終わったことを知らせる（自動 fetch は知らせない）
+      if (!auto) this.notify(tr("fetch しました"));
     } catch (e) {
       repo.fetchError = String(e);
+      if (!auto) this.notifyError(tr("fetch に失敗"), e);
     } finally {
       repo.fetching = false;
     }
