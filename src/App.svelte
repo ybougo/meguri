@@ -371,7 +371,8 @@
         if (pane) quickOpen = true;
         break;
       case "commandPalette":
-        commandPalette = true;
+        // 設定を読み込む前は開かない（ワークスペースの作成・切り替えなどが、開き直す前の状態に効いてしまうため）
+        if (prefs.loaded) commandPalette = true;
         break;
       case "terminalSwitcher":
         terminalSwitcher = true;

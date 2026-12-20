@@ -24,46 +24,53 @@ export interface PaletteContext {
 }
 
 /**
- * 一覧に出すキー操作（区画の最大化・大きさをそろえるは区画のまとまりに出す。コマンドの一覧そのものは出さない）
+ * 一覧に出すキー操作と、動かすのに要るもの（pane はフォーカスしている区画、repo は開いているリポジトリ。なければ押せない
+ * 行にする）。区画の最大化・大きさをそろえるは区画のまとまりに出す。コマンドの一覧そのものは出さない
  */
-const SHORTCUT_LABELS: Partial<Record<Shortcut, () => string>> = {
-  newTerminal: () => tr("新しいターミナル"),
-  closeTerminal: () => tr("ターミナル・タブを閉じる"),
-  nextTerminal: () => tr("次のターミナル"),
-  prevTerminal: () => tr("前のターミナル"),
-  terminalSwitcher: () => tr("ターミナルを指定して移る…"),
-  nextBlockedTerminal: () => tr("承認待ちのターミナルに移る"),
-  quickOpen: () => tr("ファイルを指定して開く…"),
-  openFolder: () => tr("フォルダを開く…"),
-  nextWorktree: () => tr("次の worktree"),
-  prevWorktree: () => tr("前の worktree"),
-  toggleSidebar: () => tr("左の一覧を出す・隠す"),
-  showFiles: () => tr("左の一覧: ファイル"),
-  showChanges: () => tr("左の一覧: 変更"),
-  showSearch: () => tr("左の一覧: 検索"),
-  splitRight: () => tr("区画を右に分ける"),
-  nextPane: () => tr("次の区画"),
-  prevPane: () => tr("前の区画"),
+const SHORTCUT_COMMANDS: Partial<Record<Shortcut, { label: () => string; needs?: "pane" | "repo" }>> = {
+  newTerminal: { label: () => tr("新しいターミナル"), needs: "pane" },
+  closeTerminal: { label: () => tr("ターミナル・タブを閉じる"), needs: "pane" },
+  nextTerminal: { label: () => tr("次のターミナル"), needs: "pane" },
+  prevTerminal: { label: () => tr("前のターミナル"), needs: "pane" },
+  terminalSwitcher: { label: () => tr("ターミナルを指定して移る…") },
+  nextBlockedTerminal: { label: () => tr("承認待ちのターミナルに移る") },
+  quickOpen: { label: () => tr("ファイルを指定して開く…"), needs: "pane" },
+  openFolder: { label: () => tr("フォルダを開く…") },
+  nextWorktree: { label: () => tr("次の worktree"), needs: "repo" },
+  prevWorktree: { label: () => tr("前の worktree"), needs: "repo" },
+  toggleSidebar: { label: () => tr("左の一覧を出す・隠す"), needs: "repo" },
+  showFiles: { label: () => tr("左の一覧: ファイル"), needs: "repo" },
+  showChanges: { label: () => tr("左の一覧: 変更"), needs: "repo" },
+  showSearch: { label: () => tr("左の一覧: 検索"), needs: "repo" },
+  splitRight: { label: () => tr("区画を右に分ける"), needs: "pane" },
+  nextPane: { label: () => tr("次の区画"), needs: "pane" },
+  prevPane: { label: () => tr("前の区画"), needs: "pane" },
 };
 
-/** メニューの項目をコマンドにする（区切り線は除く）。hint がキーの書き方なら、ショートカットとして右に出す */
+/**
+ * メニューの項目をコマンドにする（区切り線は除く）。hint がキーの書き方なら、ショートカットとして右に出す。id は
+ * まとまりと名前から作る（並びの添字にすると、一覧を開いている間に項目が増減したとき、選んだ行と別の操作を動かすため。
+ * 同じ名前が並ぶときだけ何番目かを足す）
+ */
 function fromMenu(group: string, items: MenuItem[]): PaletteCommand[] {
   const keys = new Set(Object.values(SHORTCUT_KEYS));
-  return items.flatMap((it, i) =>
-    it === "separator"
-      ? []
-      : [
-          {
-            id: `${group}:${i}`,
-            group,
-            label: it.label,
-            ...(it.hint && keys.has(it.hint) ? { keys: it.hint } : { hint: it.hint }),
-            danger: it.danger,
-            disabled: it.disabled,
-            run: it.action,
-          },
-        ],
-  );
+  const seen = new Map<string, number>();
+  return items.flatMap((it) => {
+    if (it === "separator") return [];
+    const n = seen.get(it.label) ?? 0;
+    seen.set(it.label, n + 1);
+    return [
+      {
+        id: `${group}\0${it.label}\0${n}`,
+        group,
+        label: it.label,
+        ...(it.hint && keys.has(it.hint) ? { keys: it.hint } : { hint: it.hint }),
+        danger: it.danger,
+        disabled: it.disabled,
+        run: it.action,
+      },
+    ];
+  });
 }
 
 /**
@@ -74,13 +81,15 @@ function fromMenu(group: string, items: MenuItem[]): PaletteCommand[] {
 export function paletteCommands(ctx: PaletteContext): PaletteCommand[] {
   const { repos, workspaces } = ctx;
   const general = tr("操作");
-  const commands: PaletteCommand[] = Object.entries(SHORTCUT_LABELS).map(([key, label]) => {
+  const has = { pane: repos.focusedPane !== null, repo: repos.active !== null };
+  const commands: PaletteCommand[] = Object.entries(SHORTCUT_COMMANDS).map(([key, c]) => {
     const s = key as Shortcut;
     return {
       id: `shortcut:${s}`,
       group: general,
-      label: label(),
+      label: c.label(),
       keys: SHORTCUT_KEYS[s],
+      disabled: c.needs !== undefined && !has[c.needs],
       run: () => ctx.runShortcut(s),
     };
   });

@@ -41,13 +41,13 @@
       run(chosen);
     } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      const n = results.length;
+      // 押せない行は飛ばす
+      const enabled = results.filter((c) => !c.disabled);
+      const n = enabled.length;
       if (n === 0) return;
-      const from = Math.max(
-        0,
-        results.findIndex((c) => c.id === chosen),
-      );
-      chosen = results[(from + (e.key === "ArrowDown" ? 1 : -1) + n) % n].id;
+      const at = enabled.findIndex((c) => c.id === chosen);
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      chosen = enabled[at < 0 ? 0 : (at + step + n) % n].id;
       await tick();
       list?.querySelector(".sel")?.scrollIntoView({ block: "nearest" });
     }

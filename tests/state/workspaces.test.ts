@@ -617,6 +617,9 @@ describe("コマンドの一覧の中身", () => {
     newTerminal.run();
     expect(runShortcut).toHaveBeenCalledWith("newTerminal");
     expect(commands.some((c) => c.id === "settings")).toBe(true);
+    // 開いている区画がない（空のワークスペース）ので、区画が要るキー操作は押せない
+    expect(commands.find((c) => c.id === "shortcut:quickOpen")?.disabled).toBe(true);
+    expect(commands.find((c) => c.id === "shortcut:openFolder")?.disabled).toBe(false);
     expect(commands.some((c) => c.id.startsWith("theme:"))).toBe(true);
     const first = workspaces.items[0];
     // 裏のワークスペースの名前の行（今のものには ● が付く）
