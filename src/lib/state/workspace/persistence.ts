@@ -8,7 +8,7 @@ import {
   type SavedPane,
 } from "$lib/domain/layout";
 import type { RepoEntry } from "$lib/ipc/settings";
-import { AGENT_CLIS, type AgentCli } from "$lib/domain/agent";
+import { canResume, RESUMABLE_CLIS, type AgentCli } from "$lib/domain/agent";
 import type { DocTab, Pane, Repo, TermTab } from "./types";
 import { diffDoc, fileDoc } from "./documents";
 import { WorkspaceRepoActions } from "./repoActions";
@@ -26,7 +26,9 @@ const MAX_RESTORED_TERMS = 16;
  * 含めない（元の案内のほうを残すので、同じ会話を 2 つと数えないように）
  */
 export function savedCli(t: TermTab): AgentCli | null {
-  return t.resumeFrom !== null ? null : (t.cli ?? t.resume?.cli ?? null);
+  if (t.resumeFrom !== null) return null;
+  const cli = t.cli ?? t.resume?.cli ?? null;
+  return canResume(cli) ? cli : null;
 }
 
 /**
@@ -250,7 +252,7 @@ export abstract class WorkspacePersistence extends WorkspaceRepoActions {
     const distros = Array.isArray(saved.agentDistros) ? saved.agentDistros : [];
     const here = this.distroName(pane.repoId);
     opened.forEach((t, i) => {
-      const cli = AGENT_CLIS.find((c) => c === agents[i]);
+      const cli = RESUMABLE_CLIS.find((c) => c === agents[i]);
       const was = typeof distros[i] === "string" ? distros[i] : null;
       // 前と同じディストリビューションで開くと分かるときだけ出す（別の会話の履歴を開かないように）
       const several = Array.isArray(saved.agentSeveral) && saved.agentSeveral[i] === true;

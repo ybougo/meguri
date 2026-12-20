@@ -1,4 +1,4 @@
-/** WSL 側で標準のコマンド（claude・codex・copilot）を探す（本物は src/lib/app/backends.ts でつなぐ） */
+/** WSL 側で標準のコマンド（claude・codex・copilot・opencode・agy）を探す（本物は src/lib/app/backends.ts でつなぐ） */
 export type PresetCommandFinder = (distro: string | null, cwd: string) => Promise<string[]>;
 
 /** 起動メニュー用の確認結果を、ディストリビューションと作業ディレクトリごとに使い回す */

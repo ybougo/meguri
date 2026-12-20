@@ -74,7 +74,7 @@ pub fn startup_shell_args(distro: Option<&str>, cwd: &str, command: &str) -> Res
 const PRESET_PROBE_PREFIX: &str = "MEGURI_PRESET_COMMANDS:";
 const PRESET_PROBE: &str = concat!(
     "builtin printf '\\nMEGURI_PRESET_COMMANDS:'; ",
-    "for name in claude codex copilot; do case $(builtin type -t -- \"$name\") in ",
+    "for name in claude codex copilot opencode agy; do case $(builtin type -t -- \"$name\") in ",
     "alias|function) ;; ",
     "file) executable=$(builtin command -v -- \"$name\"); [[ -f $executable && -x $executable ]] || continue ;; ",
     "*) continue ;; esac; builtin printf ' %s' \"$name\"; done; builtin printf '\\n'",

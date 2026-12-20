@@ -261,7 +261,11 @@ describe("左の一覧のメニュー", () => {
     // 頼む CLI を選んで確かめてから頼み、選んだ CLI を覚える
     item.action();
     const request = confirmRequest();
-    expect(request?.choices).toEqual({ label: "頼む AI", options: ["claude", "codex", "copilot"], value: "codex" });
+    expect(request?.choices).toEqual({
+      label: "頼む AI",
+      options: ["claude", "codex", "copilot", "opencode", "agy"],
+      value: "codex",
+    });
     request!.choices!.value = "copilot";
     answerConfirm(true);
     await vi.waitFor(() =>

@@ -365,6 +365,7 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
     const resume = found?.term.resume;
     if (!found || !resume || resume.pending) return;
     const command = resumeCommand(resume.cli, resume.several);
+    if (command === null) return;
     const name = AGENT_NAMES[resume.cli];
     const pane = this.pane(found.term.pane);
     // 開けたときだけ進める（フォルダが消えていたときなどは案内を残す）

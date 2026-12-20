@@ -44,7 +44,7 @@ sidebar_width: number,
  */
 diff_mode: string, 
 /**
- * エージェントに頼むときに起動する CLI（"claude"・"codex"・"copilot"。最後に選んだもの）
+ * エージェントに頼むときに起動する CLI（"claude"・"codex"・"copilot"・"opencode"・"agy"。最後に選んだもの）
  */
 agent_cli: string, 
 /**

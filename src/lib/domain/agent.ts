@@ -1,19 +1,33 @@
 import { tr } from "$lib/i18n/i18n.svelte";
 /**
  * ターミナルで動かす AI の CLI に作業を頼む（新しいターミナルを開き、依頼文を引数にして起動する）。
- * Claude Code と Codex CLI は `<cli> "依頼文"`、Copilot CLI は `copilot -i "依頼文"` で対話の画面を開き、
- * 依頼文を最初の入力として受け取る（Copilot CLI は引数をサブコマンドとして読むので -i が要る）。
+ * どの CLI も対話の画面を開き、依頼文を最初の入力として受け取る。Claude Code と Codex CLI は `<cli> "依頼文"`、
+ * ほかは引数をサブコマンドや作業フォルダとして読むので、依頼文を渡すオプションを付ける（{@link PROMPT_OPTIONS}）。
  */
 
-export type AgentCli = "claude" | "codex" | "copilot";
+export type AgentCli = "claude" | "codex" | "copilot" | "opencode" | "agy";
 
-export const AGENT_CLIS: AgentCli[] = ["claude", "codex", "copilot"];
+export const AGENT_CLIS: AgentCli[] = ["claude", "codex", "copilot", "opencode", "agy"];
 
 /** タブに出す名前（起動プリセットと同じ） */
 export const AGENT_NAMES: Record<AgentCli, string> = {
   claude: "Claude Code",
   codex: "Codex CLI",
   copilot: "GitHub Copilot CLI",
+  opencode: "OpenCode",
+  agy: "Antigravity CLI",
+};
+
+/**
+ * 依頼文を最初の入力として渡すオプション（CLI の版で変わるので、作るときに --help で確かめたもの。copilot 1.0.116・
+ * opencode 2.6.5・agy 1.6.1）。agy の -p は答えを出して終わるので、対話を続ける -i を使う
+ */
+const PROMPT_OPTIONS: Record<AgentCli, string | null> = {
+  claude: null,
+  codex: null,
+  copilot: "-i",
+  opencode: "--prompt",
+  agy: "-i",
 };
 
 /** 起動したコマンドが、どの CLI を動かすものか（先頭の語で決める。どれでもなければ null） */
@@ -31,16 +45,27 @@ export function agentCliOfApp(app: string | null): AgentCli | null {
 }
 
 /**
- * 前回の会話を続けて CLI を起動するコマンド（CLI の版で変わるので、作るときに --help で確かめたもの。claude 2.1.352・
- * codex 0.179.0・copilot 1.0.126）。several なら同じ worktree で同じ CLI を複数動かしていたので、最後の会話ではなく、
- * 会話を選ぶ画面を開く（どのターミナルがどの会話かは分からないため）
+ * 前回の会話を続けて開ける CLI。opencode と agy は、最後の会話を開くオプション（--continue）が worktree を区別するか
+ * 確かめられず、会話を選ぶ画面を開くオプションもないので含めない（別の worktree の会話を開かないように）
  */
-export function resumeCommand(cli: AgentCli, several: boolean): string {
-  // 失敗したら（CLI がない・続ける会話がないなど）シェルも閉じる（ターミナルが終わったことで、案内を戻せるように）
-  return `${resumeInvocation(cli, several)} || exit $?`;
+export const RESUMABLE_CLIS: readonly AgentCli[] = ["claude", "codex", "copilot"];
+
+export function canResume(cli: AgentCli | null): cli is AgentCli {
+  return cli !== null && RESUMABLE_CLIS.includes(cli);
 }
 
-function resumeInvocation(cli: AgentCli, several: boolean): string {
+/**
+ * 前回の会話を続けて CLI を起動するコマンド（CLI の版で変わるので、作るときに --help で確かめたもの。claude 2.1.352・
+ * codex 0.179.0・copilot 1.0.126）。several なら同じ worktree で同じ CLI を複数動かしていたので、最後の会話ではなく、
+ * 会話を選ぶ画面を開く（どのターミナルがどの会話かは分からないため）。続けられない CLI（{@link canResume}）は null
+ */
+export function resumeCommand(cli: AgentCli, several: boolean): string | null {
+  const invocation = resumeInvocation(cli, several);
+  // 失敗したら（CLI がない・続ける会話がないなど）シェルも閉じる（ターミナルが終わったことで、案内を戻せるように）
+  return invocation === null ? null : `${invocation} || exit $?`;
+}
+
+function resumeInvocation(cli: AgentCli, several: boolean): string | null {
   // claude --continue と codex resume --last は、起動したフォルダの最後の会話を開く
   switch (cli) {
     case "claude":
@@ -50,6 +75,9 @@ function resumeInvocation(cli: AgentCli, several: boolean): string {
     case "copilot":
       // copilot --continue はリポジトリの最後の会話を開き、worktree（branch）を区別しないので、いつも選ぶ画面を開く
       return "copilot --resume";
+    case "opencode":
+    case "agy":
+      return null;
   }
 }
 
@@ -75,7 +103,8 @@ const MAX_FILES = 20;
  */
 export function agentCommand(cli: AgentCli, prompt: string): string {
   const line = prompt.replace(/\s*[\p{Cc}\u2028\u2029][\s\p{Cc}\u2028\u2029]*/gu, " ").trim();
-  return `${cli === "copilot" ? "copilot -i" : cli} '${line.replaceAll("'", `'\\''`)}'`;
+  const option = PROMPT_OPTIONS[cli];
+  return `${option ? `${cli} ${option}` : cli} '${line.replaceAll("'", `'\\''`)}'`;
 }
 
 /** conflict したファイルの並び（多ければ残りは数だけ） */

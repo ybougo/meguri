@@ -7,7 +7,8 @@ import { agentCommand } from "$lib/domain/agent";
  * （CLI の代わりに、受け取った引数をそのまま出す関数を置く）
  */
 function firstArgument(command: string): string {
-  const script = 'claude() { printf "%s" "$1"; }; copilot() { printf "%s" "$2"; }; builtin eval -- "$1"';
+  const script =
+    'claude() { printf "%s" "$1"; }; copilot() { printf "%s" "$2"; }; opencode() { printf "%s" "$2"; }; agy() { printf "%s" "$2"; }; builtin eval -- "$1"';
   return execFileSync("bash", ["--noprofile", "--norc", "-c", script, "meguri", command], { encoding: "utf8" });
 }
 
@@ -16,6 +17,15 @@ describe("エージェントの起動コマンド", () => {
     const prompt = `It's "quoted" $HOME \`date\` !! \\ ; rm -rf / && echo 日本語`;
     expect(firstArgument(agentCommand("claude", prompt))).toBe(prompt);
     expect(firstArgument(agentCommand("copilot", prompt))).toBe(prompt);
+    expect(firstArgument(agentCommand("opencode", prompt))).toBe(prompt);
+    expect(firstArgument(agentCommand("agy", prompt))).toBe(prompt);
+  });
+
+  it("依頼文を渡すオプションを CLI ごとに付ける", () => {
+    expect(agentCommand("claude", "x")).toBe("claude 'x'");
+    expect(agentCommand("copilot", "x")).toBe("copilot -i 'x'");
+    expect(agentCommand("opencode", "x")).toBe("opencode --prompt 'x'");
+    expect(agentCommand("agy", "x")).toBe("agy -i 'x'");
   });
 
   it("制御文字と行の区切りは空白にして 1 行にする", () => {

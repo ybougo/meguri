@@ -34,6 +34,9 @@ describe("ためた指示をまとめた依頼", () => {
     expect(resumeCommand("claude", false)).toBe("claude --continue || exit $?");
     expect(resumeCommand("codex", false)).toBe("codex resume --last || exit $?");
     expect(resumeCommand("copilot", false)).toBe("copilot --resume || exit $?");
+    expect(agentCliOf("opencode --prompt 'x'")).toBe("opencode");
+    expect(resumeCommand("opencode", false)).toBeNull();
+    expect(resumeCommand("agy", true)).toBeNull();
   });
 
   it("起動コマンドが Windows のコマンドラインに入るかを、引用で増える分も数えて決める", () => {

@@ -13,7 +13,7 @@ export interface PtyHandle {
   kill(): void;
 }
 
-/** WSL 側で見つかった標準プリセットのコマンド（claude・codex・copilot）。CLI 自体は起動しない */
+/** WSL 側で見つかった標準プリセットのコマンド（claude・codex・copilot・opencode・agy）。CLI 自体は起動しない */
 export function findPresetCommands(distro: string | null, cwd: string): Promise<string[]> {
   return call("pty_preset_commands", { distro, cwd });
 }
