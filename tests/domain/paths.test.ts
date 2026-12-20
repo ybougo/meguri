@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keepPicked } from "$lib/domain/paths";
+import { driveLetters, keepPicked } from "$lib/domain/paths";
 
 const f = (name: string) => ({ name, dir: false });
 const d = (name: string) => ({ name, dir: true });
@@ -22,5 +22,15 @@ describe("木の形の一覧で選んだ行", () => {
     expect(keepPicked("/r/docs/b.txt", "/r", [f("docs")])).toBeNull();
     // 選んでいたのがフォルダそのものなら、ファイルに替わっても行は見えている
     expect(keepPicked("/r/docs", "/r", [f("docs")])).toBe("/r/docs");
+  });
+});
+
+describe("貼れなかったパスのドライブ", () => {
+  it("ドライブのパスだけからドライブを大文字で重ねずに取る", () => {
+    expect(driveLetters(["G:\\マイドライブ\\a.xlsx", "g:/b.txt", "\\\\server\\share\\c", "D:\\x"])).toEqual([
+      "G:",
+      "D:",
+    ]);
+    expect(driveLetters(["\\\\wsl.localhost\\Debian\\x"])).toEqual([]);
   });
 });

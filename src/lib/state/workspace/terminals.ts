@@ -1,6 +1,7 @@
 import { tr } from "$lib/i18n/i18n.svelte";
 import type { AgentStatus } from "$lib/domain/agentStatus";
 import type { DragSource } from "$lib/state/drag.svelte";
+import { driveLetters } from "$lib/domain/paths";
 import { insertPane, movePane, removePane, swapPanes, type PaneRect, type Side, type Zone } from "$lib/domain/layout";
 import {
   AGENT_NAMES,
@@ -151,8 +152,19 @@ export abstract class WorkspaceTerminals extends WorkspacePanes {
     if (dropped.text) this.pasteToTerminal(term.id, `${dropped.text} `);
     if (dropped.skipped.length > 0) {
       const detail = dropped.skipped.join("\n");
+      // ドライブのパスなら、たいていは WSL にマウントしていないドライブ（Google ドライブなど）なので、そう知らせる
+      const drives = driveLetters(dropped.skipped);
+      const mount = drives[0]?.[0].toLowerCase();
       this.notify(
-        tr("貼れないパスがあるので、貼りませんでした（{0} 個）: {1}", dropped.skipped.length, dropped.skipped[0]),
+        drives.length > 0 && mount
+          ? tr(
+              "{0} は WSL にマウントされていないので、貼りませんでした（{1} 個）。WSL で sudo mkdir -p /mnt/{2} && sudo mount -t drvfs {3} /mnt/{2} を動かすと貼れることがあります",
+              drives.join("・"),
+              dropped.skipped.length,
+              mount,
+              drives[0],
+            )
+          : tr("貼れないパスがあるので、貼りませんでした（{0} 個）: {1}", dropped.skipped.length, dropped.skipped[0]),
         true,
         tr(
           "このターミナルから読める場所に直せないパスは貼りません（ほかのディストリビューション・ネットワーク共有・マウントしていないドライブのファイル、改行を含むパス、ターミナルがまだ開いていないとき）:\n{0}",

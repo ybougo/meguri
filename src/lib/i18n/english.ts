@@ -436,6 +436,8 @@ export const english = {
   "worktree が一覧にないので、メモを保存できません: {0}":
     "Unable to save the note because the worktree is no longer listed: {0}",
   落としたファイルのパスを直せません: "Unable to convert the dropped file paths",
+  "{0} は WSL にマウントされていないので、貼りませんでした（{1} 個）。WSL で sudo mkdir -p /mnt/{2} && sudo mount -t drvfs {3} /mnt/{2} を動かすと貼れることがあります":
+    "{0} is not mounted in WSL, so the paths were not pasted ({1}). Running sudo mkdir -p /mnt/{2} && sudo mount -t drvfs {3} /mnt/{2} in WSL may make them pasteable",
   "貼れないパスがあるので、貼りませんでした（{0} 個）: {1}": "Some paths were not pasted ({0}): {1}",
   "このターミナルから読める場所に直せないパスは貼りません（ほかのディストリビューション・ネットワーク共有・マウントしていないドライブのファイル、改行を含むパス、ターミナルがまだ開いていないとき）:\n{0}":
     "Paths that cannot be converted to a location this terminal can read are not pasted (files in other distributions, on network shares or unmounted drives, paths with line breaks, or a terminal that has not started yet):\n{0}",

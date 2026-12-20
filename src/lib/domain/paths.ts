@@ -33,3 +33,12 @@ export function keepPicked(
   const entry = entries.find((e) => e.name === first);
   return entry && (rest.length === 0 || entry.dir) ? picked : null;
 }
+
+/**
+ * 貼れなかった Windows のパスのドライブ（`G:\…` なら `G:`。大文字にして重ねない）。WSL が自動でマウントするのは
+ * 固定のドライブだけで、Google ドライブなどの仮想のドライブは /mnt にないので、どのドライブかを知らせてマウントを促す
+ */
+export function driveLetters(paths: readonly string[]): string[] {
+  const drives = paths.map((p) => /^([A-Za-z]):[\\/]/.exec(p)?.[1]?.toUpperCase()).filter((d) => d !== undefined);
+  return [...new Set(drives)].map((d) => `${d}:`);
+}
