@@ -94,6 +94,7 @@ function host(hasGitKraken = false) {
     distroName: vi.fn(() => "Ubuntu"),
     switchBranch: vi.fn(async () => {}),
     trackBranch: vi.fn(async () => {}),
+    notify: vi.fn(),
   } satisfies BranchMenuHost;
 }
 
@@ -238,6 +239,19 @@ describe("左の一覧のメニュー", () => {
     answerConfirm(true);
     await done;
     expect(repos.trackBranch).toHaveBeenCalledWith(1, "origin/x");
+  });
+
+  it("確かめている間に選んでいる worktree が変わったら、切り替えない", async () => {
+    const repos = host();
+    const w = worktree();
+    const r = repo(w);
+    const ctx = { repos, repo: r, now: 0 };
+    const done = openRemote(ctx, { name: "origin/x", remote: "origin", branch: "x", commit: null }, w);
+    r.selected = "/other";
+    answerConfirm(true);
+    await done;
+    expect(repos.trackBranch).not.toHaveBeenCalled();
+    expect(repos.notify).toHaveBeenCalled();
   });
 
   it("reset は確認したときのブランチ・HEAD・上流のコミットを渡し、キャンセルなら動かさない", async () => {

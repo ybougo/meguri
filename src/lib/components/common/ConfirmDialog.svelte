@@ -30,7 +30,13 @@
 
 <!-- Esc（cancel）と、閉じたときに答えていなければキャンセルにする。close は後から届くので、その間に次の確認を
      出していたら（開き直していたら）それは答えない -->
-<dialog bind:this={dialog} onclose={() => !dialog.open && answerConfirm(false)} aria-labelledby="confirm-message">
+<!-- 押し続けた Enter のキーリピートでは進めない（一覧の項目で Enter を押して確認を出したとき、読む前に進まないように） -->
+<dialog
+  bind:this={dialog}
+  onclose={() => !dialog.open && answerConfirm(false)}
+  onkeydown={(e) => e.key === "Enter" && e.repeat && e.preventDefault()}
+  aria-labelledby="confirm-message"
+>
   {#if request}
     <p id="confirm-message">{request.message}</p>
     {#if request.details.length > 0}

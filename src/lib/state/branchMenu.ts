@@ -25,6 +25,7 @@ export type BranchMenuHost = Pick<
   | "distroName"
   | "switchBranch"
   | "trackBranch"
+  | "notify"
 >;
 
 /** メニューを作るときの前提。now は相対時刻の基準 */
@@ -96,6 +97,18 @@ function dirtyNote(current: Worktree | null): string {
 }
 
 /**
+ * 切り替えを確かめる。確かめている間に選んでいる worktree が変わったら（状態を取り直して別の worktree に移ったなど）、
+ * 確かめたのと別の場所で切り替えないよう止める
+ */
+async function confirmSwitch(ctx: BranchMenuContext, message: string): Promise<boolean> {
+  const path = ctx.repo.selected;
+  if (!(await askConfirm(message, { ok: tr("切り替える") }))) return false;
+  if (ctx.repo.selected === path) return true;
+  ctx.repos.notify(tr("確かめている間に選んでいる worktree が変わったので、切り替えませんでした"), true);
+  return false;
+}
+
+/**
  * branch モードで項目を押したとき。worktree で使っている branch はその worktree に移る（git は動かさないので確認なし）。
  * 使っていない branch は確認してから切り替える（未コミットの変更は持ち越されるか、切り替えに失敗することがあるので数も出す）
  */
@@ -103,7 +116,7 @@ export async function openBranch(ctx: BranchMenuContext, b: Branch, current: Wor
   if (b.name === current?.branch) return;
   if (b.worktree) return void ctx.repos.switchBranch(ctx.repo.id, b.name);
   const message = tr("「{0}」に切り替えますか？（git switch）", b.name) + dirtyNote(current);
-  if (!(await askConfirm(message, { ok: tr("切り替える") }))) return;
+  if (!(await confirmSwitch(ctx, message))) return;
   void ctx.repos.switchBranch(ctx.repo.id, b.name);
 }
 
@@ -111,7 +124,7 @@ export async function openBranch(ctx: BranchMenuContext, b: Branch, current: Wor
 export async function openRemote(ctx: BranchMenuContext, rb: RemoteBranch, current: Worktree | null) {
   const message =
     tr("{0} を追跡する branch を作って切り替えますか？（git switch --track）", rb.name) + dirtyNote(current);
-  if (!(await askConfirm(message, { ok: tr("切り替える") }))) return;
+  if (!(await confirmSwitch(ctx, message))) return;
   void ctx.repos.trackBranch(ctx.repo.id, rb.name);
 }
 
