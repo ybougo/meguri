@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: テスト
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: rustup update stable && rustup default stable
+      - id: rust
+        run: echo "version=$(rustc --version | cut -d' ' -f2)" >>"$GITHUB_OUTPUT"
+      # 依存のダウンロードとコンパイルの結果
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ github.job }}-${{ runner.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
+      - run: npm ci
+      - run: npm test
+
+  lint:
+    name: 検査
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: rustup update stable && rustup default stable && rustup component add clippy rustfmt
+      - id: rust
+        run: echo "version=$(rustc --version | cut -d' ' -f2)" >>"$GITHUB_OUTPUT"
+      # 依存のダウンロードとコンパイルの結果
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ github.job }}-${{ runner.os }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
+      # Microsoft CRT・Windows SDK・shellcheck など、取得に時間のかかる道具
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/meguri-xbuild
+          key: xbuild-${{ runner.os }}-${{ hashFiles('scripts/windows-env.sh', 'scripts/check-shell.sh') }}
+      - run: sudo apt-get update
+      - run: npm ci
+      - run: npm run lint

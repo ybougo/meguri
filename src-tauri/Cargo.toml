@@ -1,0 +1,37 @@
+[package]
+name = "meguri"
+description = "An agentic development environment (ADE) for navigating git worktrees across repositories with embedded WSL terminals"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "meguri_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.7", features = [] }
+
+[dependencies]
+meguri-core = { path = "../crates/meguri-core" }
+tauri = { version = "2.12", features = [] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+portable-pty = "0.9"
+
+[target.'cfg(windows)'.dependencies]
+# フォルダ選択ダイアログ（Windows の IFileDialog）。dialog プラグインは使わない
+rfd = { version = "0.18", default-features = false }
+# クリップボード（ターミナルのコピー・貼り付け、スクリーンショットの画像を貼る）
+arboard = { version = "3", default-features = false, features = ["image-data"] }
+# クリップボードの画像を PNG にする
+png = "0.18"
+# GitKraken（WSLg）のウィンドウを前に出す。自分のウィンドウの位置・大きさを保存して戻す
+# ターミナルのリンクを既定のブラウザで開く（ShellExecute）
+# エクスプローラーでフォルダを開く（COM）、DLL を探す場所の制限（LibraryLoader）
+# WSL の既定のディストリビューション（レジストリ）、開いたファイルの実際の場所（全文検索の置換）
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Media_Audio", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

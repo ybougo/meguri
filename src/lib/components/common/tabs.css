@@ -1,0 +1,73 @@
+/*
+ * タブ列（上段のリポジトリのタブと、区画のターミナル・ファイルのタブで共通）。.tabs の中だけに効かせる。
+ * 下の境界線は内側の影で描き、選択中のタブの背景で隠す。
+ * 境界線に重ねるために負の margin を使うと、横スクロール用の overflow で縦にもスクロールできてしまう
+ */
+.tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 0;
+  padding: 4px 6px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  box-shadow: inset 0 -1px 0 var(--border);
+}
+.tabs .tab {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 240px;
+  padding: 3px 4px 3px 10px;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+}
+.tabs .tab:hover {
+  color: var(--text);
+}
+.tabs .tab.active {
+  border-color: var(--border);
+  background: var(--panel);
+  color: var(--text);
+}
+.tabs .label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tabs .close {
+  flex: none;
+  padding: 0 5px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  line-height: 1.4;
+  visibility: hidden;
+}
+.tabs .tab:hover .close,
+.tabs .tab.active .close {
+  visibility: visible;
+}
+.tabs .close:hover {
+  background: var(--panel-2);
+  color: var(--text);
+}
+.tabs .add {
+  align-self: center;
+  margin-left: 4px;
+  padding: 0 8px;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+}
+.tabs .add:hover {
+  color: var(--text);
+}

@@ -1,0 +1,2 @@
+# スクリプトは中身をそのまま WSL の bash に渡すので、Windows で取り出しても改行を LF にする
+*.sh text eol=lf

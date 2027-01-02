@@ -1,0 +1,13 @@
+node_modules/
+dist/
+target/
+src-tauri/gen/
+*.log
+.DS_Store
+docs/
+
+# エージェントの手元の設定とスキル（人ごとのものなので、リポジトリには入れない）
+.claude/
+.agents/
+# Claude Security の報告
+CLAUDE-SECURITY-*/
